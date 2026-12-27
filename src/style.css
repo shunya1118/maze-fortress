@@ -91,6 +91,12 @@ body {
   display: none;
 }
 
+.heart {
+  color: #c8382b;
+  font-size: 18px;
+  font-style: normal;
+}
+
 .longer {
   color: #246b34;
 }
@@ -99,10 +105,35 @@ body {
   color: #a63a22;
 }
 
-#board {
+.field {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+.result {
+  position: absolute;
+  top: 40%;
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 12px;
+  color: #fff;
+  font-size: 34px;
+  font-weight: bold;
+  text-align: center;
+  pointer-events: none;
+  background: rgb(31 90 80 / 88%);
+  border-block: 3px solid var(--gold);
+}
+
+.result[data-outcome='defeat'] {
+  background: rgb(110 34 26 / 88%);
+}
+
+#board {
+  position: relative;
+  height: 100%;
   overflow: hidden;
   background: #a9c46c;
   touch-action: none;
@@ -143,25 +174,32 @@ body {
 }
 
 .controls,
-.modes {
+.tools {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
-.modes {
-  flex: 2.4;
+.tools {
+  flex: 3.2;
   gap: 0;
+}
+
+/* 建設中と戦闘中で、数値と操作を入れ替える。 */
+#app[data-phase='build'] [data-phase='battle'],
+#app[data-phase='battle'] [data-phase='build'] {
+  display: none;
 }
 
 button {
   flex: 1;
   min-width: 0;
   height: 48px;
-  padding: 0 4px;
+  padding: 0 2px;
   color: var(--parchment);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: bold;
+  line-height: 1.25;
   white-space: nowrap;
   touch-action: manipulation;
   cursor: pointer;
@@ -171,17 +209,33 @@ button {
 }
 
 button small {
-  margin-left: 4px;
+  display: block;
   font-size: 11px;
   font-weight: normal;
 }
 
-.modes button:first-child {
+button.long {
+  font-size: 12px;
+}
+
+button.primary {
+  color: #fff;
+  background: linear-gradient(#c4573c, #9c3524);
+}
+
+.tools button {
+  border-radius: 0;
+}
+
+.tools button + button {
+  border-left: 0;
+}
+
+.tools button:first-child {
   border-radius: 12px 0 0 12px;
 }
 
-.modes button:last-child {
-  border-left: 0;
+.tools button:last-child {
   border-radius: 0 12px 12px 0;
 }
 
@@ -190,7 +244,7 @@ button[aria-pressed='true'] {
   background: linear-gradient(#fff3c9, #e9c873);
 }
 
-button[aria-pressed='true']::before {
+button[aria-pressed='true'] small::before {
   content: '✓ ';
 }
 
@@ -209,9 +263,17 @@ button:disabled {
   border-color: #56756d;
 }
 
-/* 幅が足りない端末では、下部の説明文と重なる補足だけを省く。 */
+/* 6つのボタンを1行に収める。 */
 @media (max-width: 359px) {
-  button small {
-    display: none;
+  button {
+    font-size: 13px;
+  }
+
+  button.long {
+    font-size: 10px;
+  }
+
+  .stat-value {
+    font-size: 19px;
   }
 }

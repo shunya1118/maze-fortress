@@ -69,7 +69,7 @@ describe('TapGesture', () => {
     gesture.down(touch(OUTSIDE));
     const tapped = gesture.up(touch(at(-1, 8)));
     expect(tapped).not.toBeNull();
-    const result = applyAction(createGame(), { type: 'build', cell: tapped! });
+    const result = applyAction(createGame(), { type: 'build', facility: 'wall', cell: tapped! });
     expect(result).toEqual({ ok: false, reason: 'outside' });
     expect(rejectMessage('outside')).toBe('盤面の外は選べません');
   });

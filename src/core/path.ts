@@ -1,5 +1,8 @@
 import { CASTLE, ENTRANCE, cellAt, cellIndex, isInside, sameCell, type Cell } from './grid';
 
+/** 通行できないマスの集まり。壁の Set も施設の Map も渡せる。 */
+export type BlockedCells = Pick<ReadonlySet<number>, 'has'>;
+
 /** 探索順は仕様で固定（下、右、左、上）。同距離の経路の選ばれ方がこれで決まる。 */
 const DIRECTIONS: readonly Cell[] = [
   { x: 0, y: 1 },
@@ -12,7 +15,7 @@ const DIRECTIONS: readonly Cell[] = [
  * 入口から城までの最短経路を幅優先探索で1本返す。両端を含む。
  * 到達できない場合は null。
  */
-export function findPath(walls: ReadonlySet<number>): readonly Cell[] | null {
+export function findPath(blocked: BlockedCells): readonly Cell[] | null {
   const start = cellIndex(ENTRANCE);
   const parents = new Map<number, number | null>([[start, null]]);
   const queue: number[] = [start];
@@ -26,7 +29,7 @@ export function findPath(walls: ReadonlySet<number>): readonly Cell[] | null {
       const next = { x: cell.x + direction.x, y: cell.y + direction.y };
       if (!isInside(next)) continue;
       const index = cellIndex(next);
-      if (walls.has(index) || parents.has(index)) continue;
+      if (blocked.has(index) || parents.has(index)) continue;
       parents.set(index, current);
       queue.push(index);
     }

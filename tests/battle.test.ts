@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ARCHER, GOBLIN, TICKS_PER_SECOND, UNITS_PER_CELL, WAVE,
+  createBattle, positionOnPath, stepBattle, type BattleState,
+} from '../src/core/battle';
+import { FixedStepClock } from '../src/core/clock';
+import { createGame, type GameState } from '../src/core/game';
+import type { Cell } from '../src/core/grid';
+import { at, buildAll, mustApply, row, seededRandom } from './helpers';
+
+const withArchers = (state: GameState, cells: readonly Cell[]) =>
+  cells.reduce((current, cell) => mustApply(current, { type: 'build', facility: 'archer', cell }), state);
+const battleOf = (state: GameState, castleHp?: number) => createBattle(state.facilities, state.path, castleHp);
+
+function run(battle: BattleState, onStep?: (state: BattleState) => void): BattleState {
+  let state = battle;
+  for (let n = 0; state.outcome === 'fighting'; n++) {
+    if (n > 20_000) throw new Error('戦闘が終わらない');
+    state = stepBattle(state);
+    onStep?.(state);
+  }
+  return state;
+}
+
+/** 折り返しの途中に弓塔を4基置いた迷路。190G。 */
+const maze = () =>
+  buildAll(withArchers(createGame(), [at(3, 7), at(5, 7), at(7, 7), at(5, 9)]), [
+    ...row(7, 0, 8).filter(({ x }) => ![3, 5, 7].includes(x)),
+    ...row(9, 1, 9).filter(({ x }) => x !== 5),
+  ]);
+
+describe('1Waveの戦闘', () => {
+  it('弓塔がなければ敵は城まで進み、撃破0のまま敗北する', () => {
+    const end = run(battleOf(createGame()));
+    expect(end).toMatchObject({ outcome: 'defeat', kills: 0, leaks: 10, castleHp: 0 });
+  });
+
+  it('P2-1: 出現した刻みから進み、歩数÷速さちょうどの刻みで城に着く', () => {
+    const arrival = (15 * UNITS_PER_CELL) / GOBLIN.speed;
+    expect(arrival).toBe(900);
+    let state = battleOf(createGame());
+    for (let tick = 1; tick <= arrival; tick++) {
+      state = stepBattle(state);
+      if (tick === 1 || tick === 1 + WAVE.spawnInterval) {
+        expect(state.enemies.at(-1)?.progress).toBe(GOBLIN.speed);
+      }
+      expect(state.leaks).toBe(tick < arrival ? 0 : 1);
+    }
+    expect(state.castleHp).toBe(20 - GOBLIN.damage);
+  });
+
+  it('十分な火力なら全員を撃破し、城は無傷で勝利する', () => {
+    const end = run(battleOf(maze()));
+    expect(end).toMatchObject({ outcome: 'victory', kills: WAVE.count, leaks: 0, castleHp: 20, enemies: [] });
+  });
+
+  it('塔が少なければ、撃破と到達が混ざる', () => {
+    const end = run(battleOf(withArchers(createGame(), [at(3, 6), at(5, 7), at(3, 8)])));
+    expect(end.kills).toBeGreaterThan(0);
+    expect(end.leaks).toBeGreaterThan(0);
+  });
+
+  it('最後の敵の到達と同時に城のHPが0になれば、敗北を優先する', () => {
+    const end = run(battleOf(createGame(), WAVE.count * GOBLIN.damage));
+    expect(end).toMatchObject({ outcome: 'defeat', leaks: WAVE.count, enemies: [] });
+    expect(run(battleOf(createGame(), WAVE.count * GOBLIN.damage + 1)).outcome).toBe('victory');
+  });
+
+  it('決着後は進めても変化しない', () => {
+    const end = run(battleOf(createGame()));
+    expect(stepBattle(end)).toBe(end);
+  });
+
+  it('ランダムな配置でも、毎刻み「出現＝撃破＋到達＋残り」が成り立ち、同じ敵を二重に数えない', () => {
+    const random = seededRandom(42);
+    for (let n = 0; n < 40; n++) {
+      let state = createGame(300);
+      for (let i = 0; i < 25; i++) {
+        const cell = at(Math.floor(random() * 10), Math.floor(random() * 16));
+        const facility = random() < 0.4 ? 'archer' : 'wall';
+        try {
+          state = mustApply(state, { type: 'build', facility, cell });
+        } catch {
+          // 置けない場所は飛ばす。
+        }
+      }
+      let previous = battleOf(state);
+      run(previous, (current) => {
+        expect(current.spawned).toBe(current.kills + current.leaks + current.enemies.length);
+        expect(current.kills).toBeGreaterThanOrEqual(previous.kills);
+        expect(current.leaks).toBeGreaterThanOrEqual(previous.leaks);
+        expect(current.castleHp).toBe(Math.max(0, 20 - current.leaks * GOBLIN.damage));
+        expect(new Set(current.enemies.map(({ id }) => id)).size).toBe(current.enemies.length);
+        expect(current.enemies.every(({ hp }) => hp > 0 && hp <= GOBLIN.maxHp)).toBe(true);
+        previous = current;
+      });
+    }
+  });
+});
+
+describe('弓塔の攻撃', () => {
+  const lineUp = (enemies: BattleState['enemies'], towers: readonly Cell[]): BattleState => ({
+    ...battleOf(withArchers(createGame(), towers)),
+    // 出現を止め、置いた敵だけで確かめる。
+    spawned: WAVE.count,
+    enemies,
+  });
+  const enemy = (id: number, cells: number, hp: number = GOBLIN.maxHp) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+
+  it('射程内で最も城に近い敵を狙う', () => {
+    const next = stepBattle(lineUp([enemy(0, 6), enemy(1, 7), enemy(2, 12)], [at(5, 6)]));
+    expect(next.enemies.map(({ hp }) => hp)).toEqual([50, 50 - ARCHER.damage, 50]);
+    expect(next.shots).toHaveLength(1);
+  });
+
+  it('射程の外には撃たず、待っている間に間隔を消費しない', () => {
+    const next = stepBattle(lineUp([enemy(0, 1)], [at(5, 6)]));
+    expect(next.shots).toEqual([]);
+    expect(next.towers[0]?.cooldown).toBe(0);
+  });
+
+  it('決まった間隔で撃つ', () => {
+    let state = lineUp([enemy(0, 5, 1000)], [at(5, 6)]);
+    const shotTicks: number[] = [];
+    for (let n = 0; n < 120; n++) {
+      state = stepBattle(state);
+      if (state.shots.length > 0) shotTicks.push(n);
+    }
+    expect(shotTicks).toEqual([0, ARCHER.interval, ARCHER.interval * 2]);
+  });
+
+  it('同時に狙っても1体の撃破は1回だけ数え、余った塔は次の敵を撃つ', () => {
+    const next = stepBattle(lineUp([enemy(0, 6), enemy(1, 7, ARCHER.damage)], [at(3, 6), at(5, 6)]));
+    expect(next.kills).toBe(1);
+    expect(next.enemies).toMatchObject([{ id: 0, hp: GOBLIN.maxHp - ARCHER.damage }]);
+  });
+
+  it('城に着いた敵は、同じ刻みに塔の射程内でも撃破に数えない', () => {
+    const arriving = { id: 0, hp: 1, progress: 15 * UNITS_PER_CELL - GOBLIN.speed };
+    const next = stepBattle(lineUp([arriving], [at(5, 14)]));
+    expect(next).toMatchObject({ kills: 0, leaks: 1, enemies: [], shots: [], outcome: 'victory' });
+  });
+
+  it('置いた順番が違っても結果は同じ', () => {
+    const cells = [at(3, 6), at(5, 7), at(3, 8)];
+    const [a, b] = [cells, [...cells].reverse()].map((order) => run(battleOf(withArchers(createGame(), order))));
+    expect(a).toEqual(b);
+  });
+});
+
+describe('positionOnPath', () => {
+  it('マスの間を補間し、両端を超えない', () => {
+    const { path } = createGame();
+    expect(positionOnPath(path, UNITS_PER_CELL * 2.5)).toEqual(at(4, 2.5));
+    expect(positionOnPath(path, -1)).toEqual(at(4, 0));
+    expect(positionOnPath(path, UNITS_PER_CELL * 99)).toEqual(at(4, 15));
+  });
+});
+
+describe('固定時間刻み', () => {
+  /** 指定した描画間隔で最後まで進め、終了状態を返す。 */
+  function play(nextFrameMs: () => number): BattleState {
+    const clock = new FixedStepClock();
+    let state = battleOf(maze());
+    while (state.outcome === 'fighting') {
+      for (let ticks = clock.advance(nextFrameMs()); ticks > 0; ticks--) state = stepBattle(state);
+    }
+    return state;
+  }
+
+  it('描画が30fps、60fps、120fps、不規則でも結果が同じ', () => {
+    const random = seededRandom(3);
+    const expected = run(battleOf(maze()));
+    for (const frame of [() => 1000 / 30, () => 1000 / 60, () => 1000 / 120, () => random() * 80]) {
+      expect(play(frame)).toEqual(expected);
+    }
+  });
+
+  it.each([10, 20, 25, 40, 50, 1000 / 24, 1000 / 60, 1000 / 144])(
+    'P2-2: %fms間隔で1秒進めると、ちょうど60刻みになり、戦闘の状態も一致する',
+    (frameMs) => {
+      const clock = new FixedStepClock();
+      let ticks = 0;
+      let state = battleOf(createGame());
+      for (let n = 0; n < Math.round(1000 / frameMs); n++) {
+        const step = clock.advance(frameMs);
+        ticks += step;
+        for (let i = 0; i < step; i++) state = stepBattle(state);
+      }
+      let expected = battleOf(createGame());
+      for (let i = 0; i < TICKS_PER_SECOND; i++) expected = stepBattle(expected);
+      expect(ticks).toBe(TICKS_PER_SECOND);
+      expect(clock.fraction).toBeCloseTo(0, 6);
+      expect(state).toEqual(expected);
+    },
+  );
+
+  it('上限を超えた分は捨てて端数だけを残し、リセットで端数も消す', () => {
+    const clock = new FixedStepClock();
+    // 1010ms = 60.6刻み。
+    expect(clock.advance(1010)).toBe(15);
+    expect(clock.fraction).toBeCloseTo(0.6, 6);
+    expect(clock.advance(0)).toBe(0);
+    clock.reset();
+    expect(clock.fraction).toBe(0);
+  });
+
+  it('停止中は進まず、再開直後の1回は隠れていた時間を含むので捨てる', () => {
+    const clock = new FixedStepClock();
+    clock.advance(10);
+    clock.suspend();
+    expect(clock.advance(1000)).toBe(0);
+    clock.resume();
+    expect(clock.advance(60_000)).toBe(0);
+    expect(clock.fraction).toBeCloseTo(0.6, 6);
+    expect(clock.advance(1000 / 60)).toBe(1);
+  });
+
+  it('P2-4: 建設中に画面を隠して戻しても、次の出撃は最初の1回から進む', () => {
+    const clock = new FixedStepClock();
+    clock.suspend();
+    clock.resume();
+    // 出撃時のリセット。
+    clock.reset();
+    let state = battleOf(createGame());
+    for (let n = 0; n < 750; n++) {
+      const ticks = clock.advance(20);
+      if (n === 0) expect(ticks).toBe(1);
+      for (let i = 0; i < ticks; i++) state = stepBattle(state);
+    }
+    expect([state.tick, state.leaks]).toEqual([900, 1]);
+  });
+
+  it('停止中にリセットしても、停止は続く', () => {
+    const clock = new FixedStepClock();
+    clock.suspend();
+    clock.reset();
+    expect(clock.suspended).toBe(true);
+    expect(clock.advance(1000)).toBe(0);
+  });
+
+  it('長く止まった後は一気に進めず、負の時間では戻らない', () => {
+    const clock = new FixedStepClock();
+    expect(clock.advance(60_000)).toBeLessThanOrEqual(15);
+    expect(clock.advance(-1000)).toBe(0);
+    expect(clock.fraction).toBeLessThan(1);
+  });
+});

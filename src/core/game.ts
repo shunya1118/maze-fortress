@@ -1,12 +1,12 @@
+import { FACILITY_COST, type Facilities, type FacilityKind } from './facility';
 import { CASTLE, ENTRANCE, cellIndex, isInside, sameCell, type Cell } from './grid';
 import { findPath, stepCount } from './path';
 
 export const INITIAL_GOLD = 200;
-export const WALL_COST = 5;
 
-/** 取り消しで復元する単位。経路は壁から一意に決まるが、再計算を省くため一緒に持つ。 */
+/** 取り消しで復元する単位。経路は施設から一意に決まるが、再計算を省くため一緒に持つ。 */
 interface Snapshot {
-  readonly walls: ReadonlySet<number>;
+  readonly facilities: Facilities;
   readonly gold: number;
   readonly path: readonly Cell[];
 }
@@ -19,7 +19,7 @@ export interface GameState extends Snapshot {
 }
 
 export type Action =
-  | { readonly type: 'build'; readonly cell: Cell }
+  | { readonly type: 'build'; readonly facility: FacilityKind; readonly cell: Cell }
   | { readonly type: 'remove'; readonly cell: Cell }
   | { readonly type: 'undo' }
   | { readonly type: 'reset' };
@@ -32,17 +32,18 @@ export type RejectReason =
   | 'empty'
   | 'insufficient-gold'
   | 'blocked'
-  | 'no-history';
+  | 'no-history'
+  | 'in-battle';
 
 export type ActionResult =
   | { readonly ok: true; readonly state: GameState }
   | { readonly ok: false; readonly reason: RejectReason };
 
 export function createGame(initialGold: number = INITIAL_GOLD): GameState {
-  const walls: ReadonlySet<number> = new Set<number>();
-  const path = findPath(walls);
+  const facilities: Facilities = new Map<number, FacilityKind>();
+  const path = findPath(facilities);
   if (!path) throw new Error('初期盤面に経路がありません');
-  return { walls, gold: initialGold, path, initialGold, stepDelta: null, history: [] };
+  return { facilities, gold: initialGold, path, initialGold, stepDelta: null, history: [] };
 }
 
 /**
@@ -52,7 +53,7 @@ export function createGame(initialGold: number = INITIAL_GOLD): GameState {
 export function applyAction(state: GameState, action: Action): ActionResult {
   switch (action.type) {
     case 'build':
-      return build(state, action.cell);
+      return build(state, action.facility, action.cell);
     case 'remove':
       return remove(state, action.cell);
     case 'undo':
@@ -62,24 +63,26 @@ export function applyAction(state: GameState, action: Action): ActionResult {
   }
 }
 
-function build(state: GameState, cell: Cell): ActionResult {
+function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResult {
   const reason = rejectFixedCell(cell);
   if (reason) return reject(reason);
-  if (state.walls.has(cellIndex(cell))) return reject('occupied');
-  if (state.gold < WALL_COST) return reject('insufficient-gold');
+  if (state.facilities.has(cellIndex(cell))) return reject('occupied');
+  if (state.gold < FACILITY_COST[facility]) return reject('insufficient-gold');
 
-  const walls = new Set(state.walls).add(cellIndex(cell));
-  return commit(state, walls, state.gold - WALL_COST);
+  const facilities = new Map(state.facilities).set(cellIndex(cell), facility);
+  return commit(state, facilities, state.gold - FACILITY_COST[facility]);
 }
 
 function remove(state: GameState, cell: Cell): ActionResult {
   const reason = rejectFixedCell(cell);
   if (reason) return reject(reason);
-  if (!state.walls.has(cellIndex(cell))) return reject('empty');
+  const facility = state.facilities.get(cellIndex(cell));
+  if (!facility) return reject('empty');
 
-  const walls = new Set(state.walls);
-  walls.delete(cellIndex(cell));
-  return commit(state, walls, state.gold + WALL_COST);
+  const facilities = new Map(state.facilities);
+  facilities.delete(cellIndex(cell));
+  // 出撃前の組み替えを試しやすいように、全額を返す。
+  return commit(state, facilities, state.gold + FACILITY_COST[facility]);
 }
 
 function undo(state: GameState): ActionResult {
@@ -97,14 +100,18 @@ function undo(state: GameState): ActionResult {
 }
 
 /** 候補盤面に経路があるときだけ、盤面・残高・経路・履歴をまとめて更新する。 */
-function commit(state: GameState, walls: ReadonlySet<number>, gold: number): ActionResult {
-  const path = findPath(walls);
+function commit(state: GameState, facilities: Facilities, gold: number): ActionResult {
+  const path = findPath(facilities);
   if (!path) return reject('blocked');
-  const snapshot: Snapshot = { walls: state.walls, gold: state.gold, path: state.path };
+  const snapshot: Snapshot = {
+    facilities: state.facilities,
+    gold: state.gold,
+    path: state.path,
+  };
   return {
     ok: true,
     state: {
-      walls,
+      facilities,
       gold,
       path,
       initialGold: state.initialGold,

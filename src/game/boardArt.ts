@@ -1,3 +1,4 @@
+import type { Facilities } from '../core/facility';
 import { CASTLE, COLS, ENTRANCE, ROWS, cellAt, cellIndex, isInside, type Cell } from '../core/grid';
 import { cellCenter, type BoardLayout } from './boardLayout';
 
@@ -9,11 +10,11 @@ function decorationRandom(): () => number {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
 
-/** 草地、洞窟、城、道、石壁を1枚に描く。M1の仮素材で、画像ファイルは使わない。 */
+/** 草地、洞窟、城、道、施設を1枚に描く。仮素材で、画像ファイルは使わない。 */
 export function drawBoard(
   ctx: Context,
   layout: BoardLayout,
-  walls: ReadonlySet<number>,
+  facilities: Facilities,
   path: readonly Cell[],
 ): void {
   ctx.clearRect(0, 0, layout.width, layout.height);
@@ -22,8 +23,11 @@ export function drawBoard(
   drawGrid(ctx, layout);
   drawCave(ctx, layout);
   drawCastle(ctx, layout);
-  // 上の行から描き、下の壁が手前に重なるようにする。
-  for (const index of [...walls].sort((a, b) => a - b)) drawWall(ctx, layout, cellAt(index), walls);
+  // 上の行から描き、下の施設が手前に重なるようにする。
+  for (const [index, kind] of [...facilities].sort(([a], [b]) => a - b)) {
+    if (kind === 'wall') drawWall(ctx, layout, cellAt(index), facilities);
+    else drawArcher(ctx, layout, cellAt(index));
+  }
 }
 
 function drawMeadow(ctx: Context, layout: BoardLayout): void {
@@ -157,14 +161,14 @@ function drawCastle(ctx: Context, layout: BoardLayout): void {
   ctx.fill();
 }
 
-function drawWall(ctx: Context, layout: BoardLayout, cell: Cell, walls: ReadonlySet<number>): void {
+function drawWall(ctx: Context, layout: BoardLayout, cell: Cell, facilities: Facilities): void {
   const s = layout.cellSize;
   const center = cellCenter(layout, cell);
   const x = center.x - s / 2;
   const y = center.y - s / 2;
   const connected = (dx: number, dy: number) => {
     const next = { x: cell.x + dx, y: cell.y + dy };
-    return isInside(next) && walls.has(cellIndex(next));
+    return isInside(next) && facilities.get(cellIndex(next)) === 'wall';
   };
   // 隣の壁とつながる側は隙間を空けない。
   const inset = s * 0.06;
@@ -193,6 +197,68 @@ function drawWall(ctx: Context, layout: BoardLayout, cell: Cell, walls: Readonly
   circle(ctx, x + s * (0.2 + moss * 0.18), y + s * 0.12, s * 0.09);
   circle(ctx, x + s * (0.31 + moss * 0.18), y + s * 0.15, s * 0.07);
   circle(ctx, x + s * (0.8 - moss * 0.15), y + s * 0.88, s * 0.08);
+}
+
+/** 石の土台、木の見張り台、赤い屋根の弓塔。 */
+function drawArcher(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  const box = (dx: number, dy: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x + dx * s, y + dy * s, w * s, h * s);
+  };
+  box(-0.38, 0.1, 0.76, 0.36, '#67655c');
+  box(-0.35, 0.13, 0.34, 0.13, '#c4c0af');
+  box(0.01, 0.13, 0.34, 0.13, '#b3afa0');
+  box(-0.35, 0.28, 0.24, 0.15, '#a5a293');
+  box(-0.09, 0.28, 0.44, 0.15, '#98958a');
+  // 射手。緑の頭巾と顔。
+  ctx.fillStyle = '#4f8a3c';
+  circle(ctx, x, y - 0.08 * s, 0.15 * s);
+  ctx.fillStyle = '#f0c79a';
+  circle(ctx, x, y - 0.04 * s, 0.1 * s);
+  box(-0.42, 0.02, 0.84, 0.12, '#7a4a25');
+  box(-0.34, -0.2, 0.07, 0.24, '#8d5a30');
+  box(0.27, -0.2, 0.07, 0.24, '#8d5a30');
+  ctx.beginPath();
+  ctx.moveTo(x - 0.46 * s, y - 0.16 * s);
+  ctx.lineTo(x, y - 0.52 * s);
+  ctx.lineTo(x + 0.46 * s, y - 0.16 * s);
+  ctx.closePath();
+  ctx.fillStyle = '#c4503a';
+  ctx.fill();
+  ctx.strokeStyle = '#7d2f25';
+  ctx.lineWidth = Math.max(1, s * 0.04);
+  ctx.stroke();
+}
+
+/** 1マス分の領域に、赤い頭巾のゴブリンを描く。 */
+export function drawGoblin(ctx: Context, s: number): void {
+  const shape = (color: string, points: readonly (readonly [number, number])[]) => {
+    ctx.beginPath();
+    for (const [x, y] of points) ctx.lineTo(x * s, y * s);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  ctx.fillStyle = 'rgba(60, 40, 20, 0.3)';
+  ctx.fillRect(0.3 * s, 0.84 * s, 0.4 * s, 0.05 * s);
+  ctx.fillStyle = '#5b3a22';
+  ctx.fillRect(0.37 * s, 0.76 * s, 0.09 * s, 0.1 * s);
+  ctx.fillRect(0.54 * s, 0.76 * s, 0.09 * s, 0.1 * s);
+  shape('#7b5130', [[0.36, 0.55], [0.64, 0.55], [0.68, 0.8], [0.32, 0.8]]);
+  shape('#5e8f34', [[0.36, 0.42], [0.1, 0.32], [0.34, 0.54]]);
+  shape('#5e8f34', [[0.64, 0.42], [0.9, 0.32], [0.66, 0.54]]);
+  ctx.fillStyle = '#79ad45';
+  circle(ctx, 0.5 * s, 0.45 * s, 0.19 * s);
+  shape('#b5382c', [[0.28, 0.38], [0.5, 0.12], [0.72, 0.38], [0.5, 0.31]]);
+  ctx.fillStyle = '#fff6c8';
+  circle(ctx, 0.43 * s, 0.44 * s, 0.045 * s);
+  circle(ctx, 0.57 * s, 0.44 * s, 0.045 * s);
+  ctx.fillStyle = '#2b1a10';
+  circle(ctx, 0.43 * s, 0.45 * s, 0.022 * s);
+  circle(ctx, 0.57 * s, 0.45 * s, 0.022 * s);
+  ctx.fillRect(0.42 * s, 0.53 * s, 0.16 * s, 0.03 * s);
 }
 
 function circle(ctx: Context, x: number, y: number, r: number): void {

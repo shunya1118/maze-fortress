@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import { applyAction, type Action, type GameState } from '../src/core/game';
+import type { BlockedCells } from '../src/core/path';
 import { CASTLE, COLS, ENTRANCE, ROWS, cellIndex, isInside, type Cell } from '../src/core/grid';
 
 export const at = (x: number, y: number): Cell => ({ x, y });
@@ -11,13 +12,13 @@ export function mustApply(state: GameState, action: Action): GameState {
 }
 
 export function buildAll(state: GameState, cells: readonly Cell[]): GameState {
-  return cells.reduce((current, cell) => mustApply(current, { type: 'build', cell }), state);
+  return cells.reduce((current, cell) => mustApply(current, { type: 'build', facility: 'wall', cell }), state);
 }
 
 export const row = (y: number, fromX: number, toX: number): Cell[] =>
   Array.from({ length: toX - fromX + 1 }, (_, i) => at(fromX + i, y));
 
-export function expectValidPath(path: readonly Cell[], walls: ReadonlySet<number>): void {
+export function expectValidPath(path: readonly Cell[], walls: BlockedCells): void {
   expect(path[0]).toEqual(ENTRANCE);
   expect(path.at(-1)).toEqual(CASTLE);
   path.forEach((cell, i) => {

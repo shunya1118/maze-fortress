@@ -11,30 +11,54 @@
     <main id="app">
       <header class="hud" aria-label="現在の状況">
         <div class="stat">
+          <span class="stat-label">城のHP</span>
+          <span class="stat-value"><i class="heart" aria-hidden="true">♥</i><b id="castle-hp"></b></span>
+        </div>
+        <div class="stat" data-phase="build">
           <span class="stat-label">資金</span>
           <span class="stat-value"><i class="coin" aria-hidden="true"></i><b id="gold"></b><small>G</small></span>
         </div>
-        <div class="stat">
+        <div class="stat" data-phase="build">
           <span class="stat-label">城まで</span>
           <span class="stat-value"><b id="steps"></b><small>歩</small></span>
         </div>
-        <div class="stat">
+        <div class="stat" data-phase="build">
           <span class="stat-label">直前との差</span>
           <span class="stat-value" id="delta-box"><b id="delta"></b><small>歩</small></span>
         </div>
+        <div class="stat" data-phase="battle">
+          <span class="stat-label">残りの敵</span>
+          <span class="stat-value"><b id="remaining"></b><small>体</small></span>
+        </div>
+        <div class="stat" data-phase="battle">
+          <span class="stat-label">撃破</span>
+          <span class="stat-value"><b id="kills"></b><small>体</small></span>
+        </div>
+        <div class="stat" data-phase="battle">
+          <span class="stat-label">突破された</span>
+          <span class="stat-value"><b id="leaks"></b><small>体</small></span>
+        </div>
       </header>
 
-      <div id="board" role="img"></div>
+      <div class="field">
+        <div id="board" role="img"></div>
+        <p id="result" class="result" aria-hidden="true" hidden></p>
+      </div>
 
-      <footer class="panel">
+      <footer id="panel" class="panel">
         <p id="message" class="message" role="status"></p>
-        <div class="controls">
-          <div class="modes" role="group" aria-label="操作モード">
-            <button type="button" id="mode-build">建設<small>5G</small></button>
-            <button type="button" id="mode-remove">撤去<small>返金</small></button>
+        <div class="controls" data-phase="build">
+          <div class="tools" role="group" aria-label="盤面をタップしたときの操作">
+            <button type="button" id="tool-wall">石壁<small>5G</small></button>
+            <button type="button" id="tool-archer">弓塔<small>30G</small></button>
+            <button type="button" id="tool-remove">撤去<small>返金</small></button>
           </div>
           <button type="button" id="undo">戻す</button>
-          <button type="button" id="reset">リセット</button>
+          <button type="button" id="reset" class="long">リセット</button>
+          <button type="button" id="start" class="primary">出撃</button>
+        </div>
+        <div class="controls" data-phase="battle">
+          <button type="button" id="back"></button>
         </div>
       </footer>
     </main>

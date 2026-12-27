@@ -5,6 +5,8 @@ import { stepCount } from '../src/core/path';
 import { at, buildAll, expectValidPath, mustApply, row, seededRandom } from './helpers';
 
 const steps = (state: GameState) => stepCount(state.path);
+const spent = (state: GameState) =>
+  [...state.facilities.values()].reduce((sum, kind) => sum + (kind === 'wall' ? 5 : 30), 0);
 
 describe('M1の受け入れ条件（docs/milestones.md）', () => {
   it('初期盤面は15歩、経路16点、200G', () => {
@@ -12,7 +14,7 @@ describe('M1の受け入れ条件（docs/milestones.md）', () => {
     expect(steps(state)).toBe(15);
     expect(state.path).toHaveLength(16);
     expect(state.gold).toBe(200);
-    expectValidPath(state.path, state.walls);
+    expectValidPath(state.path, state.facilities);
   });
 
   it('(4,7)に壁を置くと17歩、差分+2、195Gで右側を通る', () => {
@@ -21,7 +23,7 @@ describe('M1の受け入れ条件（docs/milestones.md）', () => {
     expect(state.stepDelta).toBe(2);
     expect(state.gold).toBe(195);
     expect(state.path).toContainEqual(at(5, 7));
-    expectValidPath(state.path, state.walls);
+    expectValidPath(state.path, state.facilities);
   });
 
   it('撤去直後は15歩・200G、戻すと17歩・195G', () => {
@@ -31,7 +33,7 @@ describe('M1の受け入れ条件（docs/milestones.md）', () => {
 
     const undone = mustApply(removed, { type: 'undo' });
     expect([steps(undone), undone.gold, undone.stepDelta]).toEqual([17, 195, 2]);
-    expect(undone.walls).toEqual(built.walls);
+    expect(undone.facilities).toEqual(built.facilities);
     expect(undone.path).toEqual(built.path);
   });
 
@@ -40,18 +42,18 @@ describe('M1の受け入れ条件（docs/milestones.md）', () => {
     expect(steps(state)).toBe(25);
     expect(state.gold).toBe(155);
     expect(state.path.filter((cell) => cell.y === 7)).toEqual([at(9, 7)]);
-    expectValidPath(state.path, state.walls);
+    expectValidPath(state.path, state.facilities);
   });
 
   it('最後の隙間は塞げず、その後戻すとx=8の壁が消えて160G', () => {
     const state = buildAll(createGame(), row(7, 0, 8));
     const before = structuredClone(state);
-    expect(applyAction(state, { type: 'build', cell: at(9, 7) })).toEqual({ ok: false, reason: 'blocked' });
+    expect(applyAction(state, { type: 'build', facility: 'wall', cell: at(9, 7) })).toEqual({ ok: false, reason: 'blocked' });
     expect(state).toEqual(before);
 
     const undone = mustApply(state, { type: 'undo' });
     expect(undone.gold).toBe(160);
-    expect(undone.walls).toEqual(new Set(row(7, 0, 7).map(cellIndex)));
+    expect(undone.facilities).toEqual(new Map(row(7, 0, 7).map((cell) => [cellIndex(cell), 'wall'])));
   });
 
   it.each([
@@ -64,21 +66,21 @@ describe('M1の受け入れ条件（docs/milestones.md）', () => {
     ['整数でない座標', at(1.5, 2), 'outside'],
   ])('%sには建設も撤去もできず、履歴は空のまま', (_, cell, reason) => {
     const state = createGame();
-    expect(applyAction(state, { type: 'build', cell })).toEqual({ ok: false, reason });
+    expect(applyAction(state, { type: 'build', facility: 'wall', cell })).toEqual({ ok: false, reason });
     expect(applyAction(state, { type: 'remove', cell })).toEqual({ ok: false, reason });
     expect(state).toEqual(createGame());
   });
 
   it('同じマスへの連続建設は、課金も履歴追加も1回だけ', () => {
     const state = buildAll(createGame(), [at(2, 3)]);
-    expect(applyAction(state, { type: 'build', cell: at(2, 3) })).toEqual({ ok: false, reason: 'occupied' });
+    expect(applyAction(state, { type: 'build', facility: 'wall', cell: at(2, 3) })).toEqual({ ok: false, reason: 'occupied' });
     expect(state.gold).toBe(195);
     expect(state.history).toHaveLength(1);
   });
 
   it('残高4Gでは建設できず、残高を保つ', () => {
     const state = createGame(4);
-    expect(applyAction(state, { type: 'build', cell: at(1, 1) })).toEqual({
+    expect(applyAction(state, { type: 'build', facility: 'wall', cell: at(1, 1) })).toEqual({
       ok: false,
       reason: 'insufficient-gold',
     });
@@ -116,7 +118,7 @@ describe('資金と履歴', () => {
       const cell = at(pick(12) - 1, pick(18) - 1);
       const roll = random();
       const action: Action =
-        roll < 0.7 ? { type: 'build', cell } : roll < 0.95 ? { type: 'remove', cell } : { type: 'undo' };
+        roll < 0.7 ? { type: 'build', facility: random() < 0.8 ? 'wall' : 'archer', cell } : roll < 0.95 ? { type: 'remove', cell } : { type: 'undo' };
       // 履歴の中身まで毎回複製すると遅いので、履歴は件数と末尾で確かめる。
       const visible = () => ({ ...state, history: [state.history.length, state.history.at(-1)] });
       const before = structuredClone(visible());
@@ -125,14 +127,55 @@ describe('資金と履歴', () => {
       if (result.ok) state = result.state;
       else rejected++;
 
-      expect(state.gold + state.walls.size * 5).toBe(200);
+      expect(state.gold + spent(state)).toBe(200);
       expect(state.gold).toBeGreaterThanOrEqual(0);
-      expectValidPath(state.path, state.walls);
+      expectValidPath(state.path, state.facilities);
     }
     expect(rejected).toBeGreaterThan(0);
     expect(state.history.length).toBeGreaterThan(0);
 
     while (state.history.length > 0) state = mustApply(state, { type: 'undo' });
-    expect([state.walls.size, state.gold, steps(state)]).toEqual([0, 200, 15]);
+    expect([state.facilities.size, state.gold, steps(state)]).toEqual([0, 200, 15]);
+  });
+});
+
+describe('弓塔の建設（M2）', () => {
+  const archer = (x: number, y: number): Action => ({ type: 'build', facility: 'archer', cell: at(x, y) });
+
+  it('30Gかかり、壁と同じように経路をふさぐ', () => {
+    const state = mustApply(createGame(), archer(4, 7));
+    expect([state.gold, steps(state), state.stepDelta]).toEqual([170, 17, 2]);
+    expectValidPath(state.path, state.facilities);
+  });
+
+  it('最後の隙間には弓塔も置けず、状態を保つ', () => {
+    const state = buildAll(createGame(), row(7, 0, 8));
+    const before = structuredClone(state);
+    expect(applyAction(state, archer(9, 7))).toEqual({ ok: false, reason: 'blocked' });
+    expect(state).toEqual(before);
+  });
+
+  it('弓塔も混ざった列で、最後の隙間を壁でふさげない', () => {
+    const state = mustApply(buildAll(createGame(), row(7, 0, 7)), archer(8, 7));
+    expect(steps(state)).toBe(25);
+    expect(applyAction(state, { type: 'build', facility: 'wall', cell: at(9, 7) })).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+  });
+
+  it('29Gでは置けず、30Gちょうどなら置ける', () => {
+    expect(applyAction(createGame(29), archer(1, 1))).toEqual({ ok: false, reason: 'insufficient-gold' });
+    expect(mustApply(createGame(30), archer(1, 1)).gold).toBe(0);
+  });
+
+  it('壁の上には置けず、撤去は種類に応じて全額返金し、戻すと種類も復元する', () => {
+    const wall = buildAll(createGame(), [at(1, 1)]);
+    expect(applyAction(wall, archer(1, 1))).toEqual({ ok: false, reason: 'occupied' });
+
+    const built = mustApply(wall, archer(2, 2));
+    const removed = mustApply(built, { type: 'remove', cell: at(2, 2) });
+    expect([built.gold, removed.gold]).toEqual([165, 195]);
+    expect(mustApply(removed, { type: 'undo' }).facilities.get(cellIndex(at(2, 2)))).toBe('archer');
   });
 });
