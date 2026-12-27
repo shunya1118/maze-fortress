@@ -7,6 +7,7 @@ import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
 import { REWARDS, type RewardId } from '../core/rewards';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
+import { WAVES } from '../core/waves';
 
 export interface Message {
   readonly text: string;
@@ -14,7 +15,7 @@ export interface Message {
 }
 
 export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = {
-  wall: '石壁', archer: '弓塔', cannon: '砲塔', thorn: '棘の壁', ice: '氷の壁', magic: '魔力の壁',
+  wall: '石壁', archer: '弓塔', cannon: '砲塔', frost: '氷結塔', thorn: '棘の壁', ice: '氷の壁', magic: '魔力の壁',
 };
 
 export function rejectMessage(reason: RejectReason, action?: Action): string {
@@ -82,6 +83,7 @@ const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
   wall: '資金を使わずに置ける',
   archer: '資金を使わずに置ける',
   cannon: '資金を使わずに置ける',
+  frost: '資金を使わずに置ける',
   thorn: '隣の道を通る敵を傷つける',
   ice: '隣の道を通る敵を遅くする',
   magic: '1つ置くごとにMPの回復が毎秒+1',
@@ -127,30 +129,33 @@ function castRejection(reason: 'outside' | 'insufficient-mana' | 'not-fighting')
   }
 }
 
-const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = { goblin: 'ゴブリン', wolf: 'ウルフ' };
+const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = { goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム' };
 
 const countOf = ({ spawns }: Wave, target: EnemyKind) => spawns.filter(({ kind }) => kind === target).length;
 
-function describeWave(wave: Wave): string {
-  return (Object.keys(ENEMY_NAME) as EnemyKind[])
+/** 種類ごとの数。3種類でも1行に収まる長さにする。 */
+function describeWave(wave: Wave, kinds = Object.keys(ENEMY_NAME) as EnemyKind[]): string {
+  return kinds
     .filter((kind) => countOf(wave, kind) > 0)
-    .map((kind) => `${ENEMY_NAME[kind]}${countOf(wave, kind)}体`)
-    .join('、');
+    .map((kind) => `${ENEMY_NAME[kind]}${countOf(wave, kind)}`)
+    .join('・');
 }
 
-/** 報酬の名前と並べても1行に収まる長さにする。 */
-function nextWave(wave: Wave): string {
-  const wolves = countOf(wave, 'wolf');
-  return `${wave.spawns.length}体${wolves > 0 ? `（ウルフ${wolves}）` : ''}`;
+/** 次のWaveの敵の数。報酬の名前と並べても1行に収まるように、種類は初めて出るものだけを書く。 */
+function nextWave(waveNumber: number): string {
+  const wave = WAVES[waveNumber - 1]!;
+  const seen = new Set(WAVES.slice(0, waveNumber - 1).flatMap(({ spawns }) => spawns.map(({ kind }) => kind)));
+  const fresh = describeWave(wave, (Object.keys(ENEMY_NAME) as EnemyKind[]).filter((kind) => !seen.has(kind)));
+  return `${wave.spawns.length}体${fresh ? `（${fresh}）` : ''}`;
 }
 
 function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type: 'scene' }>): string {
   const { waveNumber, wave } = session;
   switch (event.change) {
     case 'start':
-      return `Wave ${waveNumber}：${describeWave(wave)}が来ます`;
+      return `Wave ${waveNumber}：${describeWave(wave)}`;
     case 'next':
-      return `${describeReward(event.reward, session.stats).name}！ 次は${nextWave(wave)}`;
+      return `${describeReward(event.reward, session.stats).name}！ 次は${nextWave(waveNumber)}`;
     case 'retry':
       return 'Wave 1に戻りました。配置は残っています';
   }

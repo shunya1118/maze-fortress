@@ -12,10 +12,10 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime';
 
 export interface EnemyTraits {
-  /** 1刻みで進む距離。20なら毎秒1マス。氷の壁で半分にしても整数になる値にする。 */
+  /** 1刻みで進む距離。20なら毎秒1マス。氷で半分にしても整数になる値にする。 */
   readonly speed: number;
   /** 城に着いたときに与えるダメージ。 */
   readonly damage: number;
@@ -24,6 +24,7 @@ export interface EnemyTraits {
 export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   goblin: { speed: 20, damage: 2 },
   wolf: { speed: 32, damage: 2 },
+  slime: { speed: 16, damage: 1 },
 };
 
 export const ARCHER = {
@@ -44,16 +45,28 @@ export const CANNON = {
   interval: 96,
 } as const;
 
+/** 氷結塔。ダメージは小さいが、狙った敵の周りをまとめて遅くする。 */
+export const FROST = {
+  range: 2.5,
+  /** 狙った敵の中心から、巻き込む敵の中心までの距離。単位はマス。 */
+  radius: 1,
+  damage: 3,
+  /** 96なら1.6秒。 */
+  interval: 96,
+  /** 遅くなっている刻み数。120なら2秒。速さは氷の壁と同じで、重ねても半分まで。 */
+  duration: 120,
+} as const;
+
 export interface Spawn {
   readonly kind: EnemyKind;
   readonly hp: number;
+  /** 出てくる刻み。並びの中で必ず増えていく値にする。 */
+  readonly tick: number;
 }
 
 export interface Wave {
   /** 出てくる順に並べた敵。 */
   readonly spawns: readonly Spawn[];
-  /** 次の敵が出るまでの刻み数。24なら0.4秒。 */
-  readonly spawnInterval: number;
 }
 
 /** 1MPを60単位に分ける。1刻みに1単位の回復で、毎秒1MPになる。 */
@@ -76,6 +89,8 @@ export interface Enemy {
   readonly hp: number;
   /** 入口からの道のり。単位は UNITS_PER_CELL。 */
   readonly progress: number;
+  /** 氷結塔に撃たれた敵だけが持つ。戦闘の刻みがこの値になるまで遅い。 */
+  readonly chilledUntil?: number;
 }
 
 export interface Tower {
@@ -142,7 +157,7 @@ export interface BattleState extends BattleSetup {
   readonly kills: number;
   readonly leaks: number;
   readonly outcome: BattleOutcome;
-  /** この刻みで放たれた矢と砲弾。表示にだけ使う。 */
+  /** この刻みで放たれた矢、砲弾、氷。表示にだけ使う。 */
   readonly shots: readonly Shot[];
   /** 唱えたが、まだ落ちていないメテオの目標。次の刻みで処理する。 */
   readonly pendingMeteors: readonly Cell[];
@@ -211,7 +226,8 @@ export function stepBattle(state: BattleState): BattleState {
 
   const { wave } = state;
   const goal = stepCount(state.path) * UNITS_PER_CELL;
-  const spawn = state.tick === state.spawned * wave.spawnInterval ? wave.spawns[state.spawned] : undefined;
+  const next = wave.spawns[state.spawned];
+  const spawn = next?.tick === state.tick ? next : undefined;
   const present: readonly Enemy[] = spawn
     ? [...state.enemies, { id: state.spawned, hp: spawn.hp, progress: 0 }]
     : state.enemies;
@@ -256,14 +272,15 @@ export function stepBattle(state: BattleState): BattleState {
   };
 }
 
-/** 次の刻みで進む距離。動く前の位置で、氷の壁の範囲内かを決める。 */
+/** 次の刻みで進む距離。動く前の状態で、遅くなっているかを決める。 */
 export function enemySpeed(state: BattleState, enemy: Enemy): number {
   const { speed } = traitsOf(state.wave, enemy);
   return isChilled(state, enemy) ? speed / ICE.slowdown : speed;
 }
 
-/** 氷の壁の範囲内にいるか。 */
-export function isChilled({ ices, path }: BattleState, { progress }: Enemy): boolean {
+/** 氷の壁の範囲内にいるか、氷結塔の効果が残っているか。 */
+export function isChilled({ ices, path, tick }: BattleState, { progress, chilledUntil = 0 }: Enemy): boolean {
+  if (tick < chilledUntil) return true;
   if (ices.length === 0) return false;
   const position = positionOnPath(path, progress);
   return ices.some((cell) => isWithin(position, cell, ICE.radius));
@@ -304,7 +321,7 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
   const towers = state.towers.map((tower) => {
     const cooldown = Math.max(0, tower.cooldown - 1);
     const { kind, cell } = tower;
-    const range = kind === 'archer' ? state.stats.archerRange : CANNON.range;
+    const range = { archer: state.stats.archerRange, cannon: CANNON.range, frost: FROST.range }[kind];
     const target = cooldown === 0 ? findTarget(cell, range, enemies, state.path) : null;
     if (!target) return { ...tower, cooldown };
 
@@ -313,6 +330,12 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
     if (kind === 'cannon') {
       enemies = strike(enemies, to, CANNON.radius, CANNON.damage, state.path);
       return { ...tower, cooldown: CANNON.interval };
+    }
+    if (kind === 'frost') {
+      const chilledUntil = state.tick + 1 + FROST.duration;
+      enemies = strike(enemies, to, FROST.radius, FROST.damage, state.path).map((enemy) =>
+        isWithin(positionOnPath(state.path, enemy.progress), to, FROST.radius) ? { ...enemy, chilledUntil } : enemy);
+      return { ...tower, cooldown: FROST.interval };
     }
     enemies = enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, state.stats.archerDamage) : [enemy]));
     return { ...tower, cooldown: ARCHER.interval };

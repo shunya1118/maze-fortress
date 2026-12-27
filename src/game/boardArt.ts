@@ -11,7 +11,7 @@ function decorationRandom(): () => number {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
 
-const DRAW = { archer: drawArcher, cannon: drawCannon, thorn: drawThorn, ice: drawIce, magic: drawMagic } as const;
+const DRAW = { archer: drawArcher, cannon: drawCannon, frost: drawFrost, thorn: drawThorn, ice: drawIce, magic: drawMagic } as const;
 
 /** 草地、洞窟、城、道、施設を1枚に描く。仮素材で、画像ファイルは使わない。 */
 export function drawBoard(
@@ -264,6 +264,40 @@ function drawCannon(ctx: Context, layout: BoardLayout, cell: Cell): void {
   circle(ctx, x - 0.02 * s, y + 0.14 * s, 0.06 * s);
 }
 
+/** 青い屋根の石塔。上に氷の結晶を載せる。 */
+function drawFrost(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  const shape = (color: string, points: readonly (readonly [number, number])[]) => {
+    ctx.beginPath();
+    for (const [dx, dy] of points) ctx.lineTo(x + dx * s, y + dy * s);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  ctx.fillStyle = '#6b6358';
+  ctx.fillRect(x - 0.32 * s, y - 0.06 * s, 0.64 * s, 0.5 * s);
+  ctx.fillStyle = '#c4bdae';
+  ctx.fillRect(x - 0.28 * s, y - 0.02 * s, 0.56 * s, 0.42 * s);
+  // 雪の旗。
+  shape('#2f5fb5', [[-0.14, 0.04], [0.14, 0.04], [0.14, 0.3], [0, 0.38], [-0.14, 0.3]]);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(1, 0.035 * s);
+  ctx.beginPath();
+  for (let n = 0; n < 3; n++) {
+    const dx = Math.cos((n * Math.PI) / 3 + Math.PI / 6) * 0.09 * s;
+    const dy = Math.sin((n * Math.PI) / 3 + Math.PI / 6) * 0.09 * s;
+    ctx.moveTo(x - dx, y + 0.18 * s - dy);
+    ctx.lineTo(x + dx, y + 0.18 * s + dy);
+  }
+  ctx.stroke();
+  // 屋根と結晶。
+  shape('#25457f', [[-0.42, -0.02], [0, -0.38], [0.42, -0.02]]);
+  shape('#4f7fd0', [[-0.32, -0.05], [0, -0.33], [0.32, -0.05]]);
+  shape('#2f86c4', [[0, -0.58], [0.14, -0.38], [0, -0.18], [-0.14, -0.38]]);
+  shape('#c9f0ff', [[0, -0.52], [0.09, -0.38], [0, -0.24], [-0.09, -0.38]]);
+}
+
 /** 四方に棘が突き出た、茨のからむ壁。 */
 function drawThorn(ctx: Context, layout: BoardLayout, cell: Cell): void {
   const s = layout.cellSize;
@@ -363,10 +397,11 @@ function drawMagic(ctx: Context, layout: BoardLayout, cell: Cell): void {
   }
 }
 
+const DRAW_ENEMY = { goblin: drawGoblin, wolf: drawWolf, slime: drawSlime } as const;
+
 /** 1マス分の領域に敵を描く。chilled なら全体を水色にする。 */
 export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, chilled: boolean): void {
-  if (kind === 'wolf') drawWolf(ctx, s);
-  else drawGoblin(ctx, s);
+  DRAW_ENEMY[kind](ctx, s);
   if (!chilled) return;
   // 描いた部分だけに色を重ねる。
   ctx.save();
@@ -383,6 +418,30 @@ function polygon(ctx: Context, s: number, color: string, points: readonly (reado
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();
+}
+
+/** 紫のスライム。群れで重なるので、ほかの敵より小さくする。 */
+function drawSlime(ctx: Context, s: number): void {
+  ctx.fillStyle = 'rgba(60, 40, 20, 0.3)';
+  ctx.fillRect(0.24 * s, 0.84 * s, 0.52 * s, 0.05 * s);
+  const blob = (color: string, inset: number) => {
+    ctx.beginPath();
+    ctx.moveTo((0.2 + inset) * s, (0.86 - inset) * s);
+    ctx.bezierCurveTo((0.16 + inset) * s, 0.5 * s, 0.38 * s, (0.4 + inset) * s, 0.5 * s, (0.4 + inset) * s);
+    ctx.bezierCurveTo(0.62 * s, (0.4 + inset) * s, (0.84 - inset) * s, 0.5 * s, (0.8 - inset) * s, (0.86 - inset) * s);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  blob('#5b2f86', 0);
+  blob('#a765d6', 0.035);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  circle(ctx, 0.4 * s, 0.54 * s, 0.05 * s);
+  ctx.fillStyle = '#ffffff';
+  for (const x of [0.5, 0.67]) circle(ctx, x * s, 0.64 * s, 0.06 * s);
+  ctx.fillStyle = '#2a1540';
+  for (const x of [0.52, 0.69]) circle(ctx, x * s, 0.65 * s, 0.03 * s);
+  ctx.fillRect(0.54 * s, 0.75 * s, 0.1 * s, 0.03 * s);
 }
 
 /** 灰色の狼。ゴブリンより低く横に長い。 */

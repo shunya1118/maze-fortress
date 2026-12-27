@@ -12,7 +12,7 @@ import { PhaseGuard } from './phaseGuard';
 
 /** 狭いボタンに収まる名前。 */
 const SHORT_NAME: Readonly<Record<FacilityKind, string>> = {
-  ...FACILITY_NAME, thorn: '棘壁', ice: '氷壁', magic: '魔壁',
+  ...FACILITY_NAME, frost: '氷塔', thorn: '棘壁', ice: '氷壁', magic: '魔壁',
 };
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -84,7 +84,7 @@ export function mountPanel(session: GameSession): void {
     const specials = owned.map((kind) => `、${FACILITY_NAME[kind]}${count(kind)}個`).join('');
     text('board').setAttribute(
       'aria-label',
-      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基${specials}、入口から城まで${steps}歩`,
+      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基、氷結塔${count('frost')}基${specials}、入口から城まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';

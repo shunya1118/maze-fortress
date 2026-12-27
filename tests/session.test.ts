@@ -152,7 +152,7 @@ describe('出撃', () => {
     session.startBattle();
     finish(session);
     for (let n = 0; n < 100; n++) session.tickBattle();
-    expect(messages.at(0)).toBe('Wave 1：ゴブリン12体が来ます');
+    expect(messages.at(0)).toBe('Wave 1：ゴブリン12');
     expect(messages.filter((text) => text.includes('敗北'))).toEqual(['敗北：Wave 1で城のHPが0になりました']);
   });
 });
@@ -385,11 +385,11 @@ describe('特殊壁の選択（M4）', () => {
     expect(toolMessage(two.state, 'thorn')).toBe('棘の壁を建設（残0）。もう一度押すと魔力の壁');
   });
 
-  it('塔のボタンは弓塔と砲塔を往復し、石壁は切り替わらない', () => {
+  it('塔のボタンは弓塔、砲塔、氷結塔の順に回り、石壁は切り替わらない', () => {
     const { state } = new GameSession(createGame());
-    expect([nextFacility(state, 'archer'), nextFacility(state, 'cannon'), nextFacility(state, 'wall')])
-      .toEqual(['cannon', 'archer', 'wall']);
-    expect(toolMessage(state, 'cannon')).toBe('砲塔を建設（60G）。もう一度押すと弓塔');
+    expect([nextFacility(state, 'archer'), nextFacility(state, 'cannon'), nextFacility(state, 'frost'), nextFacility(state, 'wall')])
+      .toEqual(['cannon', 'frost', 'archer', 'wall']);
+    expect(toolMessage(state, 'cannon')).toBe('砲塔を建設（60G）。もう一度押すと氷結塔');
   });
 
   it('出撃と次のWaveの案内に、敵の種類と数を出す', () => {
@@ -402,9 +402,9 @@ describe('特殊壁の選択（M4）', () => {
     playing.chooseReward('archer-damage');
     playing.startBattle();
     expect(messages).toEqual([
-      'Wave 1：ゴブリン12体が来ます',
+      'Wave 1：ゴブリン12',
       '弓塔の攻撃力アップ！ 次は18体（ウルフ6）',
-      'Wave 2：ゴブリン12体、ウルフ6体が来ます',
+      'Wave 2：ゴブリン12・ウルフ6',
     ]);
   });
 

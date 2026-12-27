@@ -1,13 +1,38 @@
 import type { EnemyKind, Spawn, Wave } from './battle';
 
-const group = (kind: EnemyKind, count: number, hp: number): readonly Spawn[] =>
-  Array.from({ length: count }, () => ({ kind, hp }));
+interface Group {
+  readonly kind: EnemyKind;
+  readonly count: number;
+  readonly hp: number;
+  /** 次の敵が出るまでの刻み数。24なら0.4秒。 */
+  readonly interval: number;
+}
 
-/** 短編で戦う3Wave。数値は仮の値。ウルフは後から出て、ゴブリンを追い抜く。 */
+/** 群れを順につなげ、敵ごとの出てくる刻みを決める。 */
+export function createWave(...groups: readonly Group[]): Wave {
+  const spawns: Spawn[] = [];
+  let tick = 0;
+  for (const { kind, count, hp, interval } of groups) {
+    for (let n = 0; n < count; n++, tick += interval) spawns.push({ kind, hp, tick });
+  }
+  return { spawns };
+}
+
+/**
+ * 短編で戦う3Wave。数値は仮の値。Waveごとに新しい敵が1種類増える。
+ * スライムは短い間隔でまとまって出る。ウルフは最後に出て、前の敵を追い抜く。
+ */
 export const WAVES: readonly Wave[] = [
-  { spawnInterval: 24, spawns: group('goblin', 12, 50) },
-  { spawnInterval: 20, spawns: [...group('goblin', 12, 100), ...group('wolf', 6, 80)] },
-  { spawnInterval: 18, spawns: [...group('goblin', 14, 180), ...group('wolf', 8, 140)] },
+  createWave({ kind: 'goblin', count: 12, hp: 50, interval: 24 }),
+  createWave(
+    { kind: 'goblin', count: 12, hp: 100, interval: 20 },
+    { kind: 'wolf', count: 6, hp: 80, interval: 20 },
+  ),
+  createWave(
+    { kind: 'goblin', count: 12, hp: 180, interval: 18 },
+    { kind: 'slime', count: 12, hp: 60, interval: 14 },
+    { kind: 'wolf', count: 8, hp: 140, interval: 18 },
+  ),
 ];
 
 /** 敵を1体倒すと得られる資金。 */

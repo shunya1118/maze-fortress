@@ -1,7 +1,7 @@
 /** 報酬の手持ちだけを置ける壁。 */
 export const SPECIAL_WALLS = ['thorn', 'ice', 'magic'] as const;
 export type SpecialWall = (typeof SPECIAL_WALLS)[number];
-export const TOWERS = ['archer', 'cannon'] as const;
+export const TOWERS = ['archer', 'cannon', 'frost'] as const;
 export type TowerKind = (typeof TOWERS)[number];
 export type FacilityKind = 'wall' | TowerKind | SpecialWall;
 
@@ -13,6 +13,7 @@ export const FACILITY_COST: Readonly<Record<FacilityKind, number | null>> = {
   wall: 5,
   archer: 30,
   cannon: 60,
+  frost: 50,
   thorn: null,
   ice: null,
   magic: null,
@@ -20,7 +21,7 @@ export const FACILITY_COST: Readonly<Record<FacilityKind, number | null>> = {
 
 export type FacilityCounts = Readonly<Record<FacilityKind, number>>;
 
-export const NO_FACILITIES: FacilityCounts = { wall: 0, archer: 0, cannon: 0, thorn: 0, ice: 0, magic: 0 };
+export const NO_FACILITIES: FacilityCounts = { wall: 0, archer: 0, cannon: 0, frost: 0, thorn: 0, ice: 0, magic: 0 };
 
 export function addCount(counts: FacilityCounts, kind: FacilityKind, amount: number): FacilityCounts {
   return { ...counts, [kind]: counts[kind] + amount };

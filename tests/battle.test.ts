@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARCHER, CANNON, CASTLE_MAX_HP, ENEMIES, ICE, THORN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
+  ARCHER, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
   castMeteor, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
 import { cellIndex, type Cell } from '../src/core/grid';
 import { BASE_STATS } from '../src/core/rewards';
-import { WAVES } from '../src/core/waves';
+import { WAVES, createWave } from '../src/core/waves';
 import { at, buildAll, mustApply, row, seededRandom } from './helpers';
 
 const WAVE = WAVES[0]!;
@@ -49,7 +49,7 @@ describe('1Waveの戦闘', () => {
     let state = battleOf(createGame());
     for (let tick = 1; tick <= arrival; tick++) {
       state = stepBattle(state);
-      if (tick === 1 || tick === 1 + WAVE.spawnInterval) {
+      if (tick === 1 || tick === 1 + WAVE.spawns[1]!.tick) {
         expect(state.enemies.at(-1)?.progress).toBe(GOBLIN.speed);
       }
       expect(state.leaks).toBe(tick < arrival ? 0 : 1);
@@ -300,7 +300,7 @@ describe('魔力の壁', () => {
 });
 
 describe('ウルフ', () => {
-  const PACK: Wave = { spawnInterval: 60, spawns: [{ kind: 'goblin', hp: 50 }, { kind: 'wolf', hp: 30 }] };
+  const PACK: Wave = { spawns: [{ kind: 'goblin', hp: 50, tick: 0 }, { kind: 'wolf', hp: 30, tick: 60 }] };
   const wolfBattle = (ices: readonly Cell[] = []): BattleState => ({
     ...createBattle(createGame().facilities, createGame().path, {
       stats: BASE_STATS, wave: PACK, castleHp: CASTLE_MAX_HP, mana: 0,
@@ -416,6 +416,102 @@ describe('砲塔', () => {
     const battle = cannons([at(5, 6)], [enemy(0, 3.3)]);
     const stats = { ...BASE_STATS, archerRange: 9, archerDamage: 99 };
     expect(stepBattle({ ...battle, stats }).shots).toHaveLength(0);
+  });
+});
+
+describe('氷結塔', () => {
+  const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  const place = (facility: 'archer' | 'frost' | 'ice', cells: readonly Cell[], start = createGame()): GameState =>
+    cells.reduce((state, cell) => mustApply(state, { type: 'build', facility, cell }), start);
+  const frosts = (cells: readonly Cell[], enemies: BattleState['enemies']): BattleState =>
+    ({ ...battleOf(place('frost', cells)), spawned: COUNT, enemies });
+  const steps = (state: BattleState, count: number): BattleState =>
+    Array.from({ length: count }).reduce<BattleState>((current) => stepBattle(current), state);
+
+  it('先頭を狙い、周り1マス以内の敵すべてを傷つけて遅くする。境界を含む', () => {
+    const battle = frosts([at(5, 6)], [enemy(0, 7), enemy(1, 6), enemy(2, 5.99)]);
+    const hit = stepBattle(battle);
+    expect(hit.shots).toMatchObject([{ kind: 'frost', from: at(5, 6) }]);
+    expect(hit.enemies.map(({ hp }) => hp)).toEqual([HP - FROST.damage, HP - FROST.damage, HP]);
+    const after = stepBattle(hit);
+    expect(after.enemies.map(({ progress }, i) => progress - hit.enemies[i]!.progress))
+      .toEqual([GOBLIN.speed / 2, GOBLIN.speed / 2, GOBLIN.speed]);
+  });
+
+  it('ちょうど2秒だけ遅くなり、元の速さに戻る', () => {
+    // 1発だけ撃たせて、進んだ距離を1刻みずつ調べる。
+    let state: BattleState = { ...stepBattle(frosts([at(5, 6)], [enemy(0, 5)])), towers: [] };
+    const moves: number[] = [];
+    for (let n = 0; n < FROST.duration + 2; n++) {
+      const before = state.enemies[0]!.progress;
+      state = stepBattle(state);
+      moves.push(state.enemies[0]!.progress - before);
+    }
+    expect(moves).toEqual([...Array<number>(FROST.duration).fill(10), 20, 20]);
+  });
+
+  it('撃ち直すと効果の残りは2秒に戻り、足し合わせない', () => {
+    const first = stepBattle(frosts([at(5, 6)], [enemy(0, 5)]));
+    expect(first.enemies[0]!.chilledUntil).toBe(1 + FROST.duration);
+    const second = steps(first, FROST.interval);
+    expect(second.shots).toHaveLength(1);
+    expect(second.enemies[0]!.chilledUntil).toBe(FROST.interval + 1 + FROST.duration);
+  });
+
+  it('氷の壁や2基目と重なっても、速さは半分まで', () => {
+    const { facilities, path } = place('frost', [at(5, 6), at(5, 5)]);
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const hit = stepBattle({ ...battle, ices: [at(3, 5), at(3, 6)], spawned: COUNT, enemies: [enemy(0, 5)] });
+    expect(hit.shots).toHaveLength(2);
+    expect(stepBattle(hit).enemies[0]!.progress - hit.enemies[0]!.progress).toBe(GOBLIN.speed / 2);
+  });
+
+  it('倒した敵は1回だけ数え、次の塔の標的にならない', () => {
+    const { facilities, path } = place('archer', [at(5, 6)], place('frost', [at(3, 6)]));
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const next = stepBattle({ ...battle, spawned: COUNT, enemies: [enemy(0, 6, FROST.damage), enemy(1, 5.8, HP)] });
+    expect(next).toMatchObject({ kills: 1, shots: [{ kind: 'frost' }, { kind: 'archer' }] });
+    expect(next.enemies).toMatchObject([{ id: 1, hp: HP - FROST.damage - ARCHER.damage }]);
+  });
+
+  it('弓塔の強化は効かない', () => {
+    const battle = frosts([at(5, 6)], [enemy(0, 5), enemy(1, 3.3)]);
+    const stats = { ...BASE_STATS, archerDamage: 99, archerRange: 9 };
+    expect(stepBattle({ ...battle, stats })).toEqual({ ...stepBattle(battle), stats });
+    // 射程の外の敵だけなら、弓塔の射程が伸びても撃たない。
+    expect(stepBattle({ ...frosts([at(5, 6)], [enemy(1, 3.3)]), stats }).shots).toEqual([]);
+  });
+});
+
+describe('スライム', () => {
+  const swarm = createWave(
+    { kind: 'goblin', count: 2, hp: 50, interval: 24 },
+    { kind: 'slime', count: 3, hp: 20, interval: 8 },
+    { kind: 'wolf', count: 1, hp: 30, interval: 18 },
+  );
+
+  it('前の群れの間隔に続けて、短い間隔でまとまって出る', () => {
+    expect(swarm.spawns.map(({ kind, tick }) => [kind, tick])).toEqual([
+      ['goblin', 0], ['goblin', 24], ['slime', 48], ['slime', 56], ['slime', 64], ['wolf', 72],
+    ]);
+  });
+
+  it('決めた刻みに出て、ゴブリンより遅く進み、城に1ダメージを与える', () => {
+    const born = new Map<number, number>();
+    const { facilities, path } = createGame();
+    const end = run(createBattle(facilities, path, { stats: BASE_STATS, wave: swarm, castleHp: CASTLE_MAX_HP, mana: 0 }),
+      ({ tick, enemies }) => enemies.forEach(({ id }) => born.has(id) || born.set(id, tick - 1)));
+    expect([...born.values()]).toEqual(swarm.spawns.map(({ tick }) => tick));
+    // 最後のスライムが15マスを毎秒0.8マスで進み終えた刻みに決着する。
+    expect(end).toMatchObject({ outcome: 'victory', leaks: 6, castleHp: 20 - 3 * 2 - 3 * 1, tick: 64 + (15 * UNITS_PER_CELL) / 16 });
+  });
+
+  it('どのWaveの敵も、出てくる刻みが増えていき、氷で半分にした速さが整数になる', () => {
+    for (const { spawns } of WAVES) {
+      expect(spawns[0]!.tick).toBe(0);
+      spawns.slice(1).forEach(({ tick }, i) => expect(tick).toBeGreaterThan(spawns[i]!.tick));
+    }
+    for (const { speed } of Object.values(ENEMIES)) expect(Number.isInteger(speed / ICE.slowdown)).toBe(true);
   });
 });
 

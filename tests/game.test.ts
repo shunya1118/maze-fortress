@@ -228,12 +228,12 @@ describe('報酬の手持ち（M4）', () => {
     expect(applyAction(almostSealed, { ...action, cell: at(9, 7) })).toEqual({ ok: false, reason: 'blocked' });
   });
 
-  it('砲塔は60Gで置き、経路をふさぎ、撤去で全額戻る', () => {
-    const action = { type: 'build', facility: 'cannon', cell: at(4, 7) } as const;
-    expect(applyAction(createGame(59), action)).toEqual({ ok: false, reason: 'insufficient-gold' });
-    const placed = mustApply(createGame(60), action);
+  it.each([['cannon', 60], ['frost', 50]] as const)('%sは%dGで置き、経路をふさぎ、撤去で全額戻る', (facility, cost) => {
+    const action = { type: 'build', facility, cell: at(4, 7) } as const;
+    expect(applyAction(createGame(cost - 1), action)).toEqual({ ok: false, reason: 'insufficient-gold' });
+    const placed = mustApply(createGame(cost), action);
     expect([placed.gold, stepCount(placed.path)]).toEqual([0, 17]);
-    expect(mustApply(placed, { type: 'remove', cell: at(4, 7) }).gold).toBe(60);
+    expect(mustApply(placed, { type: 'remove', cell: at(4, 7) }).gold).toBe(cost);
   });
 
   it('ランダムに建て替えても、資金と施設の価値の合計は変わらない', () => {

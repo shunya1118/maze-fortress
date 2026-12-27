@@ -1,6 +1,6 @@
-import * as Phaser from 'phaser';
+import type * as Phaser from 'phaser';
 import {
-  CANNON, ENEMIES, METEOR, UNITS_PER_CELL, enemySpeed, isChilled, positionOnPath,
+  CANNON, ENEMIES, FROST, METEOR, UNITS_PER_CELL, enemySpeed, isChilled, positionOnPath,
   type BattleState, type Enemy, type EnemyKind, type Shot,
 } from '../core/battle';
 import type { Cell } from '../core/grid';
@@ -10,10 +10,12 @@ import { cellCenter, type BoardLayout } from './boardLayout';
 import { drawOrder, facesLeft } from './enemyView';
 
 const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
-/** 敵の絵の名前。chilled は、氷の壁のそばで遅くなっている絵。 */
+/** 敵の絵の名前。chilled は、氷の壁か氷結塔で遅くなっている絵。 */
 const enemyKey = (kind: EnemyKind, chilled: boolean) => `${kind}${chilled ? '-chilled' : ''}`;
 const ARROW_FLIGHT_MS = 180;
 const BLAST_MS = 420;
+/** 広がる大きさ。効果の範囲と同じにする。 */
+const BLAST_RADIUS = { meteor: METEOR.radius, cannon: CANNON.radius, frost: FROST.radius } as const;
 
 interface FlyingArrow {
   readonly shot: Shot;
@@ -21,12 +23,12 @@ interface FlyingArrow {
 }
 
 interface Blast {
-  readonly kind: 'meteor' | 'shell';
+  readonly kind: keyof typeof BLAST_RADIUS;
   readonly cell: Cell;
   age: number;
 }
 
-/** 敵、HP、矢、メテオの表示。計算結果を読むだけで、戦闘の状態は変えない。 */
+/** 敵、HP、塔の攻撃、メテオの表示。計算結果を読むだけで、戦闘の状態は変えない。 */
 export class BattleView {
   readonly #scene: Phaser.Scene;
   readonly #effects: Phaser.GameObjects.Graphics;
@@ -77,13 +79,18 @@ export class BattleView {
       sprite.destroy();
       this.#sprites.delete(id);
     }
-    drawOrder(battle.enemies).forEach((enemy, rank) => this.#drawEnemy(layout, battle, enemy, rank, fraction, bob));
+    // HPバーは同じ面に描き重ねるので、奥の敵から描いて、手前の敵のバーを残す。
+    const order = drawOrder(battle.enemies);
+    for (let rank = order.length - 1; rank >= 0; rank--) {
+      this.#drawEnemy(layout, battle, order[rank]!, rank, fraction, bob);
+    }
 
     this.#arrows = this.#arrows.filter((arrow) => {
       arrow.age += elapsedMs;
       if (arrow.age < ARROW_FLIGHT_MS) return true;
-      // 砲弾は、着いたところで破裂する。
-      if (arrow.shot.kind === 'cannon') this.#blasts.push({ kind: 'shell', cell: arrow.shot.to, age: 0 });
+      // 砲弾と氷は、着いたところで広がる。
+      const { kind, to } = arrow.shot;
+      if (kind !== 'archer') this.#blasts.push({ kind, cell: to, age: 0 });
       return false;
     });
     for (const arrow of this.#arrows) this.#drawArrow(layout, arrow);
@@ -106,9 +113,14 @@ export class BattleView {
     const s = layout.cellSize;
     const { x, y } = cellCenter(layout, cell);
     const t = age / BLAST_MS;
-    const radius = (kind === 'meteor' ? METEOR : CANNON).radius * s * (moving ? Math.min(1, 0.5 + t * 1.5) : 1);
+    const radius = BLAST_RADIUS[kind] * s * (moving ? Math.min(1, 0.5 + t * 1.5) : 1);
     const alpha = 1 - t;
-    if (kind === 'shell') {
+    if (kind === 'frost') {
+      this.#effects.fillStyle(0xbfe6ff, 0.4 * alpha).fillCircle(x, y, radius);
+      this.#drawFlake(x, y, radius * 0.9, s * 0.06, 0x3f86d8, 0.9 * alpha);
+      return;
+    }
+    if (kind === 'cannon') {
       // 何度も撃つので、敵が隠れないように薄くする。
       this.#effects.fillStyle(0xfff0c0, 0.35 * alpha).fillCircle(x, y, radius);
       this.#effects.lineStyle(s * 0.07, 0x5b5f69, 0.8 * alpha).strokeCircle(x, y, radius);
@@ -117,6 +129,16 @@ export class BattleView {
     this.#effects.fillStyle(0xf26a2e, 0.65 * alpha).fillCircle(x, y, radius);
     this.#effects.fillStyle(0xffd36b, 0.8 * alpha).fillCircle(x, y, radius * 0.55);
     this.#effects.lineStyle(s * 0.12, 0x9c2f16, alpha).strokeCircle(x, y, radius);
+  }
+
+  /** 6本の線で雪の結晶を描く。 */
+  #drawFlake(x: number, y: number, radius: number, width: number, color: number, alpha: number): void {
+    this.#effects.lineStyle(width, color, alpha);
+    for (let n = 0; n < 3; n++) {
+      const dx = Math.cos((n * Math.PI) / 3 + Math.PI / 6) * radius;
+      const dy = Math.sin((n * Math.PI) / 3 + Math.PI / 6) * radius;
+      this.#effects.lineBetween(x - dx, y - dy, x + dx, y + dy);
+    }
   }
 
   #drawEnemy(layout: BoardLayout, battle: BattleState, enemy: Enemy, rank: number, fraction: number, bob: boolean): void {
@@ -163,6 +185,12 @@ export class BattleView {
     if (shot.kind === 'cannon') {
       this.#effects.fillStyle(0xfff0c0, 0.7).fillCircle(a.x, a.y, s * 0.09);
       this.#effects.fillStyle(0x2b2d33, 1).fillCircle(b.x, b.y, s * 0.13);
+      return;
+    }
+    if (shot.kind === 'frost') {
+      this.#effects.fillStyle(0xd6f1ff, 0.7).fillCircle(a.x, a.y, s * 0.08);
+      this.#effects.fillStyle(0xffffff, 0.9).fillCircle(b.x, b.y, s * 0.13);
+      this.#drawFlake(b.x, b.y, s * 0.17, s * 0.05, 0x3f86d8, 1);
       return;
     }
     this.#effects.lineStyle(s * 0.09, 0x4a2c17, 1).lineBetween(a.x, a.y, b.x, b.y);
