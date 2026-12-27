@@ -1,4 +1,5 @@
 import { isInside, sameCell, type Cell } from '../core/grid';
+import { PhaseGuard } from '../ui/phaseGuard';
 
 /** 判定に必要な分だけの入力情報。Phaserのポインターからも、テストからも作れる。 */
 export interface PointerInput {
@@ -9,20 +10,29 @@ export interface PointerInput {
   readonly wasCanceled: boolean;
   /** 指している位置のマス座標。盤外では範囲外の値になる。 */
   readonly cell: Cell;
+  /** 入力を受け取った時刻（ミリ秒）。 */
+  readonly time: number;
 }
 
 /** 押す・動かす・離すの流れから、確定するタップと予告を出すマスを決める。 */
 export class TapGesture {
   #press: { readonly pointerId: number; readonly cell: Cell } | null = null;
   #previewCell: Cell | null = null;
+  readonly #guard = new PhaseGuard();
 
   /** 結果を予告するマス。予告しないときは null。 */
   get previewCell(): Cell | null {
     return this.#previewCell;
   }
 
+  /** ボタンが消えて盤面が現れたときに呼ぶ。押していた分は取り消し、直後に始まる押下も受け付けない。 */
+  phaseChanged(now: number): void {
+    this.cancel();
+    this.#guard.phaseChanged(now);
+  }
+
   down(input: PointerInput): void {
-    if (this.#press || !isPrimary(input)) return;
+    if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time)) return;
     this.#press = { pointerId: input.id, cell: input.cell };
     this.#previewCell = insideOrNull(input.cell);
   }

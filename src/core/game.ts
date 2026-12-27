@@ -1,4 +1,6 @@
-import { FACILITY_COST, type Facilities, type FacilityKind } from './facility';
+import {
+  FACILITY_COST, NO_FACILITIES, addCount, type Facilities, type FacilityCounts, type FacilityKind,
+} from './facility';
 import { CASTLE, ENTRANCE, cellIndex, isInside, sameCell, type Cell } from './grid';
 import { findPath, stepCount } from './path';
 
@@ -9,6 +11,10 @@ export interface Snapshot {
   readonly facilities: Facilities;
   readonly gold: number;
   readonly path: readonly Cell[];
+  /** 報酬でもらい、まだ置いていない施設。資金より先に使う。 */
+  readonly stock: FacilityCounts;
+  /** 資金で買って置いている施設。撤去すると、この数までは資金で返す。 */
+  readonly bought: FacilityCounts;
 }
 
 export interface GameState extends Snapshot {
@@ -32,6 +38,7 @@ export type RejectReason =
   | 'occupied'
   | 'empty'
   | 'insufficient-gold'
+  | 'no-stock'
   | 'blocked'
   | 'no-history'
   | 'in-battle';
@@ -44,12 +51,12 @@ export function createGame(initialGold: number = INITIAL_GOLD): GameState {
   const facilities: Facilities = new Map<number, FacilityKind>();
   const path = findPath(facilities);
   if (!path) throw new Error('初期盤面に経路がありません');
-  return startBuilding({ facilities, gold: initialGold, path });
+  return startBuilding({ facilities, gold: initialGold, path, stock: NO_FACILITIES, bought: NO_FACILITIES });
 }
 
 /** 渡した盤面を起点に建設を始める。それ以前の操作は戻せない。 */
-export function startBuilding({ facilities, gold, path }: Snapshot): GameState {
-  const start: Snapshot = { facilities, gold, path };
+export function startBuilding({ facilities, gold, path, stock, bought }: Snapshot): GameState {
+  const start: Snapshot = { facilities, gold, path, stock, bought };
   return { ...start, start, stepDelta: null, history: [] };
 }
 
@@ -74,10 +81,15 @@ function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResu
   const reason = rejectFixedCell(cell);
   if (reason) return reject(reason);
   if (state.facilities.has(cellIndex(cell))) return reject('occupied');
-  if (state.gold < FACILITY_COST[facility]) return reject('insufficient-gold');
-
   const facilities = new Map(state.facilities).set(cellIndex(cell), facility);
-  return commit(state, facilities, state.gold - FACILITY_COST[facility]);
+  const { gold, stock, bought } = state;
+  if (stock[facility] > 0) {
+    return commit(state, { facilities, gold, bought, stock: addCount(stock, facility, -1) });
+  }
+  const cost = FACILITY_COST[facility];
+  if (cost === null) return reject('no-stock');
+  if (gold < cost) return reject('insufficient-gold');
+  return commit(state, { facilities, gold: gold - cost, stock, bought: addCount(bought, facility, 1) });
 }
 
 function remove(state: GameState, cell: Cell): ActionResult {
@@ -88,8 +100,12 @@ function remove(state: GameState, cell: Cell): ActionResult {
 
   const facilities = new Map(state.facilities);
   facilities.delete(cellIndex(cell));
-  // 出撃前の組み替えを試しやすいように、全額を返す。
-  return commit(state, facilities, state.gold + FACILITY_COST[facility]);
+  // 出撃前の組み替えを試しやすいように、買った分は全額、もらった分は手持ちに返す。
+  const { gold, stock, bought } = state;
+  const cost = FACILITY_COST[facility];
+  return cost !== null && bought[facility] > 0
+    ? commit(state, { facilities, gold: gold + cost, stock, bought: addCount(bought, facility, -1) })
+    : commit(state, { facilities, gold, bought, stock: addCount(stock, facility, 1) });
 }
 
 function undo(state: GameState): ActionResult {
@@ -106,20 +122,21 @@ function undo(state: GameState): ActionResult {
   };
 }
 
-/** 候補盤面に経路があるときだけ、盤面・残高・経路・履歴をまとめて更新する。 */
-function commit(state: GameState, facilities: Facilities, gold: number): ActionResult {
-  const path = findPath(facilities);
+/** 候補盤面に経路があるときだけ、盤面・残高・手持ち・経路・履歴をまとめて更新する。 */
+function commit(state: GameState, next: Omit<Snapshot, 'path'>): ActionResult {
+  const path = findPath(next.facilities);
   if (!path) return reject('blocked');
   const snapshot: Snapshot = {
     facilities: state.facilities,
     gold: state.gold,
     path: state.path,
+    stock: state.stock,
+    bought: state.bought,
   };
   return {
     ok: true,
     state: {
-      facilities,
-      gold,
+      ...next,
       path,
       start: state.start,
       stepDelta: stepCount(path) - stepCount(state.path),

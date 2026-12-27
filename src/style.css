@@ -114,18 +114,66 @@ body {
 
 .result {
   position: absolute;
-  top: 40%;
+  top: 50%;
   right: 0;
   left: 0;
-  margin: 0;
   padding: 12px;
   color: #fff;
   font-size: 34px;
   font-weight: bold;
   text-align: center;
-  pointer-events: none;
-  background: rgb(31 90 80 / 88%);
+  background: rgb(31 90 80 / 92%);
   border-block: 3px solid var(--gold);
+  transform: translateY(-50%);
+}
+
+/* display を指定した要素でも hidden を効かせる。 */
+[hidden] {
+  display: none !important;
+}
+
+.result p {
+  margin: 0;
+}
+
+#app[data-phase='reward'] #result-title {
+  font-size: 22px;
+}
+
+.rewards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+  margin: 10px auto 0;
+}
+
+.rewards button {
+  flex: none;
+  height: 60px;
+  color: var(--ink);
+  font-size: 17px;
+  background: linear-gradient(#fdf5dc, #ecd9a4);
+}
+
+.rewards button small {
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.seed {
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.hint {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  margin: 0;
+  font-size: 13px;
 }
 
 .result[data-outcome='defeat'] {
@@ -185,9 +233,20 @@ body {
   gap: 0;
 }
 
+/* 棘の壁を持っている間は4つになる。 */
+.tools:has(#tool-thorn:not([hidden])) {
+  flex: 4.2;
+}
+
+.tools:has(#tool-thorn:not([hidden])) ~ .long {
+  padding: 0;
+  font-size: 10px;
+}
+
 /* 場面ごとに、数値と操作を入れ替える。どの場面もパネルの高さは同じにして、盤面の大きさを保つ。 */
 #app[data-phase='build'] [data-phase]:not([data-phase~='build']),
 #app[data-phase='battle'] [data-phase]:not([data-phase~='battle']),
+#app[data-phase='reward'] [data-phase]:not([data-phase~='reward']),
 #app[data-phase='result'] [data-phase]:not([data-phase~='result']) {
   display: none;
 }
@@ -327,8 +386,26 @@ button:disabled {
     font-size: 9px;
   }
 
+  .tools button small {
+    font-size: 10px;
+  }
+
+  .tools:has(#tool-thorn:not([hidden])) ~ .long {
+    font-size: 9px;
+  }
+
+  #app[data-phase='reward'] #result-title {
+    font-size: 18px;
+  }
+
   .stat-value {
     font-size: 19px;
+  }
+
+  /* 数値のときと高さをそろえる（19px×1.2）。 */
+  .none {
+    font-size: 16px;
+    line-height: 22.8px;
   }
 
   .mana {

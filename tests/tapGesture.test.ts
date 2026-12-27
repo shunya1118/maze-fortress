@@ -9,10 +9,10 @@ const LEFT = 0;
 const RIGHT = 2;
 const OUTSIDE = at(-1, 7);
 const mouse = (cell: Cell, button = LEFT): PointerInput => ({
-  id: 0, button, wasTouch: false, wasCanceled: false, cell,
+  id: 0, button, wasTouch: false, wasCanceled: false, cell, time: 0,
 });
 const touch = (cell: Cell, id = 1): PointerInput => ({
-  id, button: 0, wasTouch: true, wasCanceled: false, cell,
+  id, button: 0, wasTouch: true, wasCanceled: false, cell, time: 0,
 });
 
 describe('TapGesture', () => {
@@ -89,6 +89,29 @@ describe('TapGesture', () => {
       expect(gesture.up(input(at(4, 7)))).toBeNull();
     },
   );
+
+  describe.each([['マウス', mouse], ['タッチ', touch]])('M4 P2-1: 報酬を受け取った直後の%s', (_, input) => {
+    /** 1000msに場面が切り替わり、pressed に押して released に離す。 */
+    const tap = (gesture: TapGesture, pressed: number, released: number) => {
+      gesture.down({ ...input(at(4, 10)), time: pressed });
+      const { previewCell } = gesture;
+      return [previewCell, gesture.up({ ...input(at(4, 10)), time: released })];
+    };
+
+    it.each([[1100, 1150], [1400, 1600], [1499, 3000]])('%dmsに押して%dmsに離しても確定しない', (pressed, released) => {
+      const gesture = new TapGesture();
+      gesture.phaseChanged(1000);
+      expect(tap(gesture, pressed, released)).toEqual([null, null]);
+    });
+
+    it('500ms過ぎてから押すと、1回だけ確定する', () => {
+      const gesture = new TapGesture();
+      gesture.phaseChanged(1000);
+      tap(gesture, 1100, 1150);
+      expect(tap(gesture, 1500, 1550)).toEqual([at(4, 10), at(4, 10)]);
+      expect(gesture.up({ ...input(at(4, 10)), time: 1560 })).toBeNull();
+    });
+  });
 
   it('中断されたタッチと2本目の指では確定しない', () => {
     const gesture = new TapGesture();

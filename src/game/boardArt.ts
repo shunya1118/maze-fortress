@@ -26,7 +26,8 @@ export function drawBoard(
   // 上の行から描き、下の施設が手前に重なるようにする。
   for (const [index, kind] of [...facilities].sort(([a], [b]) => a - b)) {
     if (kind === 'wall') drawWall(ctx, layout, cellAt(index), facilities);
-    else drawArcher(ctx, layout, cellAt(index));
+    else if (kind === 'archer') drawArcher(ctx, layout, cellAt(index));
+    else drawThorn(ctx, layout, cellAt(index));
   }
 }
 
@@ -230,6 +231,40 @@ function drawArcher(ctx: Context, layout: BoardLayout, cell: Cell): void {
   ctx.strokeStyle = '#7d2f25';
   ctx.lineWidth = Math.max(1, s * 0.04);
   ctx.stroke();
+}
+
+/** 四方に棘が突き出た、茨のからむ壁。 */
+function drawThorn(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  ctx.fillStyle = '#5d2338';
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    for (const side of [-0.22, 0, 0.22]) {
+      const tip = { x: x + (dx * 0.5 + dy * side) * s, y: y + (dy * 0.5 + dx * side) * s };
+      const base = { x: x + (dx * 0.28 + dy * side) * s, y: y + (dy * 0.28 + dx * side) * s };
+      ctx.beginPath();
+      ctx.moveTo(base.x - dy * 0.1 * s, base.y - dx * 0.1 * s);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.lineTo(base.x + dy * 0.1 * s, base.y + dx * 0.1 * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#6b6358';
+  ctx.fillRect(x - 0.34 * s, y - 0.34 * s, 0.68 * s, 0.68 * s);
+  ctx.fillStyle = '#a79d8c';
+  ctx.fillRect(x - 0.3 * s, y - 0.3 * s, 0.6 * s, 0.6 * s);
+  // 茨のつると花。
+  ctx.strokeStyle = '#4f7f41';
+  ctx.lineWidth = s * 0.08;
+  ctx.beginPath();
+  ctx.moveTo(x - 0.3 * s, y + 0.18 * s);
+  ctx.quadraticCurveTo(x - 0.05 * s, y - 0.32 * s, x + 0.08 * s, y);
+  ctx.quadraticCurveTo(x + 0.18 * s, y + 0.28 * s, x + 0.3 * s, y - 0.16 * s);
+  ctx.stroke();
+  ctx.fillStyle = '#c23a5c';
+  circle(ctx, x - 0.1 * s, y - 0.1 * s, 0.09 * s);
+  circle(ctx, x + 0.18 * s, y + 0.12 * s, 0.08 * s);
 }
 
 /** 1マス分の領域に、赤い頭巾のゴブリンを描く。 */

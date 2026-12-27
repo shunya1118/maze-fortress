@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
-import { ARCHER, METEOR } from '../core/battle';
+import { METEOR, THORN } from '../core/battle';
+import type { FacilityKind } from '../core/facility';
 import type { RejectReason } from '../core/game';
 import { cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
@@ -17,6 +18,11 @@ const COLOR = { arrow: 0x8a5a22, ok: 0x1d5fa8, ng: 0xb3261e, outline: 0x3d3020 }
 const SHORT_REASON: Partial<Record<RejectReason, string>> = {
   blocked: '封鎖になる',
   'insufficient-gold': '資金不足',
+  'no-stock': '手持ちなし',
+};
+
+const PREVIEW_COLOR: Readonly<Record<FacilityKind, number>> = {
+  wall: 0x8d8a7e, archer: 0xc4503a, thorn: 0x8c2f4a,
 };
 
 /** 盤面の描画、マスへのタップ・マウス操作、戦闘の時間進行を担当する。 */
@@ -97,7 +103,9 @@ export class BoardScene extends Phaser.Scene {
     const tapped = this.#gesture.up(this.#toInput(pointer));
     this.#syncPreview();
     // 決着後は結果の表示を残す。戦闘中のタップは、変更できない理由を出すために通す。
-    if (tapped && this.#session.phase !== 'result') this.#session.tapCell(tapped);
+    if (tapped && (this.#session.phase === 'build' || this.#session.phase === 'battle')) {
+      this.#session.tapCell(tapped);
+    }
   }
 
   #cancelPointer(): void {
@@ -126,7 +134,9 @@ export class BoardScene extends Phaser.Scene {
 
   #toInput(pointer: Phaser.Input.Pointer): PointerInput {
     const { id, button, wasTouch, wasCanceled } = pointer;
-    return { id, button, wasTouch, wasCanceled, cell: pointToCell(this.#layout, pointer) };
+    return {
+      id, button, wasTouch, wasCanceled, cell: pointToCell(this.#layout, pointer), time: performance.now(),
+    };
   }
 
   /** ポインターが動くたびに描き直さないよう、予告するマスが変わったときだけ更新する。 */
@@ -142,6 +152,8 @@ export class BoardScene extends Phaser.Scene {
     switch (event.type) {
       case 'scene':
         this.#onSceneChange();
+        // 報酬のボタンは盤面に重なっているので、連打の2回目が建設にならないようにする。
+        if (event.change === 'next') this.#gesture.phaseChanged(performance.now());
         return;
       case 'tool':
       case 'control':
@@ -237,10 +249,10 @@ export class BoardScene extends Phaser.Scene {
 
     const result = this.#session.preview(cell);
     const { tool } = this.#session;
-    const placingArcher = tool === 'archer' && result.ok;
-    if (placingArcher || this.#session.state.facilities.get(cellIndex(cell)) === 'archer') {
-      this.#drawCircle(center, ARCHER.range, 0xfff3b0, 0x8a5a22);
-    }
+    const placing = result.ok && tool !== 'remove' ? tool : null;
+    const shown = placing ?? this.#session.state.facilities.get(cellIndex(cell));
+    if (shown === 'archer') this.#drawCircle(center, this.#session.stats.archerRange, 0xfff3b0, 0x8a5a22);
+    if (shown === 'thorn') this.#drawCircle(center, THORN.radius, 0xf3c0c8, 0x8c2f4a);
     if (!result.ok) {
       const reason = SHORT_REASON[result.reason];
       this.#strokeCell(center, reason ? COLOR.ng : COLOR.outline);
@@ -265,7 +277,7 @@ export class BoardScene extends Phaser.Scene {
       }
     }
     if (tool !== 'remove') {
-      this.#overlay.fillStyle(tool === 'archer' ? 0xc4503a : 0x8d8a7e, 0.75);
+      this.#overlay.fillStyle(PREVIEW_COLOR[tool], 0.75);
       this.#overlay.fillRect(center.x - s * 0.44, center.y - s * 0.44, s * 0.88, s * 0.88);
     }
     this.#strokeCell(center, COLOR.ok);

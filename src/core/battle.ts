@@ -1,6 +1,6 @@
 import { cellAt, isInside, type Cell } from './grid';
 import { stepCount } from './path';
-import type { Facilities } from './facility';
+import type { Facilities, FacilityKind } from './facility';
 
 /**
  * 戦闘は1秒60回の固定刻みで進める。時間・距離・HPはすべて整数で持ち、
@@ -66,7 +66,24 @@ export interface Shot {
 
 export type BattleOutcome = 'fighting' | 'victory' | 'defeat';
 
+/** 棘の壁。隣の道を通る敵すべてを、決まった刻みごとに傷つける。 */
+export const THORN = {
+  /** 棘の中心から敵の中心までの距離。単位はマス。 */
+  radius: 1.25,
+  damage: 3,
+  /** 30なら0.5秒ごと。どの棘も同じ刻みに働く。 */
+  interval: 30,
+} as const;
+
+/** 報酬で伸びる能力。 */
+export interface BattleStats {
+  readonly archerDamage: number;
+  readonly archerRange: number;
+  readonly meteorDamage: number;
+}
+
 export interface BattleSetup {
+  readonly stats: BattleStats;
   readonly wave: Wave;
   readonly castleHp: number;
   readonly mana: number;
@@ -75,6 +92,7 @@ export interface BattleSetup {
 export interface BattleState extends BattleSetup {
   readonly path: readonly Cell[];
   readonly towers: readonly Tower[];
+  readonly thorns: readonly Cell[];
   readonly enemies: readonly Enemy[];
   readonly tick: number;
   readonly spawned: number;
@@ -92,18 +110,21 @@ export interface BattleState extends BattleSetup {
 export function createBattle(
   facilities: Facilities,
   path: readonly Cell[],
-  { wave, castleHp, mana }: BattleSetup,
+  { stats, wave, castleHp, mana }: BattleSetup,
 ): BattleState {
-  const towers = [...facilities]
-    .filter(([, kind]) => kind === 'archer')
-    // 置いた順番で結果が変わらないように、マスの順に並べる。
-    .sort(([a], [b]) => a - b)
-    .map(([index]) => ({ cell: cellAt(index), cooldown: 0 }));
+  const cellsOf = (target: FacilityKind) =>
+    [...facilities]
+      .filter(([, kind]) => kind === target)
+      // 置いた順番で結果が変わらないように、マスの順に並べる。
+      .sort(([a], [b]) => a - b)
+      .map(([index]) => cellAt(index));
   return {
+    stats,
     wave,
     mana,
     path,
-    towers,
+    towers: cellsOf('archer').map((cell) => ({ cell, cooldown: 0 })),
+    thorns: cellsOf('thorn'),
     enemies: [],
     tick: 0,
     spawned: 0,
@@ -140,7 +161,7 @@ export function castMeteor(state: BattleState, cell: Cell): CastResult {
 }
 
 /**
- * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → メテオ → 塔の攻撃 → 勝敗。
+ * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → メテオ → 棘 → 塔の攻撃 → 勝敗。
  * 到達した敵は攻撃の前に取り除くので、撃破と到達の両方に数えられることはない。
  */
 export function stepBattle(state: BattleState): BattleState {
@@ -161,13 +182,19 @@ export function stepBattle(state: BattleState): BattleState {
   const castleHp = Math.max(0, state.castleHp - arrived * GOBLIN.damage);
 
   const survivors = state.pendingMeteors.reduce<readonly Enemy[]>(
-    (targets, cell) => strike(targets, cell, state.path),
+    (targets, cell) => strike(targets, cell, METEOR.radius, state.stats.meteorDamage, state.path),
     marching,
   );
-  const { towers, enemies, shots } = fire(state, survivors);
+  const pricked = state.tick % THORN.interval !== 0 ? survivors : state.thorns.reduce(
+    (targets, cell) => strike(targets, cell, THORN.radius, THORN.damage, state.path),
+    survivors,
+  );
+  const { towers, enemies, shots } = fire(state, pricked);
   const kills = state.kills + marching.length - enemies.length;
 
   return {
+    stats: state.stats,
+    thorns: state.thorns,
     wave,
     mana: Math.min(MAX_MANA, state.mana + 1),
     path: state.path,
@@ -186,10 +213,12 @@ export function stepBattle(state: BattleState): BattleState {
 }
 
 /** 範囲内の敵すべてにダメージを与える。 */
-function strike(enemies: readonly Enemy[], target: Cell, path: readonly Cell[]): readonly Enemy[] {
+function strike(
+  enemies: readonly Enemy[], target: Cell, radius: number, amount: number, path: readonly Cell[],
+): readonly Enemy[] {
   return enemies.flatMap((enemy) => {
-    if (!isWithin(positionOnPath(path, enemy.progress), target, METEOR.radius)) return [enemy];
-    return damage(enemy, METEOR.damage);
+    if (!isWithin(positionOnPath(path, enemy.progress), target, radius)) return [enemy];
+    return damage(enemy, amount);
   });
 }
 
@@ -208,21 +237,21 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
   const shots: Shot[] = [];
   const towers = state.towers.map((tower) => {
     const cooldown = Math.max(0, tower.cooldown - 1);
-    const target = cooldown === 0 ? findTarget(tower.cell, enemies, state.path) : null;
+    const target = cooldown === 0 ? findTarget(tower.cell, enemies, state) : null;
     if (!target) return { ...tower, cooldown };
 
     shots.push({ from: tower.cell, to: positionOnPath(state.path, target.progress) });
-    enemies = enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, ARCHER.damage) : [enemy]));
+    enemies = enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, state.stats.archerDamage) : [enemy]));
     return { ...tower, cooldown: ARCHER.interval };
   });
   return { towers, enemies, shots };
 }
 
 /** 射程内で最も城に近い敵を狙う。並んでいるときは先に出現した敵を選ぶ。 */
-function findTarget(from: Cell, enemies: readonly Enemy[], path: readonly Cell[]): Enemy | null {
+function findTarget(from: Cell, enemies: readonly Enemy[], { path, stats }: BattleState): Enemy | null {
   let best: Enemy | null = null;
   for (const enemy of enemies) {
-    if (!isWithin(positionOnPath(path, enemy.progress), from, ARCHER.range)) continue;
+    if (!isWithin(positionOnPath(path, enemy.progress), from, stats.archerRange)) continue;
     if (!best || enemy.progress > best.progress) best = enemy;
   }
   return best;

@@ -1,9 +1,12 @@
 import { MANA_UNITS, MAX_MANA } from '../core/battle';
+import type { FacilityKind } from '../core/facility';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { WAVES } from '../core/waves';
+import {
+  describeEvent, describeReward, formatDelta, priceLabel, toolMessage, type Message,
+} from './messages';
 import { PhaseGuard } from './phaseGuard';
-import { describeEvent, formatDelta, toolMessage, type Message } from './messages';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -16,16 +19,18 @@ export function mountPanel(session: GameSession): void {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
   const button = (id: string) => element(id, HTMLButtonElement);
+  const overlay = text('result');
+  const rewards = text('rewards');
   const deltaBox = text('delta-box');
   const message = text('message');
-  const result = text('result');
-  const proceed = button('continue');
+  const title = text('result-title');
   const restart = button('restart');
   const speed = button('speed');
   const meteor = button('meteor');
   const toolButtons: Record<Tool, HTMLButtonElement> = {
     wall: button('tool-wall'),
     archer: button('tool-archer'),
+    thorn: button('tool-thorn'),
     remove: button('tool-remove'),
   };
 
@@ -46,16 +51,19 @@ export function mountPanel(session: GameSession): void {
     button('undo').disabled = state.history.length === 0;
     for (const [key, node] of Object.entries(toolButtons)) {
       node.setAttribute('aria-pressed', String(key === tool));
+      if (key !== 'remove') node.querySelector('small')!.textContent = priceLabel(state, key as FacilityKind);
     }
 
-    const facilities = [...state.facilities.values()];
-    const walls = facilities.filter((kind) => kind === 'wall').length;
+    const count = (kind: FacilityKind) => [...state.facilities.values()].filter((k) => k === kind).length;
+    // 棘の壁は、報酬でもらった後だけ選べる。
+    toolButtons.thorn.hidden = state.stock.thorn + count('thorn') === 0;
     text('board').setAttribute(
       'aria-label',
-      `盤面。石壁${walls}個、弓塔${facilities.length - walls}基、入口から城まで${steps}歩`,
+      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基、棘の壁${count('thorn')}個、入口から城まで${steps}歩`,
     );
 
-    result.hidden = phase !== 'result';
+    overlay.hidden = phase !== 'result' && phase !== 'reward';
+    renderRewards();
     if (!battle) return;
     text('remaining').textContent = String(battle.wave.count - battle.kills - battle.leaks);
     button('pause').textContent = session.paused ? '再開' : '停止';
@@ -72,10 +80,29 @@ export function mountPanel(session: GameSession): void {
     meteor.setAttribute('aria-pressed', String(session.aiming));
 
     const won = battle.outcome === 'victory';
-    const cleared = won && session.isLastWave;
-    result.textContent = cleared ? '城を守り切った！' : won ? `Wave ${session.waveNumber} 防衛成功！` : '敗北…';
-    result.dataset.outcome = battle.outcome;
-    proceed.textContent = won && !cleared ? '次のWaveの準備へ' : 'もう一度（Wave 1から）';
+    title.textContent = !won ? '敗北…' : phase === 'reward'
+      ? `Wave ${session.waveNumber} 防衛成功！ 報酬を選ぶ` : '城を守り切った！';
+    overlay.dataset.outcome = battle.outcome;
+    text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
+  };
+
+  /** 候補が変わったときだけ作り直す。押している途中のボタンを消さないため。 */
+  let shown = '';
+  const renderRewards = () => {
+    const { offers, stats } = session;
+    if (offers.join() === shown) return;
+    shown = offers.join();
+    rewards.replaceChildren(...offers.map((id) => {
+      const { name, effect } = describeReward(id, stats);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.dataset.reward = id;
+      const small = document.createElement('small');
+      small.textContent = effect;
+      card.append(name, small);
+      card.addEventListener('click', () => session.chooseReward(id));
+      return card;
+    }));
   };
 
   const show = ({ text: content, rejected }: Message) => {
@@ -93,20 +120,19 @@ export function mountPanel(session: GameSession): void {
   speed.addEventListener('click', () => session.toggleSpeed());
   restart.addEventListener('click', () => session.retry());
   meteor.addEventListener('click', () => session.toggleAim());
-  proceed.addEventListener('click', () => {
-    if (session.battle?.outcome === 'victory' && !session.isLastWave) session.nextWave();
-    else session.retry();
-  });
+  button('continue').addEventListener('click', () => session.retry());
 
-  // 各ボタンに届く前に止めるため、パネル全体で先に受け取る。
+  // 各ボタンに届く前に止めるため、パネルと報酬の全体で先に受け取る。
   const guard = new PhaseGuard();
-  text('panel').addEventListener(
-    'click',
-    (event) => {
-      if (!guard.accepts(performance.now())) event.stopPropagation();
-    },
-    { capture: true },
-  );
+  for (const area of [text('panel'), overlay]) {
+    area.addEventListener(
+      'click',
+      (event) => {
+        if (!guard.accepts(performance.now())) event.stopPropagation();
+      },
+      { capture: true },
+    );
+  }
 
   session.subscribe((event) => {
     const phase = app.dataset.phase;
@@ -118,5 +144,5 @@ export function mountPanel(session: GameSession): void {
 
   text('wave-total').textContent = `/${WAVES.length}`;
   render();
-  show({ text: toolMessage(session.tool), rejected: false });
+  show({ text: toolMessage(session.state, session.tool), rejected: false });
 }

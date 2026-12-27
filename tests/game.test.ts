@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createGame, type Action, type GameState } from '../src/core/game';
+import { applyAction, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
 import { cellIndex } from '../src/core/grid';
 import { stepCount } from '../src/core/path';
 import { at, buildAll, expectValidPath, mustApply, row, seededRandom } from './helpers';
@@ -177,5 +177,62 @@ describe('弓塔の建設（M2）', () => {
     const removed = mustApply(built, { type: 'remove', cell: at(2, 2) });
     expect([built.gold, removed.gold]).toEqual([165, 195]);
     expect(mustApply(removed, { type: 'undo' }).facilities.get(cellIndex(at(2, 2)))).toBe('archer');
+  });
+});
+
+describe('報酬の手持ち（M4）', () => {
+  const build = (facility: 'wall' | 'thorn', x: number, y = 1) => ({ type: 'build', facility, cell: at(x, y) }) as const;
+  const supplied = (state: GameState, stock: Partial<GameState['stock']>) =>
+    startBuilding({ ...state, stock: { ...state.stock, ...stock } });
+
+  it('手持ちを先に使い、なくなると資金で買う', () => {
+    let state = supplied(createGame(), { wall: 1 });
+    state = mustApply(state, build('wall', 0));
+    expect([state.gold, state.stock.wall]).toEqual([200, 0]);
+    state = mustApply(state, build('wall', 1));
+    expect([state.gold, state.bought.wall]).toEqual([195, 1]);
+  });
+
+  it('資金が足りなくても、手持ちがあれば置ける', () => {
+    expect(mustApply(supplied(createGame(0), { wall: 1 }), build('wall', 0)).gold).toBe(0);
+  });
+
+  it('もらった石壁を撤去しても、買った数を超えて資金は増えない', () => {
+    // 資金で2個買った後に3個もらい、すべて置いて、すべて撤去する。
+    let state = supplied(buildAll(createGame(), row(1, 0, 1)), { wall: 3 });
+    state = buildAll(state, row(1, 2, 3).concat(at(0, 2)));
+    expect([state.gold, state.stock.wall]).toEqual([190, 0]);
+    for (const cell of [...row(1, 0, 3), at(0, 2)]) state = mustApply(state, { type: 'remove', cell });
+    expect([state.gold, state.stock.wall, state.bought.wall]).toEqual([200, 3, 0]);
+  });
+
+  it('棘の壁は手持ちだけで置き、経路をふさぐ。撤去と「戻す」で手持ちに返る', () => {
+    expect(applyAction(createGame(), build('thorn', 4))).toEqual({ ok: false, reason: 'no-stock' });
+    const start = supplied(createGame(), { thorn: 1 });
+    const placed = mustApply(start, build('thorn', 4, 7));
+    expect([placed.gold, placed.stock.thorn, stepCount(placed.path)]).toEqual([200, 0, 17]);
+    expect(mustApply(placed, { type: 'remove', cell: at(4, 7) })).toMatchObject({ gold: 200, stock: start.stock });
+    expect(mustApply(placed, { type: 'undo' })).toEqual({ ...start, stepDelta: -2 });
+    expect(mustApply(placed, { type: 'reset' })).toEqual(start);
+  });
+
+  it('ランダムに建て替えても、資金と施設の価値の合計は変わらない', () => {
+    const random = seededRandom(9);
+    let state = supplied(createGame(), { wall: 6, thorn: 3 });
+    for (let n = 0; n < 1500; n++) {
+      const cell = at(Math.floor(random() * 10), Math.floor(random() * 16));
+      const facility = (['wall', 'archer', 'thorn'] as const)[Math.floor(random() * 3)]!;
+      const roll = random();
+      const action: Action = roll < 0.55 ? { type: 'build', facility, cell }
+        : roll < 0.95 ? { type: 'remove', cell } : { type: 'undo' };
+      const result = applyAction(state, action);
+      if (result.ok) state = result.state;
+      const placed = [...state.facilities.values()];
+      const count = (kind: string) => placed.filter((k) => k === kind).length;
+      expect(state.gold + state.bought.wall * 5 + state.bought.archer * 30).toBe(200);
+      expect(count('wall') - state.bought.wall + state.stock.wall).toBe(6);
+      expect(count('thorn') + state.stock.thorn).toBe(3);
+      expect(count('archer')).toBe(state.bought.archer);
+    }
   });
 });

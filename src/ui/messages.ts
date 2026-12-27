@@ -1,8 +1,9 @@
-import { MANA_UNITS, METEOR } from '../core/battle';
+import { MANA_UNITS, METEOR, type BattleStats } from '../core/battle';
 import { FACILITY_COST, type FacilityKind } from '../core/facility';
-import type { Action, RejectReason } from '../core/game';
+import type { Action, GameState, RejectReason } from '../core/game';
 import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
+import { REWARDS, type RewardId } from '../core/rewards';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
 
 export interface Message {
@@ -10,7 +11,9 @@ export interface Message {
   readonly rejected: boolean;
 }
 
-export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = { wall: '石壁', archer: '弓塔' };
+export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = {
+  wall: '石壁', archer: '弓塔', thorn: '棘の壁',
+};
 
 export function rejectMessage(reason: RejectReason, action?: Action): string {
   switch (reason) {
@@ -28,6 +31,8 @@ export function rejectMessage(reason: RejectReason, action?: Action): string {
       return action?.type === 'build'
         ? `資金が足りません（${FACILITY_NAME[action.facility]}は${FACILITY_COST[action.facility]}G）`
         : '資金が足りません';
+    case 'no-stock':
+      return '手持ちがありません（報酬でもらえます）';
     case 'blocked':
       return '城への道が完全にふさがるため置けません';
     case 'no-history':
@@ -44,10 +49,35 @@ export function formatDelta(delta: number): string {
   return '±0';
 }
 
-export function toolMessage(tool: Tool): string {
+/** 次の1つに使うもの。手持ちがあれば残りの数、なければ価格。 */
+export function priceLabel(state: GameState, facility: FacilityKind): string {
+  const cost = FACILITY_COST[facility];
+  return state.stock[facility] > 0 || cost === null ? `残${state.stock[facility]}` : `${cost}G`;
+}
+
+export function toolMessage(state: GameState, tool: Tool): string {
   return tool === 'remove'
-    ? '施設をタップして撤去（全額返金）'
-    : `マスをタップして${FACILITY_NAME[tool]}を建設（${FACILITY_COST[tool]}G）`;
+    ? '施設をタップして撤去（資金か手持ちに戻る）'
+    : `マスをタップして${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）`;
+}
+
+const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
+  archerDamage: '弓塔の攻撃力',
+  archerRange: '弓塔の射程',
+  meteorDamage: 'メテオの威力',
+};
+
+/** 報酬の名前と、受け取ると何が変わるか。 */
+export function describeReward(id: RewardId, stats: BattleStats): { name: string; effect: string } {
+  const reward = REWARDS[id];
+  if (reward.type === 'upgrade') {
+    const now = stats[reward.stat];
+    return { name: `${STAT_NAME[reward.stat]}アップ`, effect: `${now} → ${now + reward.amount}` };
+  }
+  return {
+    name: `${FACILITY_NAME[reward.facility]} ×${reward.amount}`,
+    effect: reward.facility === 'thorn' ? '隣の道を通る敵を傷つける' : '資金を使わずに置ける',
+  };
 }
 
 const METEOR_COST = METEOR.cost / MANA_UNITS;
@@ -77,13 +107,13 @@ function castRejection(reason: 'outside' | 'insufficient-mana' | 'not-fighting')
   }
 }
 
-function sceneMessage(session: GameSession, change: 'start' | 'next' | 'retry'): string {
+function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type: 'scene' }>): string {
   const { waveNumber, wave } = session;
-  switch (change) {
+  switch (event.change) {
     case 'start':
       return `Wave ${waveNumber}：ゴブリン${wave.count}体が来ます`;
     case 'next':
-      return `次はWave ${waveNumber}：ゴブリン${wave.count}体、HP${wave.hp}`;
+      return `${describeReward(event.reward, session.stats).name}！ 次は${wave.count}体、HP${wave.hp}`;
     case 'retry':
       return 'Wave 1に戻りました。配置は残っています';
   }
@@ -100,10 +130,10 @@ export function describeEvent(session: GameSession, event: SessionEvent): Messag
 }
 
 function describeSuccess(session: GameSession, event: SessionEvent): string {
-  if (event.type === 'tool') return toolMessage(session.tool);
-  if (event.type === 'scene') return sceneMessage(session, event.change);
+  if (event.type === 'tool') return toolMessage(session.state, session.tool);
+  if (event.type === 'scene') return sceneMessage(session, event);
   if (event.type === 'cast') return session.paused ? '再開するとメテオが落ちます' : 'メテオを落としました';
-  if (event.type !== 'action') return session.battle ? battleMessage(session) : toolMessage(session.tool);
+  if (event.type !== 'action') return session.battle ? battleMessage(session) : toolMessage(session.state, session.tool);
 
   const { action, before, after } = event;
   if (action.type === 'reset') return session.waveNumber === 1 ? '最初の状態に戻しました' : 'このWaveの建設を始めた状態に戻しました';

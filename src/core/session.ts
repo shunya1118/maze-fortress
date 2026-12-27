@@ -1,18 +1,20 @@
 import {
   CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, METEOR, castMeteor, createBattle, stepBattle,
-  type BattleState, type CastResult, type Shot,
+  type BattleState, type BattleStats, type CastResult, type Shot,
 } from './battle';
 import { FixedStepClock } from './clock';
-import type { FacilityKind } from './facility';
+import { addCount, type FacilityKind } from './facility';
 import { applyAction, startBuilding, type Action, type ActionResult, type GameState } from './game';
 import type { Cell } from './grid';
+import { nextSeed } from './random';
+import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from './rewards';
 import { CLEAR_GOLD, KILL_GOLD, WAVES } from './waves';
 
 /** 盤面をタップしたときの操作。施設の種類なら建設、remove なら撤去。 */
 export type Tool = FacilityKind | 'remove';
 export type Speed = 1 | 2;
-/** build：建設中、battle：戦闘中、result：決着後の結果表示。 */
-export type Phase = 'build' | 'battle' | 'result';
+/** build：建設中、battle：戦闘中、reward：守り切った後の報酬選び、result：最後の勝敗の表示。 */
+export type Phase = 'build' | 'battle' | 'reward' | 'result';
 
 export type SessionEvent =
   | { readonly type: 'tool' }
@@ -25,7 +27,8 @@ export type SessionEvent =
       readonly result: ActionResult;
     }
   /** 出撃、次のWaveの建設、最初からのやり直し。盤面ごと表示を切り替える。 */
-  | { readonly type: 'scene'; readonly change: 'start' | 'next' | 'retry' }
+  | { readonly type: 'scene'; readonly change: 'start' | 'retry' }
+  | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
   /** 撃破・到達・決着。 */
   | { readonly type: 'battle' }
   /** 停止・倍速・メテオの選択。 */
@@ -39,6 +42,8 @@ interface Progress {
   readonly waveIndex: number;
   readonly castleHp: number;
   readonly mana: number;
+  /** 報酬で伸ばした能力。 */
+  readonly stats: BattleStats;
 }
 
 /** 1回の更新で起きたこと。演出を戦闘の時間に合わせるために使う。 */
@@ -49,13 +54,15 @@ export interface BattleUpdate {
   readonly elapsedMs: number;
 }
 
-const NEW_RUN: Progress = { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA };
+const NEW_RUN: Progress = { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA, stats: BASE_STATS };
 
 /** 3Waveの進行と操作を持ち、盤面表示と操作パネルの両方に変化を知らせる。 */
 export class GameSession {
   #state: GameState;
   #tool: Tool = 'wall';
   #progress = NEW_RUN;
+  /** 今の挑戦の乱数シード。報酬の候補を決める。 */
+  #seed: number;
   #battle: BattleState | null = null;
   /** Wave 1に出撃したときの盤面。やり直すとここに戻る。 */
   #firstSortie: GameState | null = null;
@@ -65,8 +72,9 @@ export class GameSession {
   readonly #clock = new FixedStepClock();
   readonly #listeners = new Set<(event: SessionEvent) => void>();
 
-  constructor(state: GameState) {
+  constructor(state: GameState, seed = 0) {
     this.#state = state;
+    this.#seed = seed;
   }
 
   get state(): GameState {
@@ -84,7 +92,8 @@ export class GameSession {
 
   get phase(): Phase {
     if (!this.#battle) return 'build';
-    return this.#battle.outcome === 'fighting' ? 'battle' : 'result';
+    if (this.#battle.outcome === 'fighting') return 'battle';
+    return this.#battle.outcome === 'victory' && !this.isLastWave ? 'reward' : 'result';
   }
 
   /** 1から数えたWaveの番号。 */
@@ -98,6 +107,19 @@ export class GameSession {
 
   get wave() {
     return WAVES[this.#progress.waveIndex]!;
+  }
+
+  get seed(): number {
+    return this.#seed;
+  }
+
+  get stats(): BattleStats {
+    return this.#progress.stats;
+  }
+
+  /** 報酬の候補。報酬選びの間だけ中身がある。 */
+  get offers(): readonly RewardId[] {
+    return this.phase === 'reward' ? rewardOffers(this.#seed, this.#progress.waveIndex) : [];
   }
 
   get castleHp(): number {
@@ -162,27 +184,40 @@ export class GameSession {
   startBattle(): void {
     if (this.#battle) return;
     if (this.#progress.waveIndex === 0) this.#firstSortie = this.#state;
-    const { castleHp, mana } = this.#progress;
-    this.#enter('start', this.#progress, this.#state, createBattle(
-      this.#state.facilities, this.#state.path, { wave: this.wave, castleHp, mana },
+    const { castleHp, mana, stats } = this.#progress;
+    this.#enter({ type: 'scene', change: 'start' }, this.#progress, this.#state, createBattle(
+      this.#state.facilities, this.#state.path, { stats, wave: this.wave, castleHp, mana },
     ));
   }
 
-  /** 守り切ったら、資金を受け取って次のWaveの建設へ進む。HPとMPは持ち越す。 */
-  nextWave(): void {
+  /**
+   * 報酬を1つ受け取り、資金と一緒に次のWaveの建設へ進む。HPとMPは持ち越す。
+   * 候補にないものは受け取れず、受け取ると場面が変わるので、1回のWaveで1つだけになる。
+   */
+  chooseReward(id: RewardId): void {
     const battle = this.#battle;
-    if (battle?.outcome !== 'victory' || this.isLastWave) return;
+    if (!battle || !this.offers.includes(id)) return;
+    const reward = REWARDS[id];
     const { castleHp, mana } = battle;
-    const state = startBuilding({ ...this.#state, gold: this.#state.gold + this.earnedGold });
-    this.#enter('next', { waveIndex: this.#progress.waveIndex + 1, castleHp, mana }, state, null);
+    const gold = this.#state.gold + this.earnedGold;
+    let { stock } = this.#state;
+    let { stats } = this.#progress;
+    if (reward.type === 'supply') stock = addCount(stock, reward.facility, reward.amount);
+    else stats = { ...stats, [reward.stat]: stats[reward.stat] + reward.amount };
+
+    const progress = { waveIndex: this.#progress.waveIndex + 1, castleHp, mana, stats };
+    this.#enter({ type: 'scene', change: 'next', reward: id }, progress, startBuilding({ ...this.#state, gold, stock }), null);
   }
 
-  /** Wave 1に戻る。出撃したときの配置と履歴だけを残し、戦闘の状態は引き継がない。 */
+  /** Wave 1に戻る。出撃したときの配置と履歴だけを残し、戦闘の状態と報酬は引き継がない。 */
   retry(): void {
     if (!this.#firstSortie) return;
     // 誤って進行を失わないように、戦闘中は停止してからだけ受け付ける。
     if (this.phase === 'battle' && !this.#paused) return;
-    this.#enter('retry', NEW_RUN, this.#firstSortie, null);
+    this.#seed = nextSeed(this.#seed);
+    // 棘の壁は報酬の手持ちだけなので、最初のWaveでは選べない。
+    if (this.#tool === 'thorn') this.#tool = 'wall';
+    this.#enter({ type: 'scene', change: 'retry' }, NEW_RUN, this.#firstSortie, null);
   }
 
   togglePause(): void {
@@ -267,7 +302,7 @@ export class GameSession {
 
   /** 場面を切り替える。前の戦闘の停止・目標選び・時計の端数は残さない。 */
   #enter(
-    change: 'start' | 'next' | 'retry', progress: Progress, state: GameState, battle: BattleState | null,
+    event: Extract<SessionEvent, { type: 'scene' }>, progress: Progress, state: GameState, battle: BattleState | null,
   ): void {
     this.#progress = progress;
     this.#state = state;
@@ -275,7 +310,7 @@ export class GameSession {
     this.#paused = false;
     this.#aiming = false;
     this.#clock.reset();
-    this.#emit({ type: 'scene', change });
+    this.#emit(event);
   }
 
   #castAt(cell: Cell): void {

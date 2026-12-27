@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARCHER, CASTLE_MAX_HP, GOBLIN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
+  ARCHER, CASTLE_MAX_HP, THORN, GOBLIN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
   castMeteor, createBattle, positionOnPath, stepBattle, type BattleState,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
 import type { Cell } from '../src/core/grid';
+import { BASE_STATS } from '../src/core/rewards';
 import { WAVES } from '../src/core/waves';
 import { at, buildAll, mustApply, row, seededRandom } from './helpers';
 
@@ -14,7 +15,7 @@ const WAVE = WAVES[0]!;
 const withArchers = (state: GameState, cells: readonly Cell[]) =>
   cells.reduce((current, cell) => mustApply(current, { type: 'build', facility: 'archer', cell }), state);
 const battleOf = (state: GameState, castleHp = CASTLE_MAX_HP) =>
-  createBattle(state.facilities, state.path, { wave: WAVE, castleHp, mana: INITIAL_MANA });
+  createBattle(state.facilities, state.path, { stats: BASE_STATS, wave: WAVE, castleHp, mana: INITIAL_MANA });
 
 function run(battle: BattleState, onStep?: (state: BattleState) => void): BattleState {
   let state = battle;
@@ -203,6 +204,57 @@ describe('メテオ', () => {
     for (let n = 0; n < TICKS_PER_SECOND; n++) state = stepBattle(state);
     expect(state.mana).toBe(2 * MANA_UNITS);
     expect(stepBattle({ ...state, mana: MAX_MANA }).mana).toBe(MAX_MANA);
+  });
+});
+
+describe('棘の壁', () => {
+  const enemy = (id: number, cells: number, hp: number = WAVE.hp) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  /** 直線の道の左隣 (3,6) と右隣 (5,6) に棘を置く。 */
+  const beside = (cells: readonly Cell[], enemies: BattleState['enemies'], tick = 0): BattleState => ({
+    ...battleOf(createGame()), thorns: cells, spawned: WAVE.count, enemies, tick,
+  });
+
+  it('範囲内の敵すべてを、0.5秒ごとの刻みだけ傷つける', () => {
+    let state = beside([at(3, 6)], [enemy(0, 6), enemy(1, 5.6), enemy(2, 3)]);
+    state = stepBattle(state);
+    expect(state.enemies.map(({ hp }) => hp)).toEqual([47, 47, 50]);
+    for (let n = 1; n < THORN.interval; n++) state = stepBattle(state);
+    expect(state.enemies.map(({ hp }) => hp)).toEqual([47, 47, 50]);
+    // 30刻みで半マス進み、先頭もまだ範囲内にいる。
+    expect(stepBattle(state).enemies.map(({ hp }) => hp)).toEqual([44, 44, 50]);
+  });
+
+  it('複数の棘は重なって効き、同じ敵を倒しても撃破は1回だけ数える', () => {
+    const both = [at(3, 6), at(5, 6)];
+    expect(stepBattle(beside(both, [enemy(0, 6)])).enemies[0]?.hp).toBe(WAVE.hp - THORN.damage * 2);
+    expect(stepBattle(beside(both, [enemy(0, 6, 1)]))).toMatchObject({ kills: 1, enemies: [], outcome: 'victory' });
+  });
+
+  it('城に着いた敵は、同じ刻みの棘でも撃破に数えない', () => {
+    const arriving = { id: 0, hp: 1, progress: 15 * UNITS_PER_CELL - GOBLIN.speed };
+    expect(stepBattle(beside([at(3, 15)], [arriving]))).toMatchObject({ kills: 0, leaks: 1 });
+  });
+});
+
+describe('報酬による強化', () => {
+  const upgraded = (stats: Partial<typeof BASE_STATS>, towers: readonly Cell[], cells: number): BattleState => {
+    const { facilities, path } = withArchers(createGame(), towers);
+    const battle = createBattle(facilities, path, {
+      stats: { ...BASE_STATS, ...stats }, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: METEOR.cost,
+    });
+    return { ...battle, spawned: WAVE.count, enemies: [{ id: 0, hp: 50, progress: cells * UNITS_PER_CELL }] };
+  };
+
+  it('弓塔の攻撃力とメテオの威力がダメージに反映される', () => {
+    expect(stepBattle(upgraded({ archerDamage: 13 }, [at(5, 6)], 6)).enemies[0]?.hp).toBe(37);
+    const cast = castMeteor(upgraded({ meteorDamage: 45 }, [], 6), at(4, 6));
+    expect(cast.ok && stepBattle(cast.state).enemies[0]?.hp).toBe(5);
+  });
+
+  it('射程が伸びると、届かなかった敵に届く', () => {
+    // (5,6) から (4,3.3) までは約2.88マス。
+    expect(stepBattle(upgraded({}, [at(5, 6)], 3.3)).shots).toHaveLength(0);
+    expect(stepBattle(upgraded({ archerRange: 3 }, [at(5, 6)], 3.3)).shots).toHaveLength(1);
   });
 });
 

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, type ActionResult } from '../src/core/game';
+import { createGame, startBuilding, type ActionResult } from '../src/core/game';
 import { GameSession } from '../src/core/session';
-import { describeEvent, formatDelta } from '../src/ui/messages';
+import { describeEvent, formatDelta, toolMessage } from '../src/ui/messages';
 import { MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
 import { cellIndex, type Cell } from '../src/core/grid';
+import { SEED_LIMIT, nextSeed } from '../src/core/random';
+import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from '../src/core/rewards';
 import { CLEAR_GOLD, KILL_GOLD } from '../src/core/waves';
 import { at, buildAll, row } from './helpers';
 
@@ -102,9 +104,22 @@ function draw(session: GameSession, rows: Readonly<Record<number, string>>): voi
 
 const MAZES: readonly Readonly<Record<number, string>>[] = [
   { 7: '###A#A#A#', 9: ' ####A####' },
-  { 7: '#A#A#A#A#', 9: ' #A#A#A###' },
-  { 7: '#A#A#A#A#', 9: ' #A#A#A#A#', 11: '#A#A#A###' },
+  { 7: '#A#A#A#AA', 9: ' #A#A#A#A#' },
+  { 7: '#A#A#A#AA', 9: ' #A#A#A#A#', 11: '#A#A#A###' },
 ];
+
+/** 報酬を受け取って次のWaveへ進む。指定がなければ最初の候補を選ぶ。 */
+function next(session: GameSession, id: RewardId | undefined = session.offers[0]): void {
+  if (id) session.chooseReward(id);
+}
+
+/** Wave 1と2の候補に、指定した報酬がそれぞれ含まれるシードを探す。 */
+function seedOffering(first: RewardId, second: RewardId): number {
+  for (let seed = 0; seed < 1000; seed++) {
+    if (rewardOffers(seed, 0).includes(first) && rewardOffers(seed, 1).includes(second)) return seed;
+  }
+  throw new Error('シードが見つからない');
+}
 
 describe('出撃', () => {
   it('戦闘中は建設・撤去・戻す・リセットを拒否し、配置と資金を保つ', () => {
@@ -142,8 +157,9 @@ describe('出撃', () => {
 });
 
 describe('3Waveの進行（M3）', () => {
-  it('迷路とメテオで3Waveを守り切り、資金・HP・MPを持ち越す', () => {
-    const session = new GameSession(createGame());
+  it('迷路とメテオと報酬で3Waveを守り切り、資金・HP・MPを持ち越す', () => {
+    const rewards = ['archer-range', 'archer-damage'] as const;
+    const session = new GameSession(createGame(), seedOffering(...rewards));
     MAZES.forEach((maze, i) => {
       expect(session.waveNumber).toBe(i + 1);
       draw(session, maze);
@@ -154,7 +170,7 @@ describe('3Waveの進行（M3）', () => {
       expect(battle.outcome).toBe('victory');
       expect(session.earnedGold).toBe(battle.kills * KILL_GOLD + CLEAR_GOLD);
       const { earnedGold } = session;
-      session.nextWave();
+      next(session, rewards[i]);
       if (i === MAZES.length - 1) {
         // 最終Waveの後に次はない。
         expect([session.phase, session.waveNumber]).toEqual(['result', 3]);
@@ -165,18 +181,22 @@ describe('3Waveの進行（M3）', () => {
       expect(session.castleHp).toBe(battle.castleHp);
       expect(session.mana).toBe(Math.floor(battle.mana / MANA_UNITS));
       // 何度呼んでも、資金は1回しか入らない。
-      session.nextWave();
+      next(session);
       expect([session.waveNumber, session.state.gold]).toEqual([i + 2, gold + earnedGold]);
     });
   });
 
-  it('同じ迷路でもメテオを使わなければ、最後のWaveで敗れる', () => {
-    const session = new GameSession(createGame());
-    for (const maze of MAZES) {
+  it('メテオを使わないのに強化をメテオに回すと、迷路があっても最後のWaveで敗れる', () => {
+    const session = new GameSession(createGame(), seedOffering('meteor-damage', 'meteor-damage'));
+    for (const maze of [
+      MAZES[0]!,
+      { 7: '#A#A#A#A#', 9: ' #A#A#A###' },
+      { 7: '#A#A#A#A#', 9: ' #A#A#A#A#', 11: '#A#A#A###' },
+    ]) {
       draw(session, maze);
       session.startBattle();
       finish(session);
-      session.nextWave();
+      next(session, session.offers.length > 0 ? 'meteor-damage' : undefined);
     }
     expect([session.waveNumber, session.battle?.outcome]).toEqual([3, 'defeat']);
   });
@@ -186,7 +206,7 @@ describe('3Waveの進行（M3）', () => {
     draw(session, MAZES[0]!);
     session.startBattle();
     finish(session);
-    session.nextWave();
+    next(session);
     const start = session.state;
     expect(session.dispatch({ type: 'undo' })).toEqual({ ok: false, reason: 'no-history' });
     session.tapCell(at(0, 3));
@@ -200,11 +220,147 @@ describe('3Waveの進行（M3）', () => {
   it('戦闘中と敗北後は次のWaveへ進めない', () => {
     const session = new GameSession(createGame());
     session.startBattle();
-    session.nextWave();
+    next(session);
     expect(session.phase).toBe('battle');
     finish(session);
-    session.nextWave();
+    next(session);
+    expect([session.phase, session.waveNumber, session.offers]).toEqual(['result', 1, []]);
+    session.chooseReward('thorn');
     expect([session.phase, session.waveNumber]).toEqual(['result', 1]);
+  });
+});
+
+describe('報酬3択（M4）', () => {
+  /** Wave 1を守り切り、報酬選びの画面まで進める。 */
+  function atReward(seed: number): GameSession {
+    const session = new GameSession(createGame(), seed);
+    draw(session, MAZES[0]!);
+    session.startBattle();
+    finish(session);
+    expect(session.phase).toBe('reward');
+    return session;
+  }
+  const all = Object.keys(REWARDS) as RewardId[];
+
+  it('どのシードでも互いに異なる3つを出し、すべての報酬に出番がある', () => {
+    const seen = new Map(all.map((id) => [id, 0]));
+    for (let seed = 0; seed < 1000; seed++) {
+      for (const wave of [0, 1]) {
+        const offers = rewardOffers(seed, wave);
+        expect(new Set(offers).size).toBe(3);
+        for (const id of offers) seen.set(id, seen.get(id)! + 1);
+      }
+    }
+    // 5種類から3つなので、それぞれ約60%。
+    for (const count of seen.values()) expect(count / 2000).toBeCloseTo(0.6, 1);
+  });
+
+  it('候補はシードとWaveだけで決まり、操作の回数や何度見たかでは変わらない', () => {
+    const a = atReward(7);
+    const b = new GameSession(createGame(), 7);
+    for (let n = 0; n < 5; n++) b.tapCell(at(0, 0));
+    b.dispatch({ type: 'reset' });
+    b.setTool('wall');
+    draw(b, MAZES[0]!);
+    b.toggleSpeed();
+    b.startBattle();
+    finish(b, densest);
+    expect(b.offers).toEqual(a.offers);
+    expect(a.offers).toEqual(a.offers);
+    expect(new Set([0, 1, 2, 3, 4].map((seed) => rewardOffers(seed, 0).join())).size).toBeGreaterThan(1);
+  });
+
+  it.each(all)('%s は1回だけ受け取れる', (id) => {
+    const session = atReward(seedOffering(id, id));
+    const { gold } = session.state;
+    const { earnedGold } = session;
+    session.chooseReward(id);
+    session.chooseReward(id);
+    const reward = REWARDS[id];
+    expect([session.phase, session.waveNumber, session.state.gold]).toEqual(['build', 2, gold + earnedGold]);
+    expect(session.state.stock).toEqual({
+      wall: 0, archer: 0, thorn: 0, ...(reward.type === 'supply' && { [reward.facility]: reward.amount }),
+    });
+    expect(session.stats).toEqual(
+      reward.type === 'upgrade' ? { ...BASE_STATS, [reward.stat]: BASE_STATS[reward.stat] + reward.amount } : BASE_STATS,
+    );
+  });
+
+  it('候補にない報酬と、報酬選び以外での受け取りは無視する', () => {
+    const session = atReward(7);
+    const missing = all.find((id) => !session.offers.includes(id))!;
+    session.chooseReward(missing);
+    expect(session.phase).toBe('reward');
+    const building = new GameSession(createGame(), 7);
+    building.chooseReward(rewardOffers(7, 0)[0]!);
+    expect([building.waveNumber, building.stats]).toEqual([1, BASE_STATS]);
+  });
+
+  it('同じ強化は重ねて効き、次の戦闘に使われる', () => {
+    const session = atReward(seedOffering('archer-damage', 'archer-damage'));
+    session.chooseReward('archer-damage');
+    draw(session, MAZES[1]!);
+    session.startBattle();
+    expect(session.battle?.stats.archerDamage).toBe(13);
+    finish(session, densest);
+    session.chooseReward('archer-damage');
+    expect(session.stats.archerDamage).toBe(16);
+  });
+
+  it('やり直すと報酬を失い、次のシードで新しい候補になる', () => {
+    const session = atReward(seedOffering('thorn', 'thorn'));
+    const { seed } = session;
+    session.chooseReward('thorn');
+    session.setTool('thorn');
+    session.startBattle();
+    session.togglePause();
+    session.retry();
+    expect([session.state.stock.thorn, session.stats, session.tool]).toEqual([0, BASE_STATS, 'wall']);
+    expect(session.seed).toBe(nextSeed(seed));
+  });
+
+  it('M4 P2-2: どの番号でもやり直すと別の番号に進み、同じ番号からは同じ順番になる', () => {
+    const stuck: number[] = [];
+    for (let seed = 0; seed < SEED_LIMIT; seed++) {
+      const following = nextSeed(seed);
+      if (following === seed || following < 0 || following >= SEED_LIMIT || !Number.isInteger(following)) stuck.push(seed);
+    }
+    expect(stuck).toEqual([]);
+    // 計算した値が元の番号と同じになる2つ。
+    expect([163286, 734164].map(nextSeed)).toEqual([163287, 734165]);
+    expect(nextSeed(21)).toBe(432291);
+  });
+
+  it('同じシードと操作なら、最後まで同じ結果になる', () => {
+    const play = () => {
+      const session = new GameSession(createGame(), 1234);
+      for (const maze of MAZES) {
+        draw(session, maze);
+        session.startBattle();
+        finish(session, densest);
+        next(session);
+      }
+      return [session.battle, session.state, session.stats];
+    };
+    expect(play()).toEqual(play());
+  });
+});
+
+describe('撤去の案内（M4 P2-3）', () => {
+  it('買った分は資金、もらった分は手持ちに戻り、案内はどちらにも合う', () => {
+    const base = buildAll(createGame(), [at(0, 0)]);
+    const session = new GameSession(startBuilding({ ...base, stock: { wall: 1, archer: 0, thorn: 1 } }));
+    session.tapCell(at(1, 0));
+    session.setTool('thorn');
+    session.tapCell(at(2, 0));
+    session.setTool('remove');
+    expect(toolMessage(session.state, 'remove')).toBe('施設をタップして撤去（資金か手持ちに戻る）');
+    const after = [at(0, 0), at(1, 0), at(2, 0)].map((cell) => {
+      session.tapCell(cell);
+      const { gold, stock } = session.state;
+      return [gold, stock.wall, stock.thorn];
+    });
+    expect(after).toEqual([[200, 0, 0], [200, 1, 0], [200, 1, 1]]);
   });
 });
 
@@ -219,7 +375,7 @@ describe('リトライ（M3）', () => {
 
     session.startBattle();
     finish(session);
-    session.nextWave();
+    next(session);
     session.startBattle();
     session.advance(200);
     session.advance(7);
