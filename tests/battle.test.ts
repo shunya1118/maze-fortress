@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARCHER, CASTLE_MAX_HP, THORN, GOBLIN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
+  ARCHER, CASTLE_MAX_HP, ICE, THORN, GOBLIN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
   castMeteor, createBattle, positionOnPath, stepBattle, type BattleState,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
-import type { Cell } from '../src/core/grid';
+import { cellIndex, type Cell } from '../src/core/grid';
 import { BASE_STATS } from '../src/core/rewards';
 import { WAVES } from '../src/core/waves';
 import { at, buildAll, mustApply, row, seededRandom } from './helpers';
@@ -233,6 +233,66 @@ describe('棘の壁', () => {
   it('城に着いた敵は、同じ刻みの棘でも撃破に数えない', () => {
     const arriving = { id: 0, hp: 1, progress: 15 * UNITS_PER_CELL - GOBLIN.speed };
     expect(stepBattle(beside([at(3, 15)], [arriving]))).toMatchObject({ kills: 0, leaks: 1 });
+  });
+});
+
+describe('氷の壁', () => {
+  const chilled = (ices: readonly Cell[], progress: number, extra: Partial<BattleState> = {}): BattleState => ({
+    ...battleOf(createGame()), ices, spawned: WAVE.count, enemies: [{ id: 0, hp: 50, progress }], ...extra,
+  });
+  const step = (state: BattleState) => stepBattle(state).enemies[0]!.progress - state.enemies[0]!.progress;
+
+  it('範囲内の敵だけを半分の速さにし、境界を含み、いくつ重ねても同じ', () => {
+    const near = 6 * UNITS_PER_CELL;
+    expect(step(chilled([], near))).toBe(GOBLIN.speed);
+    expect(step(chilled([at(3, 6)], near))).toBe(ICE.speed);
+    expect(step(chilled([at(3, 6), at(5, 6), at(3, 7)], near))).toBe(ICE.speed);
+    // 横に1マスなので、縦に0.75マス離れると、中心からちょうど1.25マス。
+    const edge = 5.25 * UNITS_PER_CELL;
+    expect(step(chilled([at(3, 6)], edge))).toBe(ICE.speed);
+    expect(step(chilled([at(3, 6)], edge - 1))).toBe(GOBLIN.speed);
+    expect(step(chilled([at(3, 6)], 9 * UNITS_PER_CELL))).toBe(GOBLIN.speed);
+  });
+
+  it('入口のそばでは、出現した刻みから遅くなる', () => {
+    const state = { ...battleOf(createGame()), ices: [at(3, 0)] };
+    expect(stepBattle(state).enemies[0]?.progress).toBe(ICE.speed);
+  });
+
+  it('範囲を抜けると元の速さに戻り、通り抜ける1.5マス分だけ到着が遅れる', () => {
+    const ticks = (ices: readonly Cell[]) => {
+      let state = chilled(ices, 0);
+      for (; state.outcome === 'fighting'; ) state = stepBattle(state);
+      return [state.tick, state.leaks];
+    };
+    expect(ticks([])).toEqual([900, 1]);
+    expect(ticks([at(3, 6)])).toEqual([900 + (1.5 * UNITS_PER_CELL) / ICE.speed / 2 + 1, 1]);
+  });
+
+  it('遅い敵と速い敵が並んでも、到達と撃破を二重に数えない', () => {
+    const { facilities, path } = mustApply(maze(), { type: 'remove', cell: at(8, 9) });
+    const state = createBattle(new Map(facilities).set(cellIndex(at(8, 9)), 'ice'), path, {
+      stats: BASE_STATS, wave: { ...WAVE, hp: 120 }, castleHp: CASTLE_MAX_HP, mana: 0,
+    });
+    const end = run(state, ({ spawned, kills, leaks, enemies }) =>
+      expect(spawned).toBe(kills + leaks + enemies.length));
+    expect(end.ices).toEqual([at(8, 9)]);
+  });
+});
+
+describe('魔力の壁', () => {
+  const manaAfter = (count: number, mana: number, seconds: number): number => {
+    const { facilities, path } = createGame();
+    const placed = new Map(facilities);
+    for (let x = 0; x < count; x++) placed.set(cellIndex(at(x, 1)), 'magic');
+    let state = createBattle(placed, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana });
+    for (let n = 0; n < seconds * TICKS_PER_SECOND; n++) state = stepBattle(state);
+    return state.mana / MANA_UNITS;
+  };
+
+  it('1つごとに回復が毎秒1MP増え、上限は変わらない', () => {
+    expect([0, 1, 2, 4].map((count) => manaAfter(count, 0, 5))).toEqual([10, 15, 20, 30]);
+    expect(manaAfter(4, MAX_MANA - 1, 1)).toBe(100);
   });
 });
 

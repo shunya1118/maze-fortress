@@ -1,4 +1,7 @@
-export type FacilityKind = 'wall' | 'archer' | 'thorn';
+/** 報酬の手持ちだけを置ける壁。 */
+export const SPECIAL_WALLS = ['thorn', 'ice', 'magic'] as const;
+export type SpecialWall = (typeof SPECIAL_WALLS)[number];
+export type FacilityKind = 'wall' | 'archer' | SpecialWall;
 
 /** 置いた施設。キーはマス番号。どの種類も1マスを占有し、敵は通れない。 */
 export type Facilities = ReadonlyMap<number, FacilityKind>;
@@ -8,12 +11,24 @@ export const FACILITY_COST: Readonly<Record<FacilityKind, number | null>> = {
   wall: 5,
   archer: 30,
   thorn: null,
+  ice: null,
+  magic: null,
 };
 
 export type FacilityCounts = Readonly<Record<FacilityKind, number>>;
 
-export const NO_FACILITIES: FacilityCounts = { wall: 0, archer: 0, thorn: 0 };
+export const NO_FACILITIES: FacilityCounts = { wall: 0, archer: 0, thorn: 0, ice: 0, magic: 0 };
 
 export function addCount(counts: FacilityCounts, kind: FacilityKind, amount: number): FacilityCounts {
   return { ...counts, [kind]: counts[kind] + amount };
+}
+
+export function isSpecialWall(kind: string): kind is SpecialWall {
+  return (SPECIAL_WALLS as readonly string[]).includes(kind);
+}
+
+/** 手持ちか盤面にある特殊壁の種類。 */
+export function ownedSpecialWalls(facilities: Facilities, stock: FacilityCounts): readonly SpecialWall[] {
+  const placed = new Set(facilities.values());
+  return SPECIAL_WALLS.filter((kind) => stock[kind] > 0 || placed.has(kind));
 }

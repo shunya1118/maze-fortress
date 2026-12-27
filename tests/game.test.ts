@@ -216,6 +216,18 @@ describe('報酬の手持ち（M4）', () => {
     expect(mustApply(placed, { type: 'reset' })).toEqual(start);
   });
 
+  it.each(['ice', 'magic'] as const)('%s も手持ちだけで置き、経路をふさぎ、撤去で手持ちに返る', (facility) => {
+    const cell = at(4, 7);
+    const action = { type: 'build', facility, cell } as const;
+    expect(applyAction(createGame(), action)).toEqual({ ok: false, reason: 'no-stock' });
+    const start = supplied(createGame(), { [facility]: 1 });
+    const placed = mustApply(start, action);
+    expect([placed.gold, placed.stock[facility], stepCount(placed.path)]).toEqual([200, 0, 17]);
+    expect(mustApply(placed, { type: 'remove', cell })).toMatchObject({ gold: 200, stock: start.stock });
+    const almostSealed = supplied(buildAll(createGame(), row(7, 0, 8)), { [facility]: 1 });
+    expect(applyAction(almostSealed, { ...action, cell: at(9, 7) })).toEqual({ ok: false, reason: 'blocked' });
+  });
+
   it('ランダムに建て替えても、資金と施設の価値の合計は変わらない', () => {
     const random = seededRandom(9);
     let state = supplied(createGame(), { wall: 6, thorn: 3 });

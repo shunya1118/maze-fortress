@@ -1,12 +1,15 @@
 import { MANA_UNITS, MAX_MANA } from '../core/battle';
-import type { FacilityKind } from '../core/facility';
+import { isSpecialWall, ownedSpecialWalls, type FacilityKind, type SpecialWall } from '../core/facility';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { WAVES } from '../core/waves';
 import {
-  describeEvent, describeReward, formatDelta, priceLabel, toolMessage, type Message,
+  FACILITY_NAME, describeEvent, describeReward, formatDelta, nextSpecialWall, priceLabel, toolMessage, type Message,
 } from './messages';
 import { PhaseGuard } from './phaseGuard';
+
+/** 狭いボタンに収まる名前。 */
+const SHORT_NAME: Readonly<Record<SpecialWall, string>> = { thorn: '棘壁', ice: '氷壁', magic: '魔壁' };
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -27,12 +30,14 @@ export function mountPanel(session: GameSession): void {
   const restart = button('restart');
   const speed = button('speed');
   const meteor = button('meteor');
-  const toolButtons: Record<Tool, HTMLButtonElement> = {
+  const toolButtons = {
     wall: button('tool-wall'),
     archer: button('tool-archer'),
-    thorn: button('tool-thorn'),
     remove: button('tool-remove'),
   };
+  const special = button('tool-special');
+  /** 特殊壁のボタンが受け持っている種類。最後に選んだか、もらったもの。 */
+  let specialKind: SpecialWall = 'thorn';
 
   const render = () => {
     const { state, tool, battle, phase } = session;
@@ -54,12 +59,21 @@ export function mountPanel(session: GameSession): void {
       if (key !== 'remove') node.querySelector('small')!.textContent = priceLabel(state, key as FacilityKind);
     }
 
+    // 特殊壁は、報酬でもらった後だけ選べる。種類が増えても押しやすい幅を保つため、1つのボタンで切り替える。
+    const owned = ownedSpecialWalls(state.facilities, state.stock);
+    if (isSpecialWall(tool)) specialKind = tool;
+    else if (!owned.includes(specialKind)) specialKind = owned[0] ?? specialKind;
+    special.hidden = owned.length === 0;
+    special.setAttribute('aria-pressed', String(specialKind === tool));
+    special.classList.toggle('switchable', owned.length > 1);
+    special.querySelector('span')!.textContent = SHORT_NAME[specialKind];
+    special.querySelector('small')!.textContent = priceLabel(state, specialKind);
+
     const count = (kind: FacilityKind) => [...state.facilities.values()].filter((k) => k === kind).length;
-    // 棘の壁は、報酬でもらった後だけ選べる。
-    toolButtons.thorn.hidden = state.stock.thorn + count('thorn') === 0;
+    const specials = owned.map((kind) => `、${FACILITY_NAME[kind]}${count(kind)}個`).join('');
     text('board').setAttribute(
       'aria-label',
-      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基、棘の壁${count('thorn')}個、入口から城まで${steps}歩`,
+      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基${specials}、入口から城まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';
@@ -113,6 +127,9 @@ export function mountPanel(session: GameSession): void {
   for (const [key, node] of Object.entries(toolButtons)) {
     node.addEventListener('click', () => session.setTool(key as Tool));
   }
+  special.addEventListener('click', () => {
+    session.setTool(session.tool === specialKind ? nextSpecialWall(session.state, specialKind) : specialKind);
+  });
   button('undo').addEventListener('click', () => session.dispatch({ type: 'undo' }));
   button('reset').addEventListener('click', () => session.dispatch({ type: 'reset' }));
   button('start').addEventListener('click', () => session.startBattle());
@@ -136,6 +153,7 @@ export function mountPanel(session: GameSession): void {
 
   session.subscribe((event) => {
     const phase = app.dataset.phase;
+    if (event.type === 'scene' && event.change === 'next' && isSpecialWall(event.reward)) specialKind = event.reward;
     render();
     if (app.dataset.phase !== phase) guard.phaseChanged(performance.now());
     // MPの数値だけの変化では、読んでいる文を消さない。

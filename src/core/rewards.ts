@@ -1,9 +1,9 @@
 import { ARCHER, METEOR } from './battle';
 import type { BattleStats } from './battle';
-import type { FacilityKind } from './facility';
+import type { FacilityKind, SpecialWall } from './facility';
 import { seededRandom } from './random';
 
-export type RewardId = 'thorn' | 'wall' | 'archer-damage' | 'archer-range' | 'meteor-damage';
+export type RewardId = SpecialWall | 'wall' | 'archer-damage' | 'archer-range' | 'meteor-damage';
 
 /** 施設の支給か、戦闘の能力の強化。 */
 export type Reward =
@@ -13,6 +13,8 @@ export type Reward =
 /** 数値は仮の値。 */
 export const REWARDS: Readonly<Record<RewardId, Reward>> = {
   thorn: { type: 'supply', facility: 'thorn', amount: 3 },
+  ice: { type: 'supply', facility: 'ice', amount: 3 },
+  magic: { type: 'supply', facility: 'magic', amount: 2 },
   wall: { type: 'supply', facility: 'wall', amount: 15 },
   'archer-damage': { type: 'upgrade', stat: 'archerDamage', amount: 3 },
   'archer-range': { type: 'upgrade', stat: 'archerRange', amount: 0.5 },

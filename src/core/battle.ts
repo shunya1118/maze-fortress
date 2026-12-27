@@ -35,8 +35,10 @@ export interface Wave {
   readonly hp: number;
 }
 
-/** MPは1刻みに1単位ずつ回復する。30単位が1MPなので、毎秒2MP。 */
-export const MANA_UNITS = 30;
+/** 1MPを60単位に分ける。1刻みに1単位の回復で、毎秒1MPになる。 */
+export const MANA_UNITS = 60;
+/** 1刻みに回復する単位。毎秒2MP。 */
+export const MANA_REGEN = 2;
 export const MAX_MANA = 100 * MANA_UNITS;
 export const INITIAL_MANA = 50 * MANA_UNITS;
 
@@ -75,6 +77,20 @@ export const THORN = {
   interval: 30,
 } as const;
 
+/** 氷の壁。隣の道を通る敵を遅くする。いくつ重なっても同じ速さ。 */
+export const ICE = {
+  /** 壁の中心から敵の中心までの距離。単位はマス。 */
+  radius: 1.25,
+  /** 範囲内の敵が1刻みで進む距離。 */
+  speed: 10,
+} as const;
+
+/** 魔力の壁。置いた数だけMPの回復が速くなる。場所は問わない。 */
+export const MAGIC = {
+  /** 1つにつき1刻みに増える回復。1なら毎秒1MP。 */
+  regen: 1,
+} as const;
+
 /** 報酬で伸びる能力。 */
 export interface BattleStats {
   readonly archerDamage: number;
@@ -93,6 +109,9 @@ export interface BattleState extends BattleSetup {
   readonly path: readonly Cell[];
   readonly towers: readonly Tower[];
   readonly thorns: readonly Cell[];
+  readonly ices: readonly Cell[];
+  /** 1刻みに回復するMPの単位。 */
+  readonly manaRegen: number;
   readonly enemies: readonly Enemy[];
   readonly tick: number;
   readonly spawned: number;
@@ -125,6 +144,8 @@ export function createBattle(
     path,
     towers: cellsOf('archer').map((cell) => ({ cell, cooldown: 0 })),
     thorns: cellsOf('thorn'),
+    ices: cellsOf('ice'),
+    manaRegen: MANA_REGEN + cellsOf('magic').length * MAGIC.regen,
     enemies: [],
     tick: 0,
     spawned: 0,
@@ -175,7 +196,7 @@ export function stepBattle(state: BattleState): BattleState {
     : state.enemies;
   const spawned = state.spawned + (spawns ? 1 : 0);
   // 出現した敵も、その刻みから進む。
-  const moved = present.map((enemy) => ({ ...enemy, progress: enemy.progress + GOBLIN.speed }));
+  const moved = present.map((enemy) => ({ ...enemy, progress: enemy.progress + enemySpeed(state, enemy) }));
 
   const marching = moved.filter((enemy) => enemy.progress < goal);
   const arrived = moved.length - marching.length;
@@ -195,8 +216,10 @@ export function stepBattle(state: BattleState): BattleState {
   return {
     stats: state.stats,
     thorns: state.thorns,
+    ices: state.ices,
+    manaRegen: state.manaRegen,
     wave,
-    mana: Math.min(MAX_MANA, state.mana + 1),
+    mana: Math.min(MAX_MANA, state.mana + state.manaRegen),
     path: state.path,
     towers,
     enemies,
@@ -210,6 +233,13 @@ export function stepBattle(state: BattleState): BattleState {
     pendingMeteors: [],
     blasts: state.pendingMeteors,
   };
+}
+
+/** 次の刻みで進む距離。動く前の位置で、氷の壁の範囲内かを決める。 */
+export function enemySpeed({ ices, path }: BattleState, { progress }: Enemy): number {
+  if (ices.length === 0) return GOBLIN.speed;
+  const position = positionOnPath(path, progress);
+  return ices.some((cell) => isWithin(position, cell, ICE.radius)) ? ICE.speed : GOBLIN.speed;
 }
 
 /** 範囲内の敵すべてにダメージを与える。 */

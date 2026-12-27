@@ -10,6 +10,8 @@ function decorationRandom(): () => number {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
 
+const DRAW = { archer: drawArcher, thorn: drawThorn, ice: drawIce, magic: drawMagic } as const;
+
 /** 草地、洞窟、城、道、施設を1枚に描く。仮素材で、画像ファイルは使わない。 */
 export function drawBoard(
   ctx: Context,
@@ -26,8 +28,7 @@ export function drawBoard(
   // 上の行から描き、下の施設が手前に重なるようにする。
   for (const [index, kind] of [...facilities].sort(([a], [b]) => a - b)) {
     if (kind === 'wall') drawWall(ctx, layout, cellAt(index), facilities);
-    else if (kind === 'archer') drawArcher(ctx, layout, cellAt(index));
-    else drawThorn(ctx, layout, cellAt(index));
+    else DRAW[kind](ctx, layout, cellAt(index));
   }
 }
 
@@ -267,8 +268,73 @@ function drawThorn(ctx: Context, layout: BoardLayout, cell: Cell): void {
   circle(ctx, x + 0.18 * s, y + 0.12 * s, 0.08 * s);
 }
 
-/** 1マス分の領域に、赤い頭巾のゴブリンを描く。 */
-export function drawGoblin(ctx: Context, s: number): void {
+/** 台座から氷柱が立ち上がり、手前に雪の結晶が付いた壁。 */
+function drawIce(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  ctx.fillStyle = '#4b86a6';
+  ctx.fillRect(x - 0.44 * s, y - 0.08 * s, 0.88 * s, 0.5 * s);
+  for (const [dx, top, half] of [[-0.27, -0.34, 0.17], [0.27, -0.3, 0.17], [0, -0.48, 0.2]] as const) {
+    ctx.fillStyle = '#4b86a6';
+    spike(ctx, x + dx * s, y + top * s, half * s, y + 0.1 * s);
+    ctx.fillStyle = '#a9def2';
+    spike(ctx, x + dx * s, y + (top + 0.06) * s, (half - 0.04) * s, y + 0.1 * s);
+  }
+  ctx.fillStyle = '#c9ecf8';
+  ctx.fillRect(x - 0.4 * s, y + 0.02 * s, 0.8 * s, 0.36 * s);
+  ctx.strokeStyle = '#2f7fa8';
+  ctx.lineWidth = s * 0.05;
+  ctx.beginPath();
+  for (let arm = 0; arm < 3; arm++) {
+    const angle = (arm * Math.PI) / 3 + Math.PI / 2;
+    const dx = Math.cos(angle) * 0.15 * s;
+    const dy = Math.sin(angle) * 0.15 * s;
+    ctx.moveTo(x - dx, y + 0.2 * s - dy);
+    ctx.lineTo(x + dx, y + 0.2 * s + dy);
+  }
+  ctx.stroke();
+}
+
+function spike(ctx: Context, x: number, top: number, half: number, bottom: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x - half, bottom);
+  ctx.lineTo(x, top);
+  ctx.lineTo(x + half, bottom);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** 石の台座に、紫の魔石をはめた壁。 */
+function drawMagic(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  ctx.fillStyle = '#4a3b63';
+  ctx.fillRect(x - 0.44 * s, y - 0.4 * s, 0.88 * s, 0.82 * s);
+  ctx.fillStyle = '#b3a9c4';
+  ctx.fillRect(x - 0.4 * s, y - 0.36 * s, 0.8 * s, 0.74 * s);
+  ctx.fillStyle = '#e8c65a';
+  for (const [dx, dy] of [[-0.3, -0.26], [0.3, -0.26], [-0.3, 0.28], [0.3, 0.28]] as const) {
+    circle(ctx, x + dx * s, y + dy * s, 0.05 * s);
+  }
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, 0.36 * s);
+  glow.addColorStop(0, 'rgba(236, 214, 255, 1)');
+  glow.addColorStop(1, 'rgba(236, 214, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(x - 0.36 * s, y - 0.36 * s, 0.72 * s, 0.72 * s);
+  for (const [color, size] of [['#43246f', 1], ['#8b55cf', 0.78], ['#d3b0f7', 0.36]] as const) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 0.31 * size * s);
+    ctx.lineTo(x + 0.21 * size * s, y);
+    ctx.lineTo(x, y + 0.31 * size * s);
+    ctx.lineTo(x - 0.21 * size * s, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+/** 1マス分の領域に、赤い頭巾のゴブリンを描く。chilled なら全体を水色にする。 */
+export function drawGoblin(ctx: Context, s: number, chilled: boolean): void {
   const shape = (color: string, points: readonly (readonly [number, number])[]) => {
     ctx.beginPath();
     for (const [x, y] of points) ctx.lineTo(x * s, y * s);
@@ -294,6 +360,13 @@ export function drawGoblin(ctx: Context, s: number): void {
   circle(ctx, 0.43 * s, 0.45 * s, 0.022 * s);
   circle(ctx, 0.57 * s, 0.45 * s, 0.022 * s);
   ctx.fillRect(0.42 * s, 0.53 * s, 0.16 * s, 0.03 * s);
+  if (!chilled) return;
+  // 描いた部分だけに色を重ねる。
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = 'rgba(140, 220, 250, 0.62)';
+  ctx.fillRect(0, 0, s, s);
+  ctx.restore();
 }
 
 function circle(ctx: Context, x: number, y: number, r: number): void {

@@ -3,7 +3,7 @@ import {
   type BattleState, type BattleStats, type CastResult, type Shot,
 } from './battle';
 import { FixedStepClock } from './clock';
-import { addCount, type FacilityKind } from './facility';
+import { addCount, isSpecialWall, type FacilityKind } from './facility';
 import { applyAction, startBuilding, type Action, type ActionResult, type GameState } from './game';
 import type { Cell } from './grid';
 import { nextSeed } from './random';
@@ -205,6 +205,8 @@ export class GameSession {
     if (reward.type === 'supply') stock = addCount(stock, reward.facility, reward.amount);
     else stats = { ...stats, [reward.stat]: stats[reward.stat] + reward.amount };
 
+    // 置き切った特殊壁を選んだままにせず、もらった方をすぐ置けるようにする。
+    if (isSpecialWall(id) && isSpecialWall(this.#tool)) this.#tool = id;
     const progress = { waveIndex: this.#progress.waveIndex + 1, castleHp, mana, stats };
     this.#enter({ type: 'scene', change: 'next', reward: id }, progress, startBuilding({ ...this.#state, gold, stock }), null);
   }
@@ -215,8 +217,8 @@ export class GameSession {
     // 誤って進行を失わないように、戦闘中は停止してからだけ受け付ける。
     if (this.phase === 'battle' && !this.#paused) return;
     this.#seed = nextSeed(this.#seed);
-    // 棘の壁は報酬の手持ちだけなので、最初のWaveでは選べない。
-    if (this.#tool === 'thorn') this.#tool = 'wall';
+    // 特殊壁は報酬の手持ちだけなので、最初のWaveでは選べない。
+    if (isSpecialWall(this.#tool)) this.#tool = 'wall';
     this.#enter({ type: 'scene', change: 'retry' }, NEW_RUN, this.#firstSortie, null);
   }
 

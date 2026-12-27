@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
 import { GameSession } from '../src/core/session';
-import { describeEvent, formatDelta, toolMessage } from '../src/ui/messages';
+import { describeEvent, formatDelta, nextSpecialWall, toolMessage } from '../src/ui/messages';
 import { MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
+import { NO_FACILITIES } from '../src/core/facility';
 import { cellIndex, type Cell } from '../src/core/grid';
 import { SEED_LIMIT, nextSeed } from '../src/core/random';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from '../src/core/rewards';
@@ -251,8 +252,9 @@ describe('報酬3択（M4）', () => {
         for (const id of offers) seen.set(id, seen.get(id)! + 1);
       }
     }
-    // 5種類から3つなので、それぞれ約60%。
-    for (const count of seen.values()) expect(count / 2000).toBeCloseTo(0.6, 1);
+    // 7種類から3つなので、それぞれ約43%。
+    expect(seen.size).toBe(7);
+    for (const count of seen.values()) expect(count / 2000).toBeCloseTo(3 / 7, 1);
   });
 
   it('候補はシードとWaveだけで決まり、操作の回数や何度見たかでは変わらない', () => {
@@ -279,7 +281,7 @@ describe('報酬3択（M4）', () => {
     const reward = REWARDS[id];
     expect([session.phase, session.waveNumber, session.state.gold]).toEqual(['build', 2, gold + earnedGold]);
     expect(session.state.stock).toEqual({
-      wall: 0, archer: 0, thorn: 0, ...(reward.type === 'supply' && { [reward.facility]: reward.amount }),
+      ...NO_FACILITIES, ...(reward.type === 'supply' && { [reward.facility]: reward.amount }),
     });
     expect(session.stats).toEqual(
       reward.type === 'upgrade' ? { ...BASE_STATS, [reward.stat]: BASE_STATS[reward.stat] + reward.amount } : BASE_STATS,
@@ -346,10 +348,54 @@ describe('報酬3択（M4）', () => {
   });
 });
 
+describe('特殊壁の選択（M4）', () => {
+  const session = (stock: Partial<typeof NO_FACILITIES>) =>
+    new GameSession(startBuilding({ ...createGame(), stock: { ...NO_FACILITIES, ...stock } }));
+
+  it('持っている種類だけを順に切り替え、置き切った種類も選べる', () => {
+    const one = session({ ice: 1 });
+    expect(nextSpecialWall(one.state, 'ice')).toBe('ice');
+    expect(toolMessage(one.state, 'ice')).toBe('マスをタップして氷の壁を建設（残1）');
+
+    const two = session({ thorn: 1, magic: 2 });
+    two.setTool('thorn');
+    two.tapCell(at(0, 0));
+    expect(nextSpecialWall(two.state, 'thorn')).toBe('magic');
+    expect(nextSpecialWall(two.state, 'magic')).toBe('thorn');
+    expect(toolMessage(two.state, 'thorn')).toBe('棘の壁を建設（残0）。もう一度押すと魔力の壁');
+  });
+
+  it('特殊壁を選んだまま別の特殊壁をもらうと、もらった方に切り替わる。ほかの選択は変えない', () => {
+    const toolAfter = (tool: 'wall' | 'remove' | 'thorn') => {
+      const playing = new GameSession(createGame(), seedOffering('ice', 'magic'));
+      draw(playing, MAZES[0]!);
+      playing.setTool(tool);
+      playing.startBattle();
+      finish(playing, densest);
+      playing.chooseReward('ice');
+      return playing.tool;
+    };
+    expect([toolAfter('thorn'), toolAfter('wall'), toolAfter('remove')]).toEqual(['ice', 'wall', 'remove']);
+  });
+
+  it.each(['thorn', 'ice', 'magic'] as const)('%s を選んだままやり直すと、石壁の選択に戻る', (kind) => {
+    const playing = new GameSession(createGame(), seedOffering(kind, kind));
+    draw(playing, MAZES[0]!);
+    playing.startBattle();
+    finish(playing, densest);
+    playing.chooseReward(kind);
+    playing.setTool(kind);
+    playing.startBattle();
+    playing.togglePause();
+    playing.retry();
+    expect([playing.tool, playing.state.stock]).toEqual(['wall', NO_FACILITIES]);
+  });
+});
+
 describe('撤去の案内（M4 P2-3）', () => {
   it('買った分は資金、もらった分は手持ちに戻り、案内はどちらにも合う', () => {
     const base = buildAll(createGame(), [at(0, 0)]);
-    const session = new GameSession(startBuilding({ ...base, stock: { wall: 1, archer: 0, thorn: 1 } }));
+    const session = new GameSession(startBuilding({ ...base, stock: { ...NO_FACILITIES, wall: 1, thorn: 1 } }));
     session.tapCell(at(1, 0));
     session.setTool('thorn');
     session.tapCell(at(2, 0));

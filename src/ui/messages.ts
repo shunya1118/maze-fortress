@@ -1,5 +1,7 @@
 import { MANA_UNITS, METEOR, type BattleStats } from '../core/battle';
-import { FACILITY_COST, type FacilityKind } from '../core/facility';
+import {
+  FACILITY_COST, isSpecialWall, ownedSpecialWalls, type FacilityKind, type SpecialWall,
+} from '../core/facility';
 import type { Action, GameState, RejectReason } from '../core/game';
 import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
@@ -12,7 +14,7 @@ export interface Message {
 }
 
 export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = {
-  wall: '石壁', archer: '弓塔', thorn: '棘の壁',
+  wall: '石壁', archer: '弓塔', thorn: '棘の壁', ice: '氷の壁', magic: '魔力の壁',
 };
 
 export function rejectMessage(reason: RejectReason, action?: Action): string {
@@ -49,6 +51,12 @@ export function formatDelta(delta: number): string {
   return '±0';
 }
 
+/** 特殊壁のボタンをもう一度押したときに選ぶ種類。1種類しかなければ同じものを返す。 */
+export function nextSpecialWall({ facilities, stock }: GameState, current: SpecialWall): SpecialWall {
+  const owned = ownedSpecialWalls(facilities, stock);
+  return owned[(owned.indexOf(current) + 1) % owned.length] ?? current;
+}
+
 /** 次の1つに使うもの。手持ちがあれば残りの数、なければ価格。 */
 export function priceLabel(state: GameState, facility: FacilityKind): string {
   const cost = FACILITY_COST[facility];
@@ -56,8 +64,10 @@ export function priceLabel(state: GameState, facility: FacilityKind): string {
 }
 
 export function toolMessage(state: GameState, tool: Tool): string {
-  return tool === 'remove'
-    ? '施設をタップして撤去（資金か手持ちに戻る）'
+  if (tool === 'remove') return '施設をタップして撤去（資金か手持ちに戻る）';
+  const other = isSpecialWall(tool) ? nextSpecialWall(state, tool) : tool;
+  return other !== tool
+    ? `${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）。もう一度押すと${FACILITY_NAME[other]}`
     : `マスをタップして${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）`;
 }
 
@@ -65,6 +75,14 @@ const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
   archerDamage: '弓塔の攻撃力',
   archerRange: '弓塔の射程',
   meteorDamage: 'メテオの威力',
+};
+
+const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
+  wall: '資金を使わずに置ける',
+  archer: '資金を使わずに置ける',
+  thorn: '隣の道を通る敵を傷つける',
+  ice: '隣の道を通る敵を遅くする',
+  magic: '1つ置くごとにMPの回復が毎秒+1',
 };
 
 /** 報酬の名前と、受け取ると何が変わるか。 */
@@ -76,7 +94,7 @@ export function describeReward(id: RewardId, stats: BattleStats): { name: string
   }
   return {
     name: `${FACILITY_NAME[reward.facility]} ×${reward.amount}`,
-    effect: reward.facility === 'thorn' ? '隣の道を通る敵を傷つける' : '資金を使わずに置ける',
+    effect: SUPPLY_EFFECT[reward.facility],
   };
 }
 

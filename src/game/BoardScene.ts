@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { METEOR, THORN } from '../core/battle';
+import { ICE, METEOR, THORN } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
 import type { RejectReason } from '../core/game';
 import { cellIndex, sameCell, type Cell } from '../core/grid';
@@ -22,7 +22,7 @@ const SHORT_REASON: Partial<Record<RejectReason, string>> = {
 };
 
 const PREVIEW_COLOR: Readonly<Record<FacilityKind, number>> = {
-  wall: 0x8d8a7e, archer: 0xc4503a, thorn: 0x8c2f4a,
+  wall: 0x8d8a7e, archer: 0xc4503a, thorn: 0x8c2f4a, ice: 0x5fb4dc, magic: 0x7a4fb0,
 };
 
 /** 盤面の描画、マスへのタップ・マウス操作、戦闘の時間進行を担当する。 */
@@ -253,6 +253,7 @@ export class BoardScene extends Phaser.Scene {
     const shown = placing ?? this.#session.state.facilities.get(cellIndex(cell));
     if (shown === 'archer') this.#drawCircle(center, this.#session.stats.archerRange, 0xfff3b0, 0x8a5a22);
     if (shown === 'thorn') this.#drawCircle(center, THORN.radius, 0xf3c0c8, 0x8c2f4a);
+    if (shown === 'ice') this.#drawCircle(center, ICE.radius, 0xc6ecfb, 0x2f7fa8);
     if (!result.ok) {
       const reason = SHORT_REASON[result.reason];
       this.#strokeCell(center, reason ? COLOR.ng : COLOR.outline);

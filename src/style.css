@@ -233,12 +233,12 @@ body {
   gap: 0;
 }
 
-/* 棘の壁を持っている間は4つになる。 */
-.tools:has(#tool-thorn:not([hidden])) {
+/* 特殊壁を持っている間は4つになる。 */
+.tools:has(#tool-special:not([hidden])) {
   flex: 4.2;
 }
 
-.tools:has(#tool-thorn:not([hidden])) ~ .long {
+.tools:has(#tool-special:not([hidden])) ~ .long {
   padding: 0;
   font-size: 10px;
 }
@@ -331,6 +331,24 @@ button.primary {
   border-radius: 0;
 }
 
+/* もう一度押すと、別の特殊壁に切り替わる印。 */
+#tool-special.switchable::after {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  font-size: 10px;
+  line-height: 1;
+  content: '⇄';
+}
+
+#tool-special {
+  position: relative;
+}
+
+#tool-special.switchable {
+  padding-top: 7px;
+}
+
 .tools button + button {
   border-left: 0;
 }
@@ -390,7 +408,7 @@ button:disabled {
     font-size: 10px;
   }
 
-  .tools:has(#tool-thorn:not([hidden])) ~ .long {
+  .tools:has(#tool-special:not([hidden])) ~ .long {
     font-size: 9px;
   }
 
