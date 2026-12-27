@@ -1,10 +1,18 @@
-import { createBattle, stepBattle, type BattleState } from './battle';
+import {
+  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, METEOR, castMeteor, createBattle, stepBattle,
+  type BattleState, type CastResult, type Shot,
+} from './battle';
+import { FixedStepClock } from './clock';
 import type { FacilityKind } from './facility';
-import { applyAction, type Action, type ActionResult, type GameState } from './game';
+import { applyAction, startBuilding, type Action, type ActionResult, type GameState } from './game';
 import type { Cell } from './grid';
+import { CLEAR_GOLD, KILL_GOLD, WAVES } from './waves';
 
 /** 盤面をタップしたときの操作。施設の種類なら建設、remove なら撤去。 */
 export type Tool = FacilityKind | 'remove';
+export type Speed = 1 | 2;
+/** build：建設中、battle：戦闘中、result：決着後の結果表示。 */
+export type Phase = 'build' | 'battle' | 'result';
 
 export type SessionEvent =
   | { readonly type: 'tool' }
@@ -16,14 +24,45 @@ export type SessionEvent =
       readonly action: Action;
       readonly result: ActionResult;
     }
-  /** 戦闘の開始、撃破・到達・決着、建設への復帰。 */
-  | { readonly type: 'battle' };
+  /** 出撃、次のWaveの建設、最初からのやり直し。盤面ごと表示を切り替える。 */
+  | { readonly type: 'scene'; readonly change: 'start' | 'next' | 'retry' }
+  /** 撃破・到達・決着。 */
+  | { readonly type: 'battle' }
+  /** 停止・倍速・メテオの選択。 */
+  | { readonly type: 'control' }
+  | { readonly type: 'cast'; readonly cell: Cell | null; readonly result: CastResult }
+  /** MPの数値だけが変わった。 */
+  | { readonly type: 'mana' };
 
-/** 現在の状態と操作を持ち、盤面表示と操作パネルの両方に変化を知らせる。 */
+/** Waveの間で持ち越すもの。 */
+interface Progress {
+  readonly waveIndex: number;
+  readonly castleHp: number;
+  readonly mana: number;
+}
+
+/** 1回の更新で起きたこと。演出を戦闘の時間に合わせるために使う。 */
+export interface BattleUpdate {
+  readonly shots: readonly Shot[];
+  readonly blasts: readonly Cell[];
+  /** 演出を進める時間。倍速なら2倍、停止中と復帰直後は0。 */
+  readonly elapsedMs: number;
+}
+
+const NEW_RUN: Progress = { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA };
+
+/** 3Waveの進行と操作を持ち、盤面表示と操作パネルの両方に変化を知らせる。 */
 export class GameSession {
   #state: GameState;
   #tool: Tool = 'wall';
+  #progress = NEW_RUN;
   #battle: BattleState | null = null;
+  /** Wave 1に出撃したときの盤面。やり直すとここに戻る。 */
+  #firstSortie: GameState | null = null;
+  #paused = false;
+  #speed: Speed = 1;
+  #aiming = false;
+  readonly #clock = new FixedStepClock();
   readonly #listeners = new Set<(event: SessionEvent) => void>();
 
   constructor(state: GameState) {
@@ -43,6 +82,58 @@ export class GameSession {
     return this.#battle;
   }
 
+  get phase(): Phase {
+    if (!this.#battle) return 'build';
+    return this.#battle.outcome === 'fighting' ? 'battle' : 'result';
+  }
+
+  /** 1から数えたWaveの番号。 */
+  get waveNumber(): number {
+    return this.#progress.waveIndex + 1;
+  }
+
+  get isLastWave(): boolean {
+    return this.waveNumber === WAVES.length;
+  }
+
+  get wave() {
+    return WAVES[this.#progress.waveIndex]!;
+  }
+
+  get castleHp(): number {
+    return (this.#battle ?? this.#progress).castleHp;
+  }
+
+  /** 画面に出すMP。端数は切り捨てる。 */
+  get mana(): number {
+    return Math.floor((this.#battle ?? this.#progress).mana / MANA_UNITS);
+  }
+
+  /** 今の戦闘で得た資金。次のWaveの建設で使える。 */
+  get earnedGold(): number {
+    if (!this.#battle) return 0;
+    const clear = this.#battle.outcome === 'victory' ? CLEAR_GOLD : 0;
+    return this.#battle.kills * KILL_GOLD + clear;
+  }
+
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  get speed(): Speed {
+    return this.#speed;
+  }
+
+  /** メテオの目標を選んでいる間は true。 */
+  get aiming(): boolean {
+    return this.#aiming;
+  }
+
+  /** 次の刻みまでの進み具合。描画の補間に使う。 */
+  get fraction(): number {
+    return this.phase === 'battle' ? this.#clock.fraction : 0;
+  }
+
   setTool(tool: Tool): void {
     this.#tool = tool;
     this.#emit({ type: 'tool' });
@@ -53,8 +144,10 @@ export class GameSession {
     return this.#evaluate(this.#cellAction(cell));
   }
 
-  tapCell(cell: Cell): ActionResult {
-    return this.dispatch(this.#cellAction(cell));
+  /** 盤面のタップ。メテオの目標を選んでいるときは、そこへ落とす。 */
+  tapCell(cell: Cell): void {
+    if (this.#aiming) this.#castAt(cell);
+    else this.dispatch(this.#cellAction(cell));
   }
 
   dispatch(action: Action): ActionResult {
@@ -68,31 +161,131 @@ export class GameSession {
   /** 今の配置で出撃する。戦闘中や結果表示中は何もしない。 */
   startBattle(): void {
     if (this.#battle) return;
-    this.#battle = createBattle(this.#state.facilities, this.#state.path);
-    this.#emit({ type: 'battle' });
+    if (this.#progress.waveIndex === 0) this.#firstSortie = this.#state;
+    const { castleHp, mana } = this.#progress;
+    this.#enter('start', this.#progress, this.#state, createBattle(
+      this.#state.facilities, this.#state.path, { wave: this.wave, castleHp, mana },
+    ));
+  }
+
+  /** 守り切ったら、資金を受け取って次のWaveの建設へ進む。HPとMPは持ち越す。 */
+  nextWave(): void {
+    const battle = this.#battle;
+    if (battle?.outcome !== 'victory' || this.isLastWave) return;
+    const { castleHp, mana } = battle;
+    const state = startBuilding({ ...this.#state, gold: this.#state.gold + this.earnedGold });
+    this.#enter('next', { waveIndex: this.#progress.waveIndex + 1, castleHp, mana }, state, null);
+  }
+
+  /** Wave 1に戻る。出撃したときの配置と履歴だけを残し、戦闘の状態は引き継がない。 */
+  retry(): void {
+    if (!this.#firstSortie) return;
+    // 誤って進行を失わないように、戦闘中は停止してからだけ受け付ける。
+    if (this.phase === 'battle' && !this.#paused) return;
+    this.#enter('retry', NEW_RUN, this.#firstSortie, null);
+  }
+
+  togglePause(): void {
+    if (this.phase !== 'battle') return;
+    this.#paused = !this.#paused;
+    this.#emit({ type: 'control' });
+  }
+
+  /** 倍速は好みの設定なので、Waveをまたいでも保つ。 */
+  toggleSpeed(): void {
+    this.#speed = this.#speed === 1 ? 2 : 1;
+    this.#emit({ type: 'control' });
+  }
+
+  /** メテオの目標選びを始める。もう一度呼ぶと、MPを使わずにやめる。 */
+  toggleAim(): void {
+    const battle = this.#battle;
+    if (battle?.outcome !== 'fighting') return;
+    if (!this.#aiming && !this.canCast) {
+      this.#emit({ type: 'cast', cell: null, result: { ok: false, reason: 'insufficient-mana' } });
+      return;
+    }
+    this.#aiming = !this.#aiming;
+    this.#emit({ type: 'control' });
+  }
+
+  get canCast(): boolean {
+    return this.#battle !== null && this.#battle.mana >= METEOR.cost;
+  }
+
+  /** 経過時間を固定刻みに直して戦闘を進め、その間の矢とメテオを返す。停止中は進まない。 */
+  advance(elapsedMs: number): BattleUpdate {
+    const shots: Shot[] = [];
+    const blasts: Cell[] = [];
+    // 停止中も先に確かめる。後回しにすると、手動で再開した後の時間を捨ててしまう。
+    const skipped = this.#clock.takeSkip();
+    if (skipped || this.#paused || this.suspended) return { shots, blasts, elapsedMs: 0 };
+
+    const scaled = elapsedMs * this.#speed;
+    if (this.phase === 'battle') {
+      for (let ticks = this.#clock.advance(scaled); ticks > 0; ticks--) {
+        this.tickBattle();
+        shots.push(...this.#battle!.shots);
+        blasts.push(...this.#battle!.blasts);
+        if (this.phase !== 'battle') break;
+      }
+    }
+    return { shots, blasts, elapsedMs: scaled };
   }
 
   /** 戦闘を1刻み進める。 */
   tickBattle(): void {
     const before = this.#battle;
-    if (!before || before.outcome !== 'fighting') return;
+    if (!before || before.outcome !== 'fighting' || this.#paused || this.suspended) return;
     const after = stepBattle(before);
     this.#battle = after;
+    if (after.outcome !== 'fighting') this.#aiming = false;
     if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome) {
       this.#emit({ type: 'battle' });
+    } else if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) {
+      this.#emit({ type: 'mana' });
     }
   }
 
-  /** 戦闘を終え、出撃前の配置・資金・履歴のまま建設に戻る。 */
-  returnToBuild(): void {
-    if (!this.#battle) return;
-    this.#battle = null;
-    this.#emit({ type: 'battle' });
+  /** 画面が隠れている間は進めない。プレイヤーが選んだ停止とは別に扱う。 */
+  suspend(): void {
+    this.#clock.suspend();
+  }
+
+  resume(): void {
+    this.#clock.resume();
+  }
+
+  get suspended(): boolean {
+    return this.#clock.suspended;
   }
 
   subscribe(listener: (event: SessionEvent) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** 場面を切り替える。前の戦闘の停止・目標選び・時計の端数は残さない。 */
+  #enter(
+    change: 'start' | 'next' | 'retry', progress: Progress, state: GameState, battle: BattleState | null,
+  ): void {
+    this.#progress = progress;
+    this.#state = state;
+    this.#battle = battle;
+    this.#paused = false;
+    this.#aiming = false;
+    this.#clock.reset();
+    this.#emit({ type: 'scene', change });
+  }
+
+  #castAt(cell: Cell): void {
+    if (!this.#battle) return;
+    const result = castMeteor(this.#battle, cell);
+    if (result.ok) {
+      this.#battle = result.state;
+      this.#aiming = false;
+    }
+    this.#emit({ type: 'cast', cell, result });
   }
 
   /** 戦闘中は配置を固定する。 */

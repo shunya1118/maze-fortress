@@ -1,6 +1,5 @@
 import * as Phaser from 'phaser';
-import { ARCHER } from '../core/battle';
-import { FixedStepClock } from '../core/clock';
+import { ARCHER, METEOR } from '../core/battle';
 import type { RejectReason } from '../core/game';
 import { cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
@@ -29,7 +28,6 @@ export class BoardScene extends Phaser.Scene {
   #arrows!: Phaser.GameObjects.Graphics;
   #overlay!: Phaser.GameObjects.Graphics;
   #tag!: Phaser.GameObjects.Text;
-  readonly #clock = new FixedStepClock();
   #battleView!: BattleView;
   readonly #gesture = new TapGesture();
   #hovered: Cell | null = null;
@@ -73,18 +71,16 @@ export class BoardScene extends Phaser.Scene {
     else this.#drawArrows(this.#reducedMotion.matches ? 0.5 : ((time / 1000) * ARROW_CELLS_PER_SECOND) % 1);
   }
 
-  /** 経過時間を固定刻みに直して計算を進め、最後の状態だけを描く。 */
+  /** 計算を進め、最後の状態だけを描く。矢やメテオの表示も、停止と倍速に合わせる。 */
   #updateBattle(delta: number): void {
-    if (this.#clock.suspended) return;
-    for (let ticks = this.#clock.advance(delta); ticks > 0; ticks--) {
-      if (this.#session.battle?.outcome !== 'fighting') break;
-      this.#session.tickBattle();
-      this.#battleView.addShots(this.#session.battle.shots);
-    }
-    const battle = this.#session.battle;
-    if (!battle) return;
-    const fraction = battle.outcome === 'fighting' ? this.#clock.fraction : 0;
-    this.#battleView.draw(this.#layout, battle, fraction, delta, !this.#reducedMotion.matches);
+    const session = this.#session;
+    if (session.suspended) return;
+    const update = session.advance(delta);
+    this.#battleView.addEffects(update);
+    if (!session.battle) return;
+    this.#battleView.draw(
+      this.#layout, session.battle, session.fraction, update.elapsedMs, !this.#reducedMotion.matches,
+    );
   }
 
   #onDown(pointer: Phaser.Input.Pointer): void {
@@ -101,8 +97,7 @@ export class BoardScene extends Phaser.Scene {
     const tapped = this.#gesture.up(this.#toInput(pointer));
     this.#syncPreview();
     // 決着後は結果の表示を残す。戦闘中のタップは、変更できない理由を出すために通す。
-    const { battle } = this.#session;
-    if (tapped && (!battle || battle.outcome === 'fighting')) this.#session.tapCell(tapped);
+    if (tapped && this.#session.phase !== 'result') this.#session.tapCell(tapped);
   }
 
   #cancelPointer(): void {
@@ -122,11 +117,11 @@ export class BoardScene extends Phaser.Scene {
   /** 隠れている間は、描画の呼び出しが続く環境でも戦闘を進めない。 */
   #onHidden(): void {
     this.#abandonPointers();
-    this.#clock.suspend();
+    this.#session.suspend();
   }
 
   #onVisible(): void {
-    this.#clock.resume();
+    this.#session.resume();
   }
 
   #toInput(pointer: Phaser.Input.Pointer): PointerInput {
@@ -144,13 +139,22 @@ export class BoardScene extends Phaser.Scene {
   }
 
   #onSessionEvent(event: SessionEvent): void {
-    if (event.type === 'battle') {
-      this.#onBattleEvent();
-      return;
-    }
-    if (event.type === 'tool') {
-      this.#cancelPointer();
-      return;
+    switch (event.type) {
+      case 'scene':
+        this.#onSceneChange();
+        return;
+      case 'tool':
+      case 'control':
+        this.#cancelPointer();
+        this.#drawPreview();
+        return;
+      case 'battle':
+      case 'cast':
+        // 目標選びが終わったら、狙いの表示を消す。
+        this.#drawPreview();
+        return;
+      case 'mana':
+        return;
     }
     const { before, after, action, result } = event;
     // 押している間に戻す・リセットが行われたら、離しても確定させない。
@@ -164,15 +168,13 @@ export class BoardScene extends Phaser.Scene {
     else if (after.stepDelta) this.#showPopup(action.cell, `${formatDelta(after.stepDelta)}歩`, '#1d5fa8');
   }
 
-  /** 開始と復帰のときだけ表示を切り替える。撃破などの途中経過では何もしない。 */
-  #onBattleEvent(): void {
-    const { battle } = this.#session;
-    if (battle && battle.tick > 0) return;
+  /** 出撃、次のWave、やり直し。前の場面の表示を残さない。 */
+  #onSceneChange(): void {
     this.#cancelPointer();
     this.#clearPopup();
-    this.#clock.reset();
     this.#battleView.clear();
     this.#arrows.clear();
+    this.#redrawBoard();
   }
 
   #relayout(): void {
@@ -226,16 +228,18 @@ export class BoardScene extends Phaser.Scene {
     this.#overlay.clear();
     this.#tag.setVisible(false);
     const cell = this.#hovered;
-    // 防衛中は配置を変えられないので、予告も出さない。
-    if (!cell || this.#session.battle) return;
-
+    if (!cell) return;
     const { cellSize: s } = this.#layout;
     const center = cellCenter(this.#layout, cell);
+    if (this.#session.aiming) this.#drawCircle(center, METEOR.radius, 0xf08a3c, 0xb3401e);
+    // 防衛中は配置を変えられないので、建設の予告は出さない。
+    if (this.#session.battle) return;
+
     const result = this.#session.preview(cell);
     const { tool } = this.#session;
     const placingArcher = tool === 'archer' && result.ok;
     if (placingArcher || this.#session.state.facilities.get(cellIndex(cell)) === 'archer') {
-      this.#drawRange(center);
+      this.#drawCircle(center, ARCHER.range, 0xfff3b0, 0x8a5a22);
     }
     if (!result.ok) {
       const reason = SHORT_REASON[result.reason];
@@ -268,11 +272,11 @@ export class BoardScene extends Phaser.Scene {
     this.#showTag(center, `${formatDelta(next.stepDelta ?? 0)}歩`);
   }
 
-  /** 弓塔が届く範囲。敵の中心がこの円に入ると攻撃する。 */
-  #drawRange({ x, y }: Point): void {
+  /** 弓塔やメテオが届く範囲。敵の中心がこの円に入ると当たる。 */
+  #drawCircle({ x, y }: Point, radius: number, fill: number, line: number): void {
     const s = this.#layout.cellSize;
-    this.#overlay.fillStyle(0xfff3b0, 0.3).fillCircle(x, y, ARCHER.range * s);
-    this.#overlay.lineStyle(s * 0.06, 0x8a5a22, 0.9).strokeCircle(x, y, ARCHER.range * s);
+    this.#overlay.fillStyle(fill, 0.3).fillCircle(x, y, radius * s);
+    this.#overlay.lineStyle(s * 0.06, line, 0.9).strokeCircle(x, y, radius * s);
   }
 
   #strokeCell({ x, y }: Point, color: number): void {

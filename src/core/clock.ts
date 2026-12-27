@@ -25,14 +25,21 @@ export class FixedStepClock {
   /** 経過時間を加え、今回進める刻み数を返す。 */
   advance(elapsedMs: number): number {
     if (this.#suspended) return 0;
-    if (this.#skipNext) {
-      this.#skipNext = false;
-      return 0;
-    }
+    if (this.takeSkip()) return 0;
     this.#pending += Math.max(0, elapsedMs) * TICKS_PER_SECOND;
     const ticks = Math.floor((this.#pending + ROUNDING) / UNITS_PER_TICK);
     this.#pending = Math.max(0, this.#pending - ticks * UNITS_PER_TICK);
     return Math.min(ticks, MAX_TICKS_PER_FRAME);
+  }
+
+  /**
+   * 再開直後の1回なら true を返し、捨てる指定を使い切る。
+   * 刻みを進めない間も毎回の更新で呼び、後の更新が捨てられないようにする。
+   */
+  takeSkip(): boolean {
+    const skip = this.#skipNext;
+    this.#skipNext = false;
+    return skip;
   }
 
   suspend(): void {

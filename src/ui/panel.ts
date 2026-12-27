@@ -1,6 +1,7 @@
-import { CASTLE_MAX_HP, WAVE } from '../core/battle';
+import { MANA_UNITS, MAX_MANA } from '../core/battle';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
+import { WAVES } from '../core/waves';
 import { PhaseGuard } from './phaseGuard';
 import { describeEvent, formatDelta, toolMessage, type Message } from './messages';
 
@@ -18,7 +19,10 @@ export function mountPanel(session: GameSession): void {
   const deltaBox = text('delta-box');
   const message = text('message');
   const result = text('result');
-  const back = button('back');
+  const proceed = button('continue');
+  const restart = button('restart');
+  const speed = button('speed');
+  const meteor = button('meteor');
   const toolButtons: Record<Tool, HTMLButtonElement> = {
     wall: button('tool-wall'),
     archer: button('tool-archer'),
@@ -26,13 +30,14 @@ export function mountPanel(session: GameSession): void {
   };
 
   const render = () => {
-    const { state, tool, battle } = session;
+    const { state, tool, battle, phase } = session;
     const steps = stepCount(state.path);
     const change = state.stepDelta;
-    app.dataset.phase = battle ? 'battle' : 'build';
+    app.dataset.phase = phase;
 
-    text('castle-hp').textContent = String(battle?.castleHp ?? CASTLE_MAX_HP);
-    text('gold').textContent = String(state.gold);
+    text('castle-hp').textContent = String(session.castleHp);
+    text('wave').textContent = String(session.waveNumber);
+    text('gold').textContent = String(state.gold + session.earnedGold);
     text('steps').textContent = String(steps);
     text('delta').textContent = change === null ? 'なし' : formatDelta(change);
     deltaBox.classList.toggle('none', change === null);
@@ -50,16 +55,27 @@ export function mountPanel(session: GameSession): void {
       `盤面。石壁${walls}個、弓塔${facilities.length - walls}基、入口から城まで${steps}歩`,
     );
 
-    const finished = battle !== null && battle.outcome !== 'fighting';
-    result.hidden = !finished;
+    result.hidden = phase !== 'result';
     if (!battle) return;
-    text('remaining').textContent = String(WAVE.count - battle.kills - battle.leaks);
-    text('kills').textContent = String(battle.kills);
-    text('leaks').textContent = String(battle.leaks);
-    result.textContent = battle.outcome === 'victory' ? '防衛成功！' : '敗北…';
+    text('remaining').textContent = String(battle.wave.count - battle.kills - battle.leaks);
+    button('pause').textContent = session.paused ? '再開' : '停止';
+    button('pause').classList.toggle('primary', session.paused);
+    restart.disabled = !session.paused;
+    restart.querySelector('small')!.textContent = session.paused ? 'Wave 1へ' : '停止中に';
+    const fast = session.speed === 2;
+    speed.setAttribute('aria-pressed', String(fast));
+    speed.querySelector('small')!.textContent = fast ? 'オン' : 'オフ';
+    text('mana').textContent = String(session.mana);
+    text('mana-bar').style.width = `${(session.mana * MANA_UNITS * 100) / MAX_MANA}%`;
+    // 押すと理由を出せるように、MPが足りなくても無効にはしない。
+    meteor.classList.toggle('short', !session.canCast);
+    meteor.setAttribute('aria-pressed', String(session.aiming));
+
+    const won = battle.outcome === 'victory';
+    const cleared = won && session.isLastWave;
+    result.textContent = cleared ? '城を守り切った！' : won ? `Wave ${session.waveNumber} 防衛成功！` : '敗北…';
     result.dataset.outcome = battle.outcome;
-    back.textContent = finished ? '配置を見直す' : '中断して建設に戻る';
-    back.classList.toggle('primary', finished);
+    proceed.textContent = won && !cleared ? '次のWaveの準備へ' : 'もう一度（Wave 1から）';
   };
 
   const show = ({ text: content, rejected }: Message) => {
@@ -73,7 +89,14 @@ export function mountPanel(session: GameSession): void {
   button('undo').addEventListener('click', () => session.dispatch({ type: 'undo' }));
   button('reset').addEventListener('click', () => session.dispatch({ type: 'reset' }));
   button('start').addEventListener('click', () => session.startBattle());
-  back.addEventListener('click', () => session.returnToBuild());
+  button('pause').addEventListener('click', () => session.togglePause());
+  speed.addEventListener('click', () => session.toggleSpeed());
+  restart.addEventListener('click', () => session.retry());
+  meteor.addEventListener('click', () => session.toggleAim());
+  proceed.addEventListener('click', () => {
+    if (session.battle?.outcome === 'victory' && !session.isLastWave) session.nextWave();
+    else session.retry();
+  });
 
   // 各ボタンに届く前に止めるため、パネル全体で先に受け取る。
   const guard = new PhaseGuard();
@@ -89,9 +112,11 @@ export function mountPanel(session: GameSession): void {
     const phase = app.dataset.phase;
     render();
     if (app.dataset.phase !== phase) guard.phaseChanged(performance.now());
-    show(describeEvent(session, event));
+    // MPの数値だけの変化では、読んでいる文を消さない。
+    if (event.type !== 'mana') show(describeEvent(session, event));
   });
 
+  text('wave-total').textContent = `/${WAVES.length}`;
   render();
   show({ text: toolMessage(session.tool), rejected: false });
 }

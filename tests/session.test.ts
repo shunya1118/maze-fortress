@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createGame } from '../src/core/game';
+import { createGame, type ActionResult } from '../src/core/game';
 import { GameSession } from '../src/core/session';
 import { describeEvent, formatDelta } from '../src/ui/messages';
+import { MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
+import type { Action } from '../src/core/game';
+import { cellIndex, type Cell } from '../src/core/grid';
+import { CLEAR_GOLD, KILL_GOLD } from '../src/core/waves';
 import { at, buildAll, row } from './helpers';
 
 describe('GameSession', () => {
@@ -11,7 +15,11 @@ describe('GameSession', () => {
       const before = session.state;
       const preview = session.preview(cell);
       expect(session.state).toBe(before);
-      expect(session.tapCell(cell)).toEqual(preview);
+      const results: ActionResult[] = [];
+      const stop = session.subscribe((event) => event.type === 'action' && results.push(event.result));
+      session.tapCell(cell);
+      stop();
+      expect(results).toEqual([preview]);
     }
   });
 
@@ -26,7 +34,7 @@ describe('GameSession', () => {
   it('撤去を選んだときのタップは撤去になる', () => {
     const session = new GameSession(buildAll(createGame(), [at(4, 7)]));
     session.setTool('remove');
-    expect(session.tapCell(at(4, 7)).ok).toBe(true);
+    session.tapCell(at(4, 7));
     expect(session.state.facilities.size).toBe(0);
   });
 });
@@ -53,20 +61,63 @@ describe('画面の文言', () => {
   });
 });
 
-describe('出撃', () => {
-  const drain = (session: GameSession) => {
-    for (let n = 0; n < 20_000 && session.battle?.outcome === 'fighting'; n++) session.tickBattle();
-  };
+/** 決着まで進める。cast は毎刻み呼ばれ、メテオを落とすマスを返せる。 */
+function finish(session: GameSession, cast?: (session: GameSession) => Cell | null): void {
+  for (let n = 0; session.phase === 'battle'; n++) {
+    if (n > 20_000) throw new Error('戦闘が終わらない');
+    const target = session.canCast ? cast?.(session) : null;
+    if (target) {
+      session.toggleAim();
+      session.tapCell(target);
+    }
+    session.tickBattle();
+  }
+}
 
+/** 最も多く巻き込めるマスへ落とす。6体に満たなければ待つ。 */
+function densest(session: GameSession): Cell | null {
+  const { enemies, path } = session.battle!;
+  const points = enemies.map(({ progress }) => positionOnPath(path, progress));
+  const count = (cell: Cell) =>
+    points.filter(({ x, y }) => (x - cell.x) ** 2 + (y - cell.y) ** 2 <= METEOR.radius ** 2).length;
+  const best = path.reduce((a, b) => (count(b) > count(a) ? b : a));
+  return count(best) >= 6 ? best : null;
+}
+
+/** 図のとおりになるまで建てる。# は石壁、A は弓塔。すでにある施設は建て替える。 */
+function draw(session: GameSession, rows: Readonly<Record<number, string>>): void {
+  for (const [y, line] of Object.entries(rows)) {
+    [...line].forEach((mark, x) => {
+      const kind = mark === '#' ? 'wall' : mark === 'A' ? 'archer' : undefined;
+      const cell = at(x, Number(y));
+      const current = session.state.facilities.get(cellIndex(cell));
+      if (kind === current) return;
+      const actions: Action[] = [];
+      if (current) actions.push({ type: 'remove', cell });
+      if (kind) actions.push({ type: 'build', facility: kind, cell });
+      for (const action of actions) expect(session.dispatch(action)).toMatchObject({ ok: true });
+    });
+  }
+}
+
+const MAZES: readonly Readonly<Record<number, string>>[] = [
+  { 7: '###A#A#A#', 9: ' ####A####' },
+  { 7: '#A#A#A#A#', 9: ' #A#A#A###' },
+  { 7: '#A#A#A#A#', 9: ' #A#A#A#A#', 11: '#A#A#A###' },
+];
+
+describe('出撃', () => {
   it('戦闘中は建設・撤去・戻す・リセットを拒否し、配置と資金を保つ', () => {
     const session = new GameSession(buildAll(createGame(), [at(4, 7)]));
     session.startBattle();
     const before = session.state;
-    expect(session.tapCell(at(1, 1))).toEqual({ ok: false, reason: 'in-battle' });
-    expect(session.dispatch({ type: 'undo' })).toEqual({ ok: false, reason: 'in-battle' });
-    expect(session.dispatch({ type: 'reset' })).toEqual({ ok: false, reason: 'in-battle' });
+    const reject = { ok: false, reason: 'in-battle' };
+    expect(session.preview(at(1, 1))).toEqual(reject);
+    session.tapCell(at(1, 1));
     session.setTool('remove');
-    expect(session.tapCell(at(4, 7))).toEqual({ ok: false, reason: 'in-battle' });
+    session.tapCell(at(4, 7));
+    expect(session.dispatch({ type: 'undo' })).toEqual(reject);
+    expect(session.dispatch({ type: 'reset' })).toEqual(reject);
     expect(session.state).toBe(before);
   });
 
@@ -78,26 +129,314 @@ describe('出撃', () => {
     expect(session.battle?.tick).toBe(100);
   });
 
-  it('建設に戻ると配置と履歴が残り、次の出撃に前回の敵や被害を持ち込まない', () => {
-    const session = new GameSession(buildAll(createGame(), [at(4, 7)]));
-    session.startBattle();
-    drain(session);
-    expect(session.battle?.outcome).toBe('defeat');
-    session.returnToBuild();
-    expect([session.battle, session.state.gold, session.state.history.length]).toEqual([null, 195, 1]);
-
-    session.startBattle();
-    expect(session.battle).toMatchObject({ tick: 0, spawned: 0, enemies: [], castleHp: 20, kills: 0, leaks: 0 });
-  });
-
   it('決着は1回だけ通知し、結果を文字で伝える', () => {
     const session = new GameSession(createGame());
     const messages: string[] = [];
     session.subscribe((event) => messages.push(describeEvent(session, event).text));
     session.startBattle();
-    drain(session);
+    finish(session);
     for (let n = 0; n < 100; n++) session.tickBattle();
-    expect(messages.at(0)).toBe('ゴブリン12体が来ます');
-    expect(messages.filter((text) => text.includes('敗北'))).toEqual(['敗北：城のHPが0になりました（撃破0体）']);
+    expect(messages.at(0)).toBe('Wave 1：ゴブリン12体が来ます');
+    expect(messages.filter((text) => text.includes('敗北'))).toEqual(['敗北：Wave 1で城のHPが0になりました']);
+  });
+});
+
+describe('3Waveの進行（M3）', () => {
+  it('迷路とメテオで3Waveを守り切り、資金・HP・MPを持ち越す', () => {
+    const session = new GameSession(createGame());
+    MAZES.forEach((maze, i) => {
+      expect(session.waveNumber).toBe(i + 1);
+      draw(session, maze);
+      const { gold } = session.state;
+      session.startBattle();
+      finish(session, densest);
+      const battle = session.battle!;
+      expect(battle.outcome).toBe('victory');
+      expect(session.earnedGold).toBe(battle.kills * KILL_GOLD + CLEAR_GOLD);
+      const { earnedGold } = session;
+      session.nextWave();
+      if (i === MAZES.length - 1) {
+        // 最終Waveの後に次はない。
+        expect([session.phase, session.waveNumber]).toEqual(['result', 3]);
+        return;
+      }
+      expect(session.phase).toBe('build');
+      expect(session.state.gold).toBe(gold + earnedGold);
+      expect(session.castleHp).toBe(battle.castleHp);
+      expect(session.mana).toBe(Math.floor(battle.mana / MANA_UNITS));
+      // 何度呼んでも、資金は1回しか入らない。
+      session.nextWave();
+      expect([session.waveNumber, session.state.gold]).toEqual([i + 2, gold + earnedGold]);
+    });
+  });
+
+  it('同じ迷路でもメテオを使わなければ、最後のWaveで敗れる', () => {
+    const session = new GameSession(createGame());
+    for (const maze of MAZES) {
+      draw(session, maze);
+      session.startBattle();
+      finish(session);
+      session.nextWave();
+    }
+    expect([session.waveNumber, session.battle?.outcome]).toEqual([3, 'defeat']);
+  });
+
+  it('次のWaveの建設では前のWaveの操作に戻せず、リセットは建設開始時に戻る', () => {
+    const session = new GameSession(createGame());
+    draw(session, MAZES[0]!);
+    session.startBattle();
+    finish(session);
+    session.nextWave();
+    const start = session.state;
+    expect(session.dispatch({ type: 'undo' })).toEqual({ ok: false, reason: 'no-history' });
+    session.tapCell(at(0, 3));
+    session.setTool('remove');
+    session.tapCell(at(0, 7));
+    session.dispatch({ type: 'reset' });
+    expect(session.state).toEqual(start);
+    expect(session.state.facilities.size).toBe(18);
+  });
+
+  it('戦闘中と敗北後は次のWaveへ進めない', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.nextWave();
+    expect(session.phase).toBe('battle');
+    finish(session);
+    session.nextWave();
+    expect([session.phase, session.waveNumber]).toEqual(['result', 1]);
+  });
+});
+
+describe('リトライ（M3）', () => {
+  it('Wave 1の配置と資金だけを残し、敵・HP・MP・停止・目標選び・時計を引き継がない', () => {
+    const session = new GameSession(createGame());
+    draw(session, MAZES[0]!);
+    const sortie = session.state;
+    const fresh = new GameSession(sortie);
+    fresh.startBattle();
+    fresh.advance(16);
+
+    session.startBattle();
+    finish(session);
+    session.nextWave();
+    session.startBattle();
+    session.advance(200);
+    session.advance(7);
+    session.toggleAim();
+    session.togglePause();
+    session.retry();
+    expect([session.phase, session.waveNumber, session.castleHp, session.mana]).toEqual(['build', 1, 20, 50]);
+    expect([session.paused, session.aiming, session.state]).toEqual([false, false, sortie]);
+
+    session.startBattle();
+    session.advance(16);
+    expect(session.battle).toEqual(fresh.battle);
+    expect(session.fraction).toBe(fresh.fraction);
+  });
+
+  it('戦闘中は、停止してからでないと受け付けない', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.advance(100);
+    session.retry();
+    expect(session.phase).toBe('battle');
+    session.togglePause();
+    session.retry();
+    expect(session.phase).toBe('build');
+  });
+
+  it('敗北後にやり直せる。出撃前は何もしない', () => {
+    const session = new GameSession(createGame());
+    session.retry();
+    session.tapCell(at(4, 7));
+    session.startBattle();
+    finish(session);
+    session.retry();
+    expect([session.phase, session.state.gold, session.state.history.length]).toEqual(['build', 195, 1]);
+  });
+});
+
+describe('停止と倍速（M3）', () => {
+  it('停止中は、どれだけ時間がたっても何も進まず、再開後も取り戻さない', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.advance(105);
+    session.togglePause();
+    const { battle, fraction } = session;
+    for (let n = 0; n < 100; n++) {
+      expect(session.advance(1000)).toEqual({ shots: [], blasts: [], elapsedMs: 0 });
+      session.tickBattle();
+    }
+    expect(session.battle).toBe(battle);
+    expect(session.fraction).toBe(fraction);
+    session.togglePause();
+    session.advance(100);
+    expect(session.battle?.tick).toBe(battle!.tick + 6);
+  });
+
+  it('停止中に唱えたメテオは、再開した次の刻みで落ちる', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    for (let n = 0; n < 120; n++) session.tickBattle();
+    session.togglePause();
+    session.toggleAim();
+    session.tapCell(at(4, 1));
+    session.advance(1000);
+    expect(session.mana).toBe(4);
+    expect(session.battle?.enemies.every(({ hp }) => hp === 50)).toBe(true);
+    session.togglePause();
+    expect(session.advance(17).blasts).toEqual([at(4, 1)]);
+    expect(session.battle?.enemies.some(({ hp }) => hp === 20)).toBe(true);
+  });
+
+  /** 決まった刻みでメテオを落とし、1Waveを最後まで進める。 */
+  function play(frameMs: number, toggles: (frame: number) => boolean): GameSession {
+    const session = new GameSession(createGame());
+    draw(session, MAZES[0]!);
+    session.startBattle();
+    const casts = new Map([[400, at(4, 5)]]);
+    for (let frame = 0; session.phase === 'battle'; frame++) {
+      if (toggles(frame)) session.toggleSpeed();
+      const target = casts.get(session.battle!.tick);
+      if (target) {
+        casts.delete(session.battle!.tick);
+        session.toggleAim();
+        session.tapCell(target);
+      }
+      session.advance(frameMs);
+    }
+    expect(casts.size).toBe(0);
+    return session;
+  }
+
+  it('同じ刻みに同じ操作をすれば、等速・倍速・途中の切り替えで結果が一致する', () => {
+    // 1回の描画で、等速は1刻み、倍速は2刻み進む。
+    const normal = play(1000 / 60, () => false);
+    const fast = play(1000 / 60, (frame) => frame === 0);
+    const mixed = play(1000 / 60, (frame) => frame % 50 === 0);
+    expect(fast.battle).toEqual(normal.battle);
+    expect(mixed.battle).toEqual(normal.battle);
+  });
+
+  it('倍速は、同じ実時間で2倍進む', () => {
+    const session = new GameSession(createGame());
+    session.toggleSpeed();
+    session.startBattle();
+    for (let n = 0; n < 60; n++) session.advance(1000 / 60);
+    expect(session.battle?.tick).toBe(120);
+  });
+
+  it('画面が隠れている間は進まない。プレイヤーの停止とは独立している', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.suspend();
+    session.advance(1000);
+    expect([session.battle?.tick, session.paused]).toEqual([0, false]);
+    session.togglePause();
+    session.resume();
+    session.advance(1000);
+    expect([session.battle?.tick, session.paused]).toEqual([0, true]);
+  });
+});
+
+describe('停止と画面の非表示が重なったとき（M3 P2-1）', () => {
+  const FRAME = 1000 / 60;
+
+  /** 端数を残して停止し、メテオを予約してから再開する。hide なら停止中に画面を隠して戻す。 */
+  function resumeAfterPause(hide: boolean, fast: boolean) {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    for (let n = 0; n < 120; n++) session.advance(FRAME);
+    session.advance(7);
+    session.togglePause();
+    session.toggleAim();
+    if (hide) {
+      session.suspend();
+      session.advance(5000);
+      session.resume();
+    }
+    if (fast) session.toggleSpeed();
+    session.tapCell(at(4, 1));
+    for (let n = 0; n < 10; n++) session.advance(n === 0 ? 5000 : FRAME);
+    session.togglePause();
+    const first = session.advance(FRAME);
+    const afterFirst = session.battle;
+    for (let n = 1; n < 60; n++) session.advance(FRAME);
+    return { first, afterFirst, battle: session.battle, fraction: session.fraction };
+  }
+
+  it.each([false, true])('再開した最初の更新から進み、隠さなかった場合と一致する（2倍速: %s）', (fast) => {
+    const hidden = resumeAfterPause(true, fast);
+    expect(hidden.first.blasts).toEqual([at(4, 1)]);
+    expect(hidden).toEqual(resumeAfterPause(false, fast));
+  });
+
+  it('停止していなければ、復帰直後の長い時間は戦闘にも演出にも使わない', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.advance(100);
+    session.suspend();
+    expect(session.advance(1000)).toMatchObject({ elapsedMs: 0 });
+    session.resume();
+    expect(session.advance(8000)).toEqual({ shots: [], blasts: [], elapsedMs: 0 });
+    expect(session.battle?.tick).toBe(6);
+    session.toggleSpeed();
+    expect(session.advance(FRAME).elapsedMs).toBeCloseTo(FRAME * 2, 6);
+    expect(session.battle?.tick).toBe(8);
+  });
+
+  it('非表示中は、1刻みずつ直接進めようとしても動かない', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.suspend();
+    session.tickBattle();
+    expect(session.battle?.tick).toBe(0);
+  });
+});
+
+describe('メテオの操作（M3）', () => {
+  it('もう一度選ぶとMPを使わずにやめ、盤外のタップでは選択を続ける', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.toggleAim();
+    session.toggleAim();
+    expect([session.aiming, session.mana]).toEqual([false, 50]);
+    session.toggleAim();
+    session.tapCell(at(-1, 3));
+    expect([session.aiming, session.mana]).toEqual([true, 50]);
+    session.tapCell(at(4, 3));
+    expect([session.aiming, session.mana]).toEqual([false, 0]);
+  });
+
+  it('続けてタップしても1回しか落とさない', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.toggleAim();
+    session.tapCell(at(4, 3));
+    session.tapCell(at(4, 3));
+    expect(session.battle?.pendingMeteors).toHaveLength(1);
+  });
+
+  it('MPが足りないと選べず、理由を伝える。戦闘中以外は何もしない', () => {
+    const session = new GameSession(createGame());
+    const messages: string[] = [];
+    session.toggleAim();
+    expect(session.aiming).toBe(false);
+    session.startBattle();
+    session.toggleAim();
+    session.tapCell(at(4, 3));
+    session.subscribe((event) => messages.push(describeEvent(session, event).text));
+    session.toggleAim();
+    expect(session.aiming).toBe(false);
+    expect(messages).toEqual(['MPが足りません（メテオは50MP）']);
+  });
+
+  it('決着すると、目標選びも終わる', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    session.toggleAim();
+    finish(session);
+    expect(session.aiming).toBe(false);
   });
 });

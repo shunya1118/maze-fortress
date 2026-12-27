@@ -4,15 +4,16 @@ import { findPath, stepCount } from './path';
 
 export const INITIAL_GOLD = 200;
 
-/** 取り消しで復元する単位。経路は施設から一意に決まるが、再計算を省くため一緒に持つ。 */
-interface Snapshot {
+/** 取り消しとリセットで復元する単位。経路は施設から一意に決まるが、再計算を省くため一緒に持つ。 */
+export interface Snapshot {
   readonly facilities: Facilities;
   readonly gold: number;
   readonly path: readonly Cell[];
 }
 
 export interface GameState extends Snapshot {
-  readonly initialGold: number;
+  /** この建設を始めた時点の盤面。「リセット」で戻る先。 */
+  readonly start: Snapshot;
   /** 直前の成功操作による歩数の変化。初期状態とリセット直後は null。 */
   readonly stepDelta: number | null;
   readonly history: readonly Snapshot[];
@@ -43,7 +44,13 @@ export function createGame(initialGold: number = INITIAL_GOLD): GameState {
   const facilities: Facilities = new Map<number, FacilityKind>();
   const path = findPath(facilities);
   if (!path) throw new Error('初期盤面に経路がありません');
-  return { facilities, gold: initialGold, path, initialGold, stepDelta: null, history: [] };
+  return startBuilding({ facilities, gold: initialGold, path });
+}
+
+/** 渡した盤面を起点に建設を始める。それ以前の操作は戻せない。 */
+export function startBuilding({ facilities, gold, path }: Snapshot): GameState {
+  const start: Snapshot = { facilities, gold, path };
+  return { ...start, start, stepDelta: null, history: [] };
 }
 
 /**
@@ -59,7 +66,7 @@ export function applyAction(state: GameState, action: Action): ActionResult {
     case 'undo':
       return undo(state);
     case 'reset':
-      return { ok: true, state: createGame(state.initialGold) };
+      return { ok: true, state: startBuilding(state.start) };
   }
 }
 
@@ -92,7 +99,7 @@ function undo(state: GameState): ActionResult {
     ok: true,
     state: {
       ...previous,
-      initialGold: state.initialGold,
+      start: state.start,
       stepDelta: stepCount(previous.path) - stepCount(state.path),
       history: state.history.slice(0, -1),
     },
@@ -114,7 +121,7 @@ function commit(state: GameState, facilities: Facilities, gold: number): ActionR
       facilities,
       gold,
       path,
-      initialGold: state.initialGold,
+      start: state.start,
       stepDelta: stepCount(path) - stepCount(state.path),
       history: [...state.history, snapshot],
     },

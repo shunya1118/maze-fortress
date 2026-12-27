@@ -1,4 +1,4 @@
-import { WAVE, type BattleState } from '../core/battle';
+import { MANA_UNITS, METEOR } from '../core/battle';
 import { FACILITY_COST, type FacilityKind } from '../core/facility';
 import type { Action, RejectReason } from '../core/game';
 import { cellIndex } from '../core/grid';
@@ -50,14 +50,42 @@ export function toolMessage(tool: Tool): string {
     : `マスをタップして${FACILITY_NAME[tool]}を建設（${FACILITY_COST[tool]}G）`;
 }
 
-export function battleMessage(battle: BattleState): string {
-  switch (battle.outcome) {
-    case 'victory':
-      return `防衛成功：撃破${battle.kills}体、突破${battle.leaks}体、城のHP ${battle.castleHp}`;
-    case 'defeat':
-      return `敗北：城のHPが0になりました（撃破${battle.kills}体）`;
-    case 'fighting':
-      return battle.tick === 0 ? `ゴブリン${WAVE.count}体が来ます` : '防衛中';
+const METEOR_COST = METEOR.cost / MANA_UNITS;
+
+/** 戦闘中と決着後の、今の状況を伝える文。 */
+function battleMessage(session: GameSession): string {
+  const { battle, waveNumber } = session;
+  if (battle?.outcome === 'defeat') return `敗北：Wave ${waveNumber}で城のHPが0になりました`;
+  if (battle?.outcome === 'victory') {
+    const summary = `撃破${battle.kills}体、突破${battle.leaks}体`;
+    return session.isLastWave
+      ? `全Waveを防衛：${summary}、城のHP ${battle.castleHp}`
+      : `Wave ${waveNumber}を防衛：${summary}、+${session.earnedGold}G`;
+  }
+  if (session.aiming) return 'メテオを落とすマスをタップ（ボタンでやめる）';
+  return session.paused ? '停止中（配置は変えられません）' : '防衛中';
+}
+
+function castRejection(reason: 'outside' | 'insufficient-mana' | 'not-fighting'): string {
+  switch (reason) {
+    case 'outside':
+      return '盤面の外には落とせません';
+    case 'insufficient-mana':
+      return `MPが足りません（メテオは${METEOR_COST}MP）`;
+    case 'not-fighting':
+      return '戦闘中だけ使えます';
+  }
+}
+
+function sceneMessage(session: GameSession, change: 'start' | 'next' | 'retry'): string {
+  const { waveNumber, wave } = session;
+  switch (change) {
+    case 'start':
+      return `Wave ${waveNumber}：ゴブリン${wave.count}体が来ます`;
+    case 'next':
+      return `次はWave ${waveNumber}：ゴブリン${wave.count}体、HP${wave.hp}`;
+    case 'retry':
+      return 'Wave 1に戻りました。配置は残っています';
   }
 }
 
@@ -65,15 +93,20 @@ export function describeEvent(session: GameSession, event: SessionEvent): Messag
   if (event.type === 'action' && !event.result.ok) {
     return { text: rejectMessage(event.result.reason, event.action), rejected: true };
   }
+  if (event.type === 'cast' && !event.result.ok) {
+    return { text: castRejection(event.result.reason), rejected: true };
+  }
   return { text: describeSuccess(session, event), rejected: false };
 }
 
 function describeSuccess(session: GameSession, event: SessionEvent): string {
   if (event.type === 'tool') return toolMessage(session.tool);
-  if (event.type === 'battle') return session.battle ? battleMessage(session.battle) : '配置を見直して再出撃できます';
+  if (event.type === 'scene') return sceneMessage(session, event.change);
+  if (event.type === 'cast') return session.paused ? '再開するとメテオが落ちます' : 'メテオを落としました';
+  if (event.type !== 'action') return session.battle ? battleMessage(session) : toolMessage(session.tool);
 
   const { action, before, after } = event;
-  if (action.type === 'reset') return '最初の状態に戻しました';
+  if (action.type === 'reset') return session.waveNumber === 1 ? '最初の状態に戻しました' : 'このWaveの建設を始めた状態に戻しました';
   const from = stepCount(before.path);
   const to = stepCount(after.path);
   const change = from === to ? `${to}歩のまま（±0）` : `${from}歩 → ${to}歩（${formatDelta(to - from)}）`;

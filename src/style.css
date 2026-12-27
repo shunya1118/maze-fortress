@@ -45,9 +45,10 @@ body {
 
 .stat {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
+  padding: 0 3px;
 }
 
 .stat + .stat {
@@ -184,10 +185,54 @@ body {
   gap: 0;
 }
 
-/* 建設中と戦闘中で、数値と操作を入れ替える。 */
-#app[data-phase='build'] [data-phase='battle'],
-#app[data-phase='battle'] [data-phase='build'] {
+/* 場面ごとに、数値と操作を入れ替える。どの場面もパネルの高さは同じにして、盤面の大きさを保つ。 */
+#app[data-phase='build'] [data-phase]:not([data-phase~='build']),
+#app[data-phase='battle'] [data-phase]:not([data-phase~='battle']),
+#app[data-phase='result'] [data-phase]:not([data-phase~='result']) {
   display: none;
+}
+
+.mana {
+  display: flex;
+  flex: 1.1;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+  min-width: 0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.mana small {
+  margin-left: 2px;
+  font-size: 10px;
+}
+
+.drop {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  background: #6cc3ee;
+  border-radius: 0 50% 50% 50%;
+  transform: rotate(45deg);
+}
+
+.gauge {
+  height: 7px;
+  overflow: hidden;
+  background: #08211e;
+  border: 1px solid #56756d;
+  border-radius: 4px;
+}
+
+.gauge i {
+  display: block;
+  height: 100%;
+  background: #6cc3ee;
 }
 
 button {
@@ -248,6 +293,11 @@ button[aria-pressed='true'] small::before {
   content: '✓ ';
 }
 
+button.short {
+  color: #c9b9a8;
+  background: #4a2f28;
+}
+
 button:active:not(:disabled) {
   filter: brightness(1.15);
 }
@@ -273,7 +323,20 @@ button:disabled {
     font-size: 10px;
   }
 
+  button.long small {
+    font-size: 9px;
+  }
+
   .stat-value {
     font-size: 19px;
+  }
+
+  .mana {
+    font-size: 15px;
+  }
+
+  /* 100MPまで収めるため、飾りの雫を省く。 */
+  .drop {
+    display: none;
   }
 }

@@ -14,7 +14,11 @@
           <span class="stat-label">城のHP</span>
           <span class="stat-value"><i class="heart" aria-hidden="true">♥</i><b id="castle-hp"></b></span>
         </div>
-        <div class="stat" data-phase="build">
+        <div class="stat">
+          <span class="stat-label">Wave</span>
+          <span class="stat-value"><b id="wave"></b><small id="wave-total"></small></span>
+        </div>
+        <div class="stat">
           <span class="stat-label">資金</span>
           <span class="stat-value"><i class="coin" aria-hidden="true"></i><b id="gold"></b><small>G</small></span>
         </div>
@@ -26,17 +30,9 @@
           <span class="stat-label">直前との差</span>
           <span class="stat-value" id="delta-box"><b id="delta"></b><small>歩</small></span>
         </div>
-        <div class="stat" data-phase="battle">
+        <div class="stat" data-phase="battle result">
           <span class="stat-label">残りの敵</span>
           <span class="stat-value"><b id="remaining"></b><small>体</small></span>
-        </div>
-        <div class="stat" data-phase="battle">
-          <span class="stat-label">撃破</span>
-          <span class="stat-value"><b id="kills"></b><small>体</small></span>
-        </div>
-        <div class="stat" data-phase="battle">
-          <span class="stat-label">突破された</span>
-          <span class="stat-value"><b id="leaks"></b><small>体</small></span>
         </div>
       </header>
 
@@ -58,7 +54,17 @@
           <button type="button" id="start" class="primary">出撃</button>
         </div>
         <div class="controls" data-phase="battle">
-          <button type="button" id="back"></button>
+          <button type="button" id="pause"></button>
+          <button type="button" id="speed" aria-label="倍速">2倍速<small></small></button>
+          <button type="button" id="restart" class="long">最初から<small>停止中に</small></button>
+          <div class="mana">
+            <span><i class="drop" aria-hidden="true"></i><b id="mana"></b><small>MP</small></span>
+            <span class="gauge" aria-hidden="true"><i id="mana-bar"></i></span>
+          </div>
+          <button type="button" id="meteor" class="primary">メテオ<small>50MP</small></button>
+        </div>
+        <div class="controls" data-phase="result">
+          <button type="button" id="continue" class="primary"></button>
         </div>
       </footer>
     </main>
