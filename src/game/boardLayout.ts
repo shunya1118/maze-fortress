@@ -1,0 +1,51 @@
+import { COLS, ROWS, type Cell } from '../core/grid';
+
+/** 盤外の装飾（洞窟と城の屋根・土台）に使う余白。単位はマス。 */
+const MARGIN_TOP = 0.8;
+const MARGIN_BOTTOM = 0.45;
+const MARGIN_SIDE = 0.25;
+
+/** 画面とマスの変換に必要な値。単位は渡された幅・高さと同じ。 */
+export interface BoardLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly left: number;
+  readonly top: number;
+  readonly cellSize: number;
+}
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** 盤面全体と余白が収まる最大のマスを選び、中央に置く。 */
+export function computeBoardLayout(width: number, height: number): BoardLayout {
+  const totalRows = ROWS + MARGIN_TOP + MARGIN_BOTTOM;
+  const cellSize = Math.max(
+    1,
+    Math.floor(Math.min(width / (COLS + MARGIN_SIDE * 2), height / totalRows)),
+  );
+  return {
+    width,
+    height,
+    left: Math.round((width - cellSize * COLS) / 2),
+    top: Math.round((height - cellSize * totalRows) / 2 + cellSize * MARGIN_TOP),
+    cellSize,
+  };
+}
+
+/** 画面上の点を含むマス。盤外の点には範囲外の座標を返すので、必要なら isInside で確かめる。 */
+export function pointToCell(layout: BoardLayout, point: Point): Cell {
+  return {
+    x: Math.floor((point.x - layout.left) / layout.cellSize),
+    y: Math.floor((point.y - layout.top) / layout.cellSize),
+  };
+}
+
+export function cellCenter(layout: BoardLayout, cell: Cell): Point {
+  return {
+    x: layout.left + (cell.x + 0.5) * layout.cellSize,
+    y: layout.top + (cell.y + 0.5) * layout.cellSize,
+  };
+}

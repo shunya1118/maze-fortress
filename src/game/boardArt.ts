@@ -1,0 +1,212 @@
+import { CASTLE, COLS, ENTRANCE, ROWS, cellAt, cellIndex, isInside, type Cell } from '../core/grid';
+import { cellCenter, type BoardLayout } from './boardLayout';
+
+type Context = CanvasRenderingContext2D;
+
+/** 描き直しても装飾の位置が変わらないように、固定の数列から乱数を作る。 */
+function decorationRandom(): () => number {
+  let seed = 11;
+  return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+}
+
+/** 草地、洞窟、城、道、石壁を1枚に描く。M1の仮素材で、画像ファイルは使わない。 */
+export function drawBoard(
+  ctx: Context,
+  layout: BoardLayout,
+  walls: ReadonlySet<number>,
+  path: readonly Cell[],
+): void {
+  ctx.clearRect(0, 0, layout.width, layout.height);
+  drawMeadow(ctx, layout);
+  drawRoad(ctx, layout, path);
+  drawGrid(ctx, layout);
+  drawCave(ctx, layout);
+  drawCastle(ctx, layout);
+  // 上の行から描き、下の壁が手前に重なるようにする。
+  for (const index of [...walls].sort((a, b) => a - b)) drawWall(ctx, layout, cellAt(index), walls);
+}
+
+function drawMeadow(ctx: Context, layout: BoardLayout): void {
+  const { width, height, left, top, cellSize: s } = layout;
+  const random = decorationRandom();
+  ctx.fillStyle = '#9cbd62';
+  ctx.fillRect(0, 0, width, height);
+
+  // 水彩のにじみ。
+  for (let i = 0; i < 45; i++) {
+    const x = random() * width;
+    const y = random() * height;
+    const r = s * (1 + random() * 2.5);
+    const color = random() < 0.5 ? '232, 230, 140' : '110, 160, 78';
+    const wash = ctx.createRadialGradient(x, y, 0, x, y, r);
+    wash.addColorStop(0, `rgba(${color}, 0.3)`);
+    wash.addColorStop(1, `rgba(${color}, 0)`);
+    ctx.fillStyle = wash;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // 建設できる範囲を明るくする。
+  ctx.fillStyle = 'rgba(250, 247, 196, 0.3)';
+  ctx.fillRect(left, top, COLS * s, ROWS * s);
+
+  // 茂みと花は盤外だけに置く。
+  for (let i = 0; i < 90; i++) {
+    const y = random() * height;
+    const nearEdge = random() * Math.max(left - s * 0.15, 0);
+    const x = random() < 0.5 ? nearEdge : width - nearEdge;
+    const r = s * (0.14 + random() * 0.2);
+    ctx.fillStyle = ['#5f9147', '#74a552', '#4f7f41'][i % 3]!;
+    circle(ctx, x, y, r);
+    if (i % 3 === 0) {
+      ctx.fillStyle = i % 2 === 0 ? '#fffbea' : '#f3b3bb';
+      for (let petal = 0; petal < 5; petal++) {
+        const angle = (petal * Math.PI * 2) / 5;
+        circle(ctx, x + Math.cos(angle) * s * 0.07, y + Math.sin(angle) * s * 0.07, s * 0.05);
+      }
+      ctx.fillStyle = '#eebf45';
+      circle(ctx, x, y, s * 0.04);
+    }
+  }
+}
+
+function drawRoad(ctx: Context, layout: BoardLayout, path: readonly Cell[]): void {
+  const s = layout.cellSize;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const [color, lineWidth] of [['#c29a55', 0.78], ['#ecd193', 0.66]] as const) {
+    ctx.beginPath();
+    for (const cell of path) {
+      const { x, y } = cellCenter(layout, cell);
+      ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = s * lineWidth;
+    ctx.stroke();
+  }
+}
+
+function drawGrid(ctx: Context, { left, top, cellSize: s }: BoardLayout): void {
+  ctx.beginPath();
+  for (let x = 1; x < COLS; x++) {
+    ctx.moveTo(left + x * s, top);
+    ctx.lineTo(left + x * s, top + ROWS * s);
+  }
+  for (let y = 1; y < ROWS; y++) {
+    ctx.moveTo(left, top + y * s);
+    ctx.lineTo(left + COLS * s, top + y * s);
+  }
+  ctx.strokeStyle = 'rgba(70, 95, 40, 0.28)';
+  ctx.lineWidth = Math.max(1, s * 0.025);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(70, 95, 40, 0.7)';
+  ctx.lineWidth = Math.max(1, s * 0.05);
+  ctx.strokeRect(left, top, COLS * s, ROWS * s);
+}
+
+function drawCave(ctx: Context, layout: BoardLayout): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, ENTRANCE);
+  const rocks = [
+    [-0.62, -0.45, 0.34], [0.62, -0.45, 0.34], [-0.5, -0.8, 0.38], [0.5, -0.8, 0.38],
+    [0, -0.95, 0.42], [-0.92, -0.62, 0.22], [0.92, -0.62, 0.22],
+  ] as const;
+  for (const [dx, dy, r] of rocks) {
+    ctx.fillStyle = '#77756b';
+    circle(ctx, x + dx * s, y + dy * s, r * s);
+    ctx.fillStyle = '#a3a092';
+    circle(ctx, x + (dx - 0.04) * s, y + (dy - 0.05) * s, r * s * 0.82);
+  }
+  ctx.fillStyle = '#2f2620';
+  archPath(ctx, x, y - 0.1 * s, 0.4 * s, 0.75 * s);
+  ctx.fill();
+  ctx.fillStyle = '#638f45';
+  for (const dx of [-0.55, -0.3, 0.35, 0.6]) circle(ctx, x + dx * s, y - 0.98 * s, 0.13 * s);
+}
+
+function drawCastle(ctx: Context, layout: BoardLayout): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, CASTLE);
+  const box = (dx: number, dy: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x + dx * s, y + dy * s, w * s, h * s);
+  };
+  const roof = (dx: number, baseY: number, halfWidth: number, h: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + (dx - halfWidth) * s, y + baseY * s);
+    ctx.lineTo(x + dx * s, y + (baseY - h) * s);
+    ctx.lineTo(x + (dx + halfWidth) * s, y + baseY * s);
+    ctx.closePath();
+    ctx.fillStyle = '#c4503a';
+    ctx.fill();
+    ctx.strokeStyle = '#7d2f25';
+    ctx.lineWidth = Math.max(1, s * 0.03);
+    ctx.stroke();
+  };
+
+  box(-0.46, 0.05, 0.92, 0.8, '#8d8371');
+  box(-0.43, 0.08, 0.86, 0.75, '#d8ccb0');
+  for (const dx of [-0.36, 0.36]) {
+    box(dx - 0.14, -0.12, 0.28, 0.97, '#8d8371');
+    box(dx - 0.11, -0.09, 0.22, 0.92, '#e6dcc2');
+    roof(dx, -0.1, 0.19, 0.3);
+  }
+  box(-0.17, -0.16, 0.34, 0.3, '#e6dcc2');
+  roof(0, -0.14, 0.25, 0.34);
+  ctx.fillStyle = '#6b4425';
+  archPath(ctx, x, y + 0.85 * s, 0.17 * s, 0.5 * s);
+  ctx.fill();
+}
+
+function drawWall(ctx: Context, layout: BoardLayout, cell: Cell, walls: ReadonlySet<number>): void {
+  const s = layout.cellSize;
+  const center = cellCenter(layout, cell);
+  const x = center.x - s / 2;
+  const y = center.y - s / 2;
+  const connected = (dx: number, dy: number) => {
+    const next = { x: cell.x + dx, y: cell.y + dy };
+    return isInside(next) && walls.has(cellIndex(next));
+  };
+  // 隣の壁とつながる側は隙間を空けない。
+  const inset = s * 0.06;
+  const x0 = x + (connected(-1, 0) ? 0 : inset);
+  const x1 = x + s - (connected(1, 0) ? 0 : inset);
+  const y0 = y + (connected(0, -1) ? 0 : inset);
+  const y1 = y + s - (connected(0, 1) ? 0 : inset);
+
+  ctx.fillStyle = '#67655c';
+  ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  const gap = Math.max(1, s * 0.04);
+  const stone = (sx: number, sy: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x0 + sx * (x1 - x0) + gap / 2, y0 + sy * (y1 - y0) + gap / 2, w * (x1 - x0) - gap, h * (y1 - y0) - gap);
+  };
+  stone(0, 0, 0.5, 0.36, '#d3cfbf');
+  stone(0.5, 0, 0.5, 0.36, '#c4c0af');
+  stone(0, 0.36, 0.3, 0.32, '#a5a293');
+  stone(0.3, 0.36, 0.45, 0.32, '#b3afa0');
+  stone(0.75, 0.36, 0.25, 0.32, '#a09d8f');
+  stone(0, 0.68, 0.55, 0.32, '#98958a');
+  stone(0.55, 0.68, 0.45, 0.32, '#8e8b80');
+
+  const moss = (cell.x * 7 + cell.y * 13) % 4;
+  ctx.fillStyle = '#6d9a48';
+  circle(ctx, x + s * (0.2 + moss * 0.18), y + s * 0.12, s * 0.09);
+  circle(ctx, x + s * (0.31 + moss * 0.18), y + s * 0.15, s * 0.07);
+  circle(ctx, x + s * (0.8 - moss * 0.15), y + s * 0.88, s * 0.08);
+}
+
+function circle(ctx: Context, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** 底辺の中央が (x, bottom) にあるアーチ形。 */
+function archPath(ctx: Context, x: number, bottom: number, halfWidth: number, height: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x - halfWidth, bottom);
+  ctx.lineTo(x - halfWidth, bottom - height + halfWidth);
+  ctx.arc(x, bottom - height + halfWidth, halfWidth, Math.PI, 0);
+  ctx.lineTo(x + halfWidth, bottom);
+  ctx.closePath();
+}

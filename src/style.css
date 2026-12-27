@@ -1,0 +1,217 @@
+:root {
+  --ink: #4a3423;
+  --parchment: #f7ebc9;
+  --green: #143f3a;
+  --green-light: #1f5a50;
+  --gold: #c9a24b;
+  color: var(--ink);
+  font-family: 'Hiragino Maru Gothic ProN', 'BIZ UDPGothic', 'Noto Sans JP', system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--green);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hud {
+  display: flex;
+  flex: none;
+  padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
+  background: linear-gradient(#fdf5dc, var(--parchment));
+  border-bottom: 2px solid var(--gold);
+}
+
+.stat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stat + .stat {
+  border-left: 1px solid #d9c48f;
+}
+
+.stat-label {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.stat-value {
+  display: flex;
+  gap: 3px;
+  align-items: baseline;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.stat-value small {
+  font-size: 12px;
+}
+
+.coin {
+  align-self: center;
+  width: 17px;
+  height: 17px;
+  margin-right: 2px;
+  background: radial-gradient(circle at 35% 30%, #fff2ae, #f2c23e 45%, #c48a1c);
+  border: 1px solid #94650f;
+  border-radius: 50%;
+}
+
+.none {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.none small {
+  display: none;
+}
+
+.longer {
+  color: #246b34;
+}
+
+.shorter {
+  color: #a63a22;
+}
+
+#board {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #a9c46c;
+  touch-action: none;
+}
+
+#board canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.panel {
+  flex: none;
+  padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
+  color: var(--parchment);
+  background: linear-gradient(var(--green-light), var(--green));
+  border-top: 2px solid var(--gold);
+}
+
+.message {
+  height: 20px;
+  margin: 0 0 6px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message.rejected {
+  color: #ffd2a8;
+  font-weight: bold;
+}
+
+.message.rejected::before {
+  content: '✕ ';
+}
+
+.controls,
+.modes {
+  display: flex;
+  gap: 8px;
+}
+
+.modes {
+  flex: 2.4;
+  gap: 0;
+}
+
+button {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 4px;
+  color: var(--parchment);
+  font: inherit;
+  font-size: 15px;
+  font-weight: bold;
+  white-space: nowrap;
+  touch-action: manipulation;
+  cursor: pointer;
+  background: #0f322e;
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+}
+
+button small {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: normal;
+}
+
+.modes button:first-child {
+  border-radius: 12px 0 0 12px;
+}
+
+.modes button:last-child {
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+}
+
+button[aria-pressed='true'] {
+  color: var(--ink);
+  background: linear-gradient(#fff3c9, #e9c873);
+}
+
+button[aria-pressed='true']::before {
+  content: '✓ ';
+}
+
+button:active:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 1px;
+}
+
+button:disabled {
+  color: #8fa59f;
+  cursor: default;
+  border-color: #56756d;
+}
+
+/* 幅が足りない端末では、下部の説明文と重なる補足だけを省く。 */
+@media (max-width: 359px) {
+  button small {
+    display: none;
+  }
+}
