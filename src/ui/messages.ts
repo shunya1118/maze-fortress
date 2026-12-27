@@ -1,6 +1,6 @@
-import { MANA_UNITS, METEOR, type BattleStats } from '../core/battle';
+import { MANA_UNITS, METEOR, type BattleStats, type EnemyKind, type Wave } from '../core/battle';
 import {
-  FACILITY_COST, isSpecialWall, ownedSpecialWalls, type FacilityKind, type SpecialWall,
+  FACILITY_COST, TOWERS, isSpecialWall, isTower, ownedSpecialWalls, type FacilityKind,
 } from '../core/facility';
 import type { Action, GameState, RejectReason } from '../core/game';
 import { cellIndex } from '../core/grid';
@@ -14,7 +14,7 @@ export interface Message {
 }
 
 export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = {
-  wall: '石壁', archer: '弓塔', thorn: '棘の壁', ice: '氷の壁', magic: '魔力の壁',
+  wall: '石壁', archer: '弓塔', cannon: '砲塔', thorn: '棘の壁', ice: '氷の壁', magic: '魔力の壁',
 };
 
 export function rejectMessage(reason: RejectReason, action?: Action): string {
@@ -51,10 +51,11 @@ export function formatDelta(delta: number): string {
   return '±0';
 }
 
-/** 特殊壁のボタンをもう一度押したときに選ぶ種類。1種類しかなければ同じものを返す。 */
-export function nextSpecialWall({ facilities, stock }: GameState, current: SpecialWall): SpecialWall {
-  const owned = ownedSpecialWalls(facilities, stock);
-  return owned[(owned.indexOf(current) + 1) % owned.length] ?? current;
+/** 同じボタンをもう一度押したときに選ぶ種類。塔どうし、持っている特殊壁どうしで切り替わる。 */
+export function nextFacility({ facilities, stock }: GameState, current: FacilityKind): FacilityKind {
+  const group: readonly FacilityKind[] = isTower(current) ? TOWERS
+    : isSpecialWall(current) ? ownedSpecialWalls(facilities, stock) : [current];
+  return group[(group.indexOf(current) + 1) % group.length] ?? current;
 }
 
 /** 次の1つに使うもの。手持ちがあれば残りの数、なければ価格。 */
@@ -65,7 +66,7 @@ export function priceLabel(state: GameState, facility: FacilityKind): string {
 
 export function toolMessage(state: GameState, tool: Tool): string {
   if (tool === 'remove') return '施設をタップして撤去（資金か手持ちに戻る）';
-  const other = isSpecialWall(tool) ? nextSpecialWall(state, tool) : tool;
+  const other = nextFacility(state, tool);
   return other !== tool
     ? `${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）。もう一度押すと${FACILITY_NAME[other]}`
     : `マスをタップして${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）`;
@@ -80,6 +81,7 @@ const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
 const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
   wall: '資金を使わずに置ける',
   archer: '資金を使わずに置ける',
+  cannon: '資金を使わずに置ける',
   thorn: '隣の道を通る敵を傷つける',
   ice: '隣の道を通る敵を遅くする',
   magic: '1つ置くごとにMPの回復が毎秒+1',
@@ -125,13 +127,30 @@ function castRejection(reason: 'outside' | 'insufficient-mana' | 'not-fighting')
   }
 }
 
+const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = { goblin: 'ゴブリン', wolf: 'ウルフ' };
+
+const countOf = ({ spawns }: Wave, target: EnemyKind) => spawns.filter(({ kind }) => kind === target).length;
+
+function describeWave(wave: Wave): string {
+  return (Object.keys(ENEMY_NAME) as EnemyKind[])
+    .filter((kind) => countOf(wave, kind) > 0)
+    .map((kind) => `${ENEMY_NAME[kind]}${countOf(wave, kind)}体`)
+    .join('、');
+}
+
+/** 報酬の名前と並べても1行に収まる長さにする。 */
+function nextWave(wave: Wave): string {
+  const wolves = countOf(wave, 'wolf');
+  return `${wave.spawns.length}体${wolves > 0 ? `（ウルフ${wolves}）` : ''}`;
+}
+
 function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type: 'scene' }>): string {
   const { waveNumber, wave } = session;
   switch (event.change) {
     case 'start':
-      return `Wave ${waveNumber}：ゴブリン${wave.count}体が来ます`;
+      return `Wave ${waveNumber}：${describeWave(wave)}が来ます`;
     case 'next':
-      return `${describeReward(event.reward, session.stats).name}！ 次は${wave.count}体、HP${wave.hp}`;
+      return `${describeReward(event.reward, session.stats).name}！ 次は${nextWave(wave)}`;
     case 'retry':
       return 'Wave 1に戻りました。配置は残っています';
   }

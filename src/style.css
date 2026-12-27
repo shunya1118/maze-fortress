@@ -331,22 +331,19 @@ button.primary {
   border-radius: 0;
 }
 
-/* もう一度押すと、別の特殊壁に切り替わる印。 */
-#tool-special.switchable::after {
+/* もう一度押すと、別の塔や特殊壁に切り替わる印。 */
+.tools .switchable {
+  position: relative;
+  padding-top: 7px;
+}
+
+.tools .switchable::after {
   position: absolute;
   top: 0;
   right: 3px;
   font-size: 10px;
   line-height: 1;
   content: '⇄';
-}
-
-#tool-special {
-  position: relative;
-}
-
-#tool-special.switchable {
-  padding-top: 7px;
 }
 
 .tools button + button {
@@ -406,6 +403,10 @@ button:disabled {
 
   .tools button small {
     font-size: 10px;
+  }
+
+  .tools button[aria-pressed='true'] small::before {
+    content: '✓';
   }
 
   .tools:has(#tool-special:not([hidden])) ~ .long {

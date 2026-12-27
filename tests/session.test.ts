@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
 import { GameSession } from '../src/core/session';
-import { describeEvent, formatDelta, nextSpecialWall, toolMessage } from '../src/ui/messages';
+import { describeEvent, formatDelta, nextFacility, toolMessage } from '../src/ui/messages';
 import { MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
 import { NO_FACILITIES } from '../src/core/facility';
@@ -202,6 +202,26 @@ describe('3Waveの進行（M3）', () => {
     expect([session.waveNumber, session.battle?.outcome]).toEqual([3, 'defeat']);
   });
 
+  it('P1: 砲撃の境界の1体が勝敗を分ける配置で、Wave 2を城HP 2で守り切る', () => {
+    const session = new GameSession(createGame(), 0);
+    draw(session, MAZES[0]!);
+    session.startBattle();
+    finish(session);
+    expect(session.castleHp).toBe(20);
+    session.chooseReward('archer-damage');
+    for (const cell of [...session.state.facilities.keys()].map((i) => at(i % 10, Math.floor(i / 10)))) {
+      session.dispatch({ type: 'remove', cell });
+    }
+    expect(session.state.gold).toBe(320);
+    const build = (facility: 'archer' | 'cannon', cells: readonly Cell[]) => cells.forEach((cell) =>
+      expect(session.dispatch({ type: 'build', facility, cell })).toMatchObject({ ok: true }));
+    build('cannon', [at(3, 0), at(5, 2), at(3, 8)]);
+    build('archer', [at(3, 5), at(5, 10), at(3, 12), at(3, 13)]);
+    session.startBattle();
+    finish(session);
+    expect(session.battle).toMatchObject({ outcome: 'victory', tick: 1120, kills: 9, leaks: 9, castleHp: 2 });
+  });
+
   it('次のWaveの建設では前のWaveの操作に戻せず、リセットは建設開始時に戻る', () => {
     const session = new GameSession(createGame());
     draw(session, MAZES[0]!);
@@ -354,15 +374,38 @@ describe('特殊壁の選択（M4）', () => {
 
   it('持っている種類だけを順に切り替え、置き切った種類も選べる', () => {
     const one = session({ ice: 1 });
-    expect(nextSpecialWall(one.state, 'ice')).toBe('ice');
+    expect(nextFacility(one.state, 'ice')).toBe('ice');
     expect(toolMessage(one.state, 'ice')).toBe('マスをタップして氷の壁を建設（残1）');
 
     const two = session({ thorn: 1, magic: 2 });
     two.setTool('thorn');
     two.tapCell(at(0, 0));
-    expect(nextSpecialWall(two.state, 'thorn')).toBe('magic');
-    expect(nextSpecialWall(two.state, 'magic')).toBe('thorn');
+    expect(nextFacility(two.state, 'thorn')).toBe('magic');
+    expect(nextFacility(two.state, 'magic')).toBe('thorn');
     expect(toolMessage(two.state, 'thorn')).toBe('棘の壁を建設（残0）。もう一度押すと魔力の壁');
+  });
+
+  it('塔のボタンは弓塔と砲塔を往復し、石壁は切り替わらない', () => {
+    const { state } = new GameSession(createGame());
+    expect([nextFacility(state, 'archer'), nextFacility(state, 'cannon'), nextFacility(state, 'wall')])
+      .toEqual(['cannon', 'archer', 'wall']);
+    expect(toolMessage(state, 'cannon')).toBe('砲塔を建設（60G）。もう一度押すと弓塔');
+  });
+
+  it('出撃と次のWaveの案内に、敵の種類と数を出す', () => {
+    const playing = new GameSession(createGame(), seedOffering('archer-damage', 'archer-damage'));
+    const messages: string[] = [];
+    playing.subscribe((event) => event.type === 'scene' && messages.push(describeEvent(playing, event).text));
+    draw(playing, MAZES[0]!);
+    playing.startBattle();
+    finish(playing, densest);
+    playing.chooseReward('archer-damage');
+    playing.startBattle();
+    expect(messages).toEqual([
+      'Wave 1：ゴブリン12体が来ます',
+      '弓塔の攻撃力アップ！ 次は18体（ウルフ6）',
+      'Wave 2：ゴブリン12体、ウルフ6体が来ます',
+    ]);
   });
 
   it('特殊壁を選んだまま別の特殊壁をもらうと、もらった方に切り替わる。ほかの選択は変えない', () => {

@@ -1,3 +1,4 @@
+import type { EnemyKind } from '../core/battle';
 import type { Facilities } from '../core/facility';
 import { CASTLE, COLS, ENTRANCE, ROWS, cellAt, cellIndex, isInside, type Cell } from '../core/grid';
 import { cellCenter, type BoardLayout } from './boardLayout';
@@ -10,7 +11,7 @@ function decorationRandom(): () => number {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
 
-const DRAW = { archer: drawArcher, thorn: drawThorn, ice: drawIce, magic: drawMagic } as const;
+const DRAW = { archer: drawArcher, cannon: drawCannon, thorn: drawThorn, ice: drawIce, magic: drawMagic } as const;
 
 /** 草地、洞窟、城、道、施設を1枚に描く。仮素材で、画像ファイルは使わない。 */
 export function drawBoard(
@@ -234,6 +235,35 @@ function drawArcher(ctx: Context, layout: BoardLayout, cell: Cell): void {
   ctx.stroke();
 }
 
+/** 石の台に、上を向いた大砲を載せた塔。 */
+function drawCannon(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  ctx.fillStyle = '#6b6358';
+  ctx.fillRect(x - 0.44 * s, y - 0.02 * s, 0.88 * s, 0.46 * s);
+  ctx.fillStyle = '#b8b0a0';
+  ctx.fillRect(x - 0.4 * s, y + 0.06 * s, 0.8 * s, 0.34 * s);
+  ctx.fillStyle = '#d6cfc0';
+  for (const dx of [-0.44, -0.12, 0.2]) ctx.fillRect(x + dx * s, y - 0.08 * s, 0.24 * s, 0.16 * s);
+  // 砲身と、金の輪。
+  ctx.save();
+  ctx.translate(x, y - 0.06 * s);
+  ctx.rotate(-Math.PI / 5);
+  ctx.fillStyle = '#24262c';
+  ctx.fillRect(-0.26 * s, -0.17 * s, 0.64 * s, 0.34 * s);
+  circle(ctx, -0.26 * s, 0, 0.17 * s);
+  ctx.fillStyle = '#4d525e';
+  ctx.fillRect(-0.24 * s, -0.12 * s, 0.58 * s, 0.1 * s);
+  ctx.fillStyle = '#dcae45';
+  ctx.fillRect(0.3 * s, -0.2 * s, 0.09 * s, 0.4 * s);
+  ctx.fillRect(-0.12 * s, -0.17 * s, 0.07 * s, 0.34 * s);
+  ctx.restore();
+  ctx.fillStyle = '#7b5130';
+  circle(ctx, x - 0.02 * s, y + 0.14 * s, 0.15 * s);
+  ctx.fillStyle = '#dcae45';
+  circle(ctx, x - 0.02 * s, y + 0.14 * s, 0.06 * s);
+}
+
 /** 四方に棘が突き出た、茨のからむ壁。 */
 function drawThorn(ctx: Context, layout: BoardLayout, cell: Cell): void {
   const s = layout.cellSize;
@@ -333,15 +363,56 @@ function drawMagic(ctx: Context, layout: BoardLayout, cell: Cell): void {
   }
 }
 
-/** 1マス分の領域に、赤い頭巾のゴブリンを描く。chilled なら全体を水色にする。 */
-export function drawGoblin(ctx: Context, s: number, chilled: boolean): void {
-  const shape = (color: string, points: readonly (readonly [number, number])[]) => {
-    ctx.beginPath();
-    for (const [x, y] of points) ctx.lineTo(x * s, y * s);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-  };
+/** 1マス分の領域に敵を描く。chilled なら全体を水色にする。 */
+export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, chilled: boolean): void {
+  if (kind === 'wolf') drawWolf(ctx, s);
+  else drawGoblin(ctx, s);
+  if (!chilled) return;
+  // 描いた部分だけに色を重ねる。
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = 'rgba(140, 220, 250, 0.62)';
+  ctx.fillRect(0, 0, s, s);
+  ctx.restore();
+}
+
+/** 1マスを1とした座標で多角形を塗る。 */
+function polygon(ctx: Context, s: number, color: string, points: readonly (readonly [number, number])[]): void {
+  ctx.beginPath();
+  for (const [x, y] of points) ctx.lineTo(x * s, y * s);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+/** 灰色の狼。ゴブリンより低く横に長い。 */
+function drawWolf(ctx: Context, s: number): void {
+  const shape = (color: string, points: readonly (readonly [number, number])[]) => polygon(ctx, s, color, points);
+  ctx.fillStyle = 'rgba(60, 40, 20, 0.3)';
+  ctx.fillRect(0.14 * s, 0.84 * s, 0.7 * s, 0.05 * s);
+  // 尾、脚、胴。
+  shape('#3f4654', [[0.24, 0.5], [0.02, 0.34], [0.08, 0.58], [0.24, 0.64]]);
+  ctx.fillStyle = '#3f4654';
+  for (const x of [0.2, 0.32, 0.54, 0.66]) ctx.fillRect(x * s, 0.66 * s, 0.08 * s, 0.2 * s);
+  shape('#6d7687', [[0.18, 0.48], [0.44, 0.42], [0.76, 0.46], [0.74, 0.7], [0.4, 0.68], [0.18, 0.72]]);
+  shape('#c9ced8', [[0.3, 0.68], [0.7, 0.64], [0.72, 0.72], [0.4, 0.73]]);
+  // 耳、顔、鼻先。
+  shape('#3f4654', [[0.58, 0.32], [0.58, 0.1], [0.7, 0.28]]);
+  shape('#3f4654', [[0.74, 0.28], [0.84, 0.1], [0.86, 0.34]]);
+  ctx.fillStyle = '#6d7687';
+  circle(ctx, 0.72 * s, 0.42 * s, 0.18 * s);
+  shape('#c9ced8', [[0.72, 0.42], [0.97, 0.47], [0.95, 0.56], [0.7, 0.58]]);
+  ctx.fillStyle = '#1f2229';
+  circle(ctx, 0.95 * s, 0.48 * s, 0.035 * s);
+  ctx.fillStyle = '#ffd447';
+  circle(ctx, 0.72 * s, 0.38 * s, 0.045 * s);
+  ctx.fillStyle = '#1f2229';
+  circle(ctx, 0.73 * s, 0.38 * s, 0.022 * s);
+}
+
+/** 赤い頭巾のゴブリン。 */
+function drawGoblin(ctx: Context, s: number): void {
+  const shape = (color: string, points: readonly (readonly [number, number])[]) => polygon(ctx, s, color, points);
   ctx.fillStyle = 'rgba(60, 40, 20, 0.3)';
   ctx.fillRect(0.3 * s, 0.84 * s, 0.4 * s, 0.05 * s);
   ctx.fillStyle = '#5b3a22';
@@ -360,13 +431,6 @@ export function drawGoblin(ctx: Context, s: number, chilled: boolean): void {
   circle(ctx, 0.43 * s, 0.45 * s, 0.022 * s);
   circle(ctx, 0.57 * s, 0.45 * s, 0.022 * s);
   ctx.fillRect(0.42 * s, 0.53 * s, 0.16 * s, 0.03 * s);
-  if (!chilled) return;
-  // 描いた部分だけに色を重ねる。
-  ctx.save();
-  ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = 'rgba(140, 220, 250, 0.62)';
-  ctx.fillRect(0, 0, s, s);
-  ctx.restore();
 }
 
 function circle(ctx: Context, x: number, y: number, r: number): void {

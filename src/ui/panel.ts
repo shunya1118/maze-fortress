@@ -1,15 +1,19 @@
 import { MANA_UNITS, MAX_MANA } from '../core/battle';
-import { isSpecialWall, ownedSpecialWalls, type FacilityKind, type SpecialWall } from '../core/facility';
+import {
+  isSpecialWall, isTower, ownedSpecialWalls, type FacilityKind, type SpecialWall, type TowerKind,
+} from '../core/facility';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { WAVES } from '../core/waves';
 import {
-  FACILITY_NAME, describeEvent, describeReward, formatDelta, nextSpecialWall, priceLabel, toolMessage, type Message,
+  FACILITY_NAME, describeEvent, describeReward, formatDelta, nextFacility, priceLabel, toolMessage, type Message,
 } from './messages';
 import { PhaseGuard } from './phaseGuard';
 
 /** 狭いボタンに収まる名前。 */
-const SHORT_NAME: Readonly<Record<SpecialWall, string>> = { thorn: '棘壁', ice: '氷壁', magic: '魔壁' };
+const SHORT_NAME: Readonly<Record<FacilityKind, string>> = {
+  ...FACILITY_NAME, thorn: '棘壁', ice: '氷壁', magic: '魔壁',
+};
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -32,12 +36,19 @@ export function mountPanel(session: GameSession): void {
   const meteor = button('meteor');
   const toolButtons = {
     wall: button('tool-wall'),
-    archer: button('tool-archer'),
     remove: button('tool-remove'),
   };
   const special = button('tool-special');
   /** 特殊壁のボタンが受け持っている種類。最後に選んだか、もらったもの。 */
   let specialKind: SpecialWall = 'thorn';
+  const tower = button('tool-tower');
+  /** 塔のボタンが受け持っている種類。最後に選んだもの。 */
+  let towerKind: TowerKind = 'archer';
+  const showKind = (node: HTMLButtonElement, kind: FacilityKind) => {
+    node.setAttribute('aria-pressed', String(kind === session.tool));
+    node.querySelector('span')!.textContent = SHORT_NAME[kind];
+    node.querySelector('small')!.textContent = priceLabel(session.state, kind);
+  };
 
   const render = () => {
     const { state, tool, battle, phase } = session;
@@ -64,22 +75,22 @@ export function mountPanel(session: GameSession): void {
     if (isSpecialWall(tool)) specialKind = tool;
     else if (!owned.includes(specialKind)) specialKind = owned[0] ?? specialKind;
     special.hidden = owned.length === 0;
-    special.setAttribute('aria-pressed', String(specialKind === tool));
     special.classList.toggle('switchable', owned.length > 1);
-    special.querySelector('span')!.textContent = SHORT_NAME[specialKind];
-    special.querySelector('small')!.textContent = priceLabel(state, specialKind);
+    showKind(special, specialKind);
+    if (isTower(tool)) towerKind = tool;
+    showKind(tower, towerKind);
 
     const count = (kind: FacilityKind) => [...state.facilities.values()].filter((k) => k === kind).length;
     const specials = owned.map((kind) => `、${FACILITY_NAME[kind]}${count(kind)}個`).join('');
     text('board').setAttribute(
       'aria-label',
-      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基${specials}、入口から城まで${steps}歩`,
+      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基${specials}、入口から城まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';
     renderRewards();
     if (!battle) return;
-    text('remaining').textContent = String(battle.wave.count - battle.kills - battle.leaks);
+    text('remaining').textContent = String(battle.wave.spawns.length - battle.kills - battle.leaks);
     button('pause').textContent = session.paused ? '再開' : '停止';
     button('pause').classList.toggle('primary', session.paused);
     restart.disabled = !session.paused;
@@ -127,9 +138,11 @@ export function mountPanel(session: GameSession): void {
   for (const [key, node] of Object.entries(toolButtons)) {
     node.addEventListener('click', () => session.setTool(key as Tool));
   }
-  special.addEventListener('click', () => {
-    session.setTool(session.tool === specialKind ? nextSpecialWall(session.state, specialKind) : specialKind);
-  });
+  /** 1回目で選び、もう一度押すと次の種類に切り替える。 */
+  const select = (kind: FacilityKind) =>
+    session.setTool(session.tool === kind ? nextFacility(session.state, kind) : kind);
+  tower.addEventListener('click', () => select(towerKind));
+  special.addEventListener('click', () => select(specialKind));
   button('undo').addEventListener('click', () => session.dispatch({ type: 'undo' }));
   button('reset').addEventListener('click', () => session.dispatch({ type: 'reset' }));
   button('start').addEventListener('click', () => session.startBattle());

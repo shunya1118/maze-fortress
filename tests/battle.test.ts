@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARCHER, CASTLE_MAX_HP, ICE, THORN, GOBLIN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castMeteor, createBattle, positionOnPath, stepBattle, type BattleState,
+  ARCHER, CANNON, CASTLE_MAX_HP, ENEMIES, ICE, THORN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
+  castMeteor, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -11,6 +11,9 @@ import { WAVES } from '../src/core/waves';
 import { at, buildAll, mustApply, row, seededRandom } from './helpers';
 
 const WAVE = WAVES[0]!;
+const COUNT = WAVE.spawns.length;
+const HP = WAVE.spawns[0]!.hp;
+const GOBLIN = ENEMIES.goblin;
 
 const withArchers = (state: GameState, cells: readonly Cell[]) =>
   cells.reduce((current, cell) => mustApply(current, { type: 'build', facility: 'archer', cell }), state);
@@ -56,7 +59,7 @@ describe('1Waveの戦闘', () => {
 
   it('十分な火力なら全員を撃破し、城は無傷で勝利する', () => {
     const end = run(battleOf(maze()));
-    expect(end).toMatchObject({ outcome: 'victory', kills: WAVE.count, leaks: 0, castleHp: 20, enemies: [] });
+    expect(end).toMatchObject({ outcome: 'victory', kills: COUNT, leaks: 0, castleHp: 20, enemies: [] });
   });
 
   it('塔が少なければ、撃破と到達が混ざる', () => {
@@ -66,9 +69,9 @@ describe('1Waveの戦闘', () => {
   });
 
   it('最後の敵の到達と同時に城のHPが0になれば、敗北を優先する', () => {
-    const end = run(battleOf(createGame(), WAVE.count * GOBLIN.damage));
-    expect(end).toMatchObject({ outcome: 'defeat', leaks: WAVE.count, enemies: [] });
-    expect(run(battleOf(createGame(), WAVE.count * GOBLIN.damage + 1)).outcome).toBe('victory');
+    const end = run(battleOf(createGame(), COUNT * GOBLIN.damage));
+    expect(end).toMatchObject({ outcome: 'defeat', leaks: COUNT, enemies: [] });
+    expect(run(battleOf(createGame(), COUNT * GOBLIN.damage + 1)).outcome).toBe('victory');
   });
 
   it('決着後は進めても変化しない', () => {
@@ -96,7 +99,7 @@ describe('1Waveの戦闘', () => {
         expect(current.leaks).toBeGreaterThanOrEqual(previous.leaks);
         expect(current.castleHp).toBe(Math.max(0, 20 - current.leaks * GOBLIN.damage));
         expect(new Set(current.enemies.map(({ id }) => id)).size).toBe(current.enemies.length);
-        expect(current.enemies.every(({ hp }) => hp > 0 && hp <= WAVE.hp)).toBe(true);
+        expect(current.enemies.every(({ hp }) => hp > 0 && hp <= HP)).toBe(true);
         previous = current;
       });
     }
@@ -107,10 +110,10 @@ describe('弓塔の攻撃', () => {
   const lineUp = (enemies: BattleState['enemies'], towers: readonly Cell[]): BattleState => ({
     ...battleOf(withArchers(createGame(), towers)),
     // 出現を止め、置いた敵だけで確かめる。
-    spawned: WAVE.count,
+    spawned: COUNT,
     enemies,
   });
-  const enemy = (id: number, cells: number, hp: number = WAVE.hp) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
 
   it('射程内で最も城に近い敵を狙う', () => {
     const next = stepBattle(lineUp([enemy(0, 6), enemy(1, 7), enemy(2, 12)], [at(5, 6)]));
@@ -137,7 +140,7 @@ describe('弓塔の攻撃', () => {
   it('同時に狙っても1体の撃破は1回だけ数え、余った塔は次の敵を撃つ', () => {
     const next = stepBattle(lineUp([enemy(0, 6), enemy(1, 7, ARCHER.damage)], [at(3, 6), at(5, 6)]));
     expect(next.kills).toBe(1);
-    expect(next.enemies).toMatchObject([{ id: 0, hp: WAVE.hp - ARCHER.damage }]);
+    expect(next.enemies).toMatchObject([{ id: 0, hp: HP - ARCHER.damage }]);
   });
 
   it('城に着いた敵は、同じ刻みに塔の射程内でも撃破に数えない', () => {
@@ -154,9 +157,9 @@ describe('弓塔の攻撃', () => {
 });
 
 describe('メテオ', () => {
-  const enemy = (id: number, cells: number, hp: number = WAVE.hp) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
   const ready = (enemies: BattleState['enemies'], mana: number = METEOR.cost): BattleState => ({
-    ...battleOf(createGame()), spawned: WAVE.count, enemies, mana,
+    ...battleOf(createGame()), spawned: COUNT, enemies, mana,
   });
   const cast = (state: BattleState, cell: Cell): BattleState => {
     const result = castMeteor(state, cell);
@@ -166,12 +169,12 @@ describe('メテオ', () => {
 
   it('MPはすぐに減り、効果は次の刻みで1回だけ出る', () => {
     const casted = cast(ready([enemy(0, 5)]), at(4, 5));
-    expect([casted.mana, casted.enemies[0]?.hp]).toEqual([0, WAVE.hp]);
+    expect([casted.mana, casted.enemies[0]?.hp]).toEqual([0, HP]);
     const hit = stepBattle(casted);
-    expect(hit.enemies[0]?.hp).toBe(WAVE.hp - METEOR.damage);
+    expect(hit.enemies[0]?.hp).toBe(HP - METEOR.damage);
     expect(hit.blasts).toEqual([at(4, 5)]);
     const after = stepBattle(hit);
-    expect(after.enemies[0]?.hp).toBe(WAVE.hp - METEOR.damage);
+    expect(after.enemies[0]?.hp).toBe(HP - METEOR.damage);
     expect(after.blasts).toEqual([]);
   });
 
@@ -179,11 +182,11 @@ describe('メテオ', () => {
     // 次の刻みで1.5マス手前、中心、1.5マスより先に来る3体。
     const step = GOBLIN.speed / UNITS_PER_CELL;
     const state = cast(ready([enemy(0, 6.6), enemy(1, 5), enemy(2, 3.5 - step)]), at(4, 5));
-    expect(stepBattle(state).enemies.map(({ hp }) => hp)).toEqual([WAVE.hp, WAVE.hp - 30, WAVE.hp - 30]);
+    expect(stepBattle(state).enemies.map(({ hp }) => hp)).toEqual([HP, HP - 30, HP - 30]);
   });
 
   it('倒した敵は撃破に1回だけ数え、塔の標的にはならない', () => {
-    const base = { ...battleOf(withArchers(createGame(), [at(5, 5)])), spawned: WAVE.count, mana: METEOR.cost };
+    const base = { ...battleOf(withArchers(createGame(), [at(5, 5)])), spawned: COUNT, mana: METEOR.cost };
     const next = stepBattle(cast({ ...base, enemies: [enemy(0, 5, METEOR.damage)] }, at(4, 5)));
     expect(next).toMatchObject({ kills: 1, leaks: 0, shots: [], outcome: 'victory' });
   });
@@ -208,10 +211,10 @@ describe('メテオ', () => {
 });
 
 describe('棘の壁', () => {
-  const enemy = (id: number, cells: number, hp: number = WAVE.hp) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
   /** 直線の道の左隣 (3,6) と右隣 (5,6) に棘を置く。 */
   const beside = (cells: readonly Cell[], enemies: BattleState['enemies'], tick = 0): BattleState => ({
-    ...battleOf(createGame()), thorns: cells, spawned: WAVE.count, enemies, tick,
+    ...battleOf(createGame()), thorns: cells, spawned: COUNT, enemies, tick,
   });
 
   it('範囲内の敵すべてを、0.5秒ごとの刻みだけ傷つける', () => {
@@ -226,7 +229,7 @@ describe('棘の壁', () => {
 
   it('複数の棘は重なって効き、同じ敵を倒しても撃破は1回だけ数える', () => {
     const both = [at(3, 6), at(5, 6)];
-    expect(stepBattle(beside(both, [enemy(0, 6)])).enemies[0]?.hp).toBe(WAVE.hp - THORN.damage * 2);
+    expect(stepBattle(beside(both, [enemy(0, 6)])).enemies[0]?.hp).toBe(HP - THORN.damage * 2);
     expect(stepBattle(beside(both, [enemy(0, 6, 1)]))).toMatchObject({ kills: 1, enemies: [], outcome: 'victory' });
   });
 
@@ -238,25 +241,25 @@ describe('棘の壁', () => {
 
 describe('氷の壁', () => {
   const chilled = (ices: readonly Cell[], progress: number, extra: Partial<BattleState> = {}): BattleState => ({
-    ...battleOf(createGame()), ices, spawned: WAVE.count, enemies: [{ id: 0, hp: 50, progress }], ...extra,
+    ...battleOf(createGame()), ices, spawned: COUNT, enemies: [{ id: 0, hp: 50, progress }], ...extra,
   });
   const step = (state: BattleState) => stepBattle(state).enemies[0]!.progress - state.enemies[0]!.progress;
 
   it('範囲内の敵だけを半分の速さにし、境界を含み、いくつ重ねても同じ', () => {
     const near = 6 * UNITS_PER_CELL;
     expect(step(chilled([], near))).toBe(GOBLIN.speed);
-    expect(step(chilled([at(3, 6)], near))).toBe(ICE.speed);
-    expect(step(chilled([at(3, 6), at(5, 6), at(3, 7)], near))).toBe(ICE.speed);
+    expect(step(chilled([at(3, 6)], near))).toBe((GOBLIN.speed / ICE.slowdown));
+    expect(step(chilled([at(3, 6), at(5, 6), at(3, 7)], near))).toBe((GOBLIN.speed / ICE.slowdown));
     // 横に1マスなので、縦に0.75マス離れると、中心からちょうど1.25マス。
     const edge = 5.25 * UNITS_PER_CELL;
-    expect(step(chilled([at(3, 6)], edge))).toBe(ICE.speed);
+    expect(step(chilled([at(3, 6)], edge))).toBe((GOBLIN.speed / ICE.slowdown));
     expect(step(chilled([at(3, 6)], edge - 1))).toBe(GOBLIN.speed);
     expect(step(chilled([at(3, 6)], 9 * UNITS_PER_CELL))).toBe(GOBLIN.speed);
   });
 
   it('入口のそばでは、出現した刻みから遅くなる', () => {
     const state = { ...battleOf(createGame()), ices: [at(3, 0)] };
-    expect(stepBattle(state).enemies[0]?.progress).toBe(ICE.speed);
+    expect(stepBattle(state).enemies[0]?.progress).toBe((GOBLIN.speed / ICE.slowdown));
   });
 
   it('範囲を抜けると元の速さに戻り、通り抜ける1.5マス分だけ到着が遅れる', () => {
@@ -266,13 +269,13 @@ describe('氷の壁', () => {
       return [state.tick, state.leaks];
     };
     expect(ticks([])).toEqual([900, 1]);
-    expect(ticks([at(3, 6)])).toEqual([900 + (1.5 * UNITS_PER_CELL) / ICE.speed / 2 + 1, 1]);
+    expect(ticks([at(3, 6)])).toEqual([900 + (1.5 * UNITS_PER_CELL) / (GOBLIN.speed / ICE.slowdown) / 2 + 1, 1]);
   });
 
   it('遅い敵と速い敵が並んでも、到達と撃破を二重に数えない', () => {
     const { facilities, path } = mustApply(maze(), { type: 'remove', cell: at(8, 9) });
     const state = createBattle(new Map(facilities).set(cellIndex(at(8, 9)), 'ice'), path, {
-      stats: BASE_STATS, wave: { ...WAVE, hp: 120 }, castleHp: CASTLE_MAX_HP, mana: 0,
+      stats: BASE_STATS, wave: { ...WAVE, spawns: WAVE.spawns.map((spawn) => ({ ...spawn, hp: 120 })) }, castleHp: CASTLE_MAX_HP, mana: 0,
     });
     const end = run(state, ({ spawned, kills, leaks, enemies }) =>
       expect(spawned).toBe(kills + leaks + enemies.length));
@@ -296,13 +299,133 @@ describe('魔力の壁', () => {
   });
 });
 
+describe('ウルフ', () => {
+  const PACK: Wave = { spawnInterval: 60, spawns: [{ kind: 'goblin', hp: 50 }, { kind: 'wolf', hp: 30 }] };
+  const wolfBattle = (ices: readonly Cell[] = []): BattleState => ({
+    ...createBattle(createGame().facilities, createGame().path, {
+      stats: BASE_STATS, wave: PACK, castleHp: CASTLE_MAX_HP, mana: 0,
+    }), ices,
+  });
+
+  it('Waveの並びどおりの種類とHPで出て、ゴブリンより速く進んで追い抜く', () => {
+    const arrivals: number[] = [];
+    let state = wolfBattle();
+    while (state.outcome === 'fighting') {
+      const before = state.enemies;
+      state = stepBattle(state);
+      if (state.tick === 61) expect(state.enemies.map(({ hp, progress }) => [hp, progress])).toEqual([[50, 1220], [30, 32]]);
+      arrivals.push(...before.filter(({ id }) => !state.enemies.some((e) => e.id === id)).map(({ id }) => id));
+    }
+    expect(arrivals).toEqual([1, 0]);
+    // 15マスを32ずつ進むので563刻み。60刻み遅れて出ても先に着く。
+    expect(state).toMatchObject({ tick: 900, leaks: 2, castleHp: 20 - ENEMIES.goblin.damage - ENEMIES.wolf.damage });
+  });
+
+  it('塔は、追い抜いたウルフを先に狙う', () => {
+    const { facilities, path } = withArchers(createGame(), [at(5, 6)]);
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: PACK, castleHp: 20, mana: 0 });
+    const enemies = [{ id: 0, hp: 50, progress: 6 * UNITS_PER_CELL }, { id: 1, hp: 30, progress: 6.5 * UNITS_PER_CELL }];
+    expect(stepBattle({ ...battle, spawned: 2, enemies }).enemies.map(({ hp }) => hp)).toEqual([50, 20]);
+  });
+
+  it('氷の壁では、それぞれの速さの半分になる', () => {
+    const progress = 6 * UNITS_PER_CELL;
+    const state = { ...wolfBattle([at(3, 6)]), spawned: 2, enemies: [{ id: 0, hp: 50, progress }, { id: 1, hp: 30, progress }] };
+    expect(stepBattle(state).enemies.map((enemy) => enemy.progress - progress)).toEqual([10, 16]);
+    for (const { speed } of Object.values(ENEMIES)) expect(Number.isInteger(speed / ICE.slowdown)).toBe(true);
+  });
+});
+
+describe('砲塔', () => {
+  const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  const cannons = (cells: readonly Cell[], enemies: BattleState['enemies'], archers: readonly Cell[] = []): BattleState => {
+    const start = withArchers(createGame(500), archers);
+    const { facilities, path } = cells.reduce(
+      (state, cell) => mustApply(state, { type: 'build', facility: 'cannon', cell }), start,
+    );
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    return { ...battle, spawned: COUNT, enemies };
+  };
+
+  it('先頭を狙い、周り1マス以内の敵すべてを傷つける。境界を含む', () => {
+    const next = stepBattle(cannons([at(5, 6)], [enemy(0, 7), enemy(1, 6), enemy(2, 5.99), enemy(3, 6.5)]));
+    expect(next.enemies.map(({ hp }) => HP - hp)).toEqual([CANNON.damage, CANNON.damage, 0, CANNON.damage]);
+    expect(next.shots).toMatchObject([{ kind: 'cannon', from: at(5, 6) }]);
+  });
+
+  it('P1: 直線の道で、ちょうど1マス後ろの敵を必ず巻き込む', () => {
+    const { facilities, path } = mustApply(createGame(), { type: 'build', facility: 'cannon', cell: at(3, 0) });
+    let state = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVES[1]!, castleHp: CASTLE_MAX_HP, mana: 0 });
+    for (let n = 0; n < 193; n++) state = stepBattle(state);
+    expect(state.shots).toHaveLength(1);
+    const hit = state.enemies.filter(({ id }) => id === 3 || id === 6);
+    // ID 3は、2発目（97刻み目、標的は1940）でもちょうど1マス後ろの740にいて、2回目の被弾になる。
+    expect(hit).toEqual([{ id: 3, hp: 80, progress: 2660 }, { id: 6, hp: 90, progress: 1460 }]);
+  });
+
+  it.each([[719, true], [720, true], [721, false]])('P1: 角の%d単位手前にいる敵を、角の先への砲撃が巻き込む：%s', (before, included) => {
+    // 右へ進み、(9,6) で下へ曲がる道。720と960の直角なので、720でちょうど1マスになる。
+    const maze = buildAll(createGame(), row(7, 0, 7));
+    const { facilities, path } = mustApply(maze, { type: 'build', facility: 'cannon', cell: at(8, 7) });
+    const corner = 11 * UNITS_PER_CELL;
+    expect(positionOnPath(path, corner)).toEqual(at(9, 6));
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const enemies = [corner + 960, corner - before].map((p, id) => ({ id, hp: HP, progress: p - GOBLIN.speed }));
+    const next = stepBattle({ ...battle, spawned: COUNT, enemies });
+    expect(next.enemies.map(({ hp }) => hp < HP)).toEqual([true, included]);
+  });
+
+  it('P1: どの範囲も、道のりの全位置で整数の計算と一致する', () => {
+    // 射程、棘と氷、メテオ、砲撃の半径。縦の直線の隣の列から測る。
+    const { path } = createGame();
+    const wrong: unknown[] = [];
+    for (const [radius, dx] of [[2.5, 1.5], [1.25, 1], [1.5, 0.9], [1, 0], [1, 0.6], [2.5, 2]] as const) {
+      for (let progress = 0; progress <= 15 * UNITS_PER_CELL; progress++) {
+        for (const y of [5, 6]) {
+          const exact = (dx * UNITS_PER_CELL) ** 2 + (progress - y * UNITS_PER_CELL) ** 2 <= (radius * UNITS_PER_CELL) ** 2;
+          if (isWithin(positionOnPath(path, progress), { x: 4 + dx, y }, radius) !== exact) wrong.push([radius, dx, y, progress]);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('巻き込む敵は、射程の外にいても傷つく', () => {
+    // 先頭は (4,6)、後ろは (4,5.05)。塔 (6,7) からの距離は約2.24と約2.79マス。
+    const next = stepBattle(cannons([at(6, 7)], [enemy(0, 6), enemy(1, 5.05)]));
+    expect(next.enemies.map(({ hp }) => HP - hp)).toEqual([CANNON.damage, CANNON.damage]);
+    expect(stepBattle(cannons([at(6, 7)], [enemy(1, 5.05)])).shots).toHaveLength(0);
+  });
+
+  it('決まった間隔で撃つ', () => {
+    let state = cannons([at(5, 6)], [enemy(0, 5, 1000)]);
+    const ticks: number[] = [];
+    for (let n = 0; n <= CANNON.interval; n++) {
+      state = stepBattle(state);
+      if (state.shots.length > 0) ticks.push(n);
+    }
+    expect(ticks).toEqual([0, CANNON.interval]);
+  });
+
+  it('1発でまとめて倒しても1体ずつ数え、倒した敵は次の塔の標的にならない', () => {
+    const next = stepBattle(cannons([at(3, 6)], [enemy(0, 6, 1), enemy(1, 5.8, 1), enemy(2, 5.6, HP)], [at(5, 6)]));
+    expect(next).toMatchObject({ kills: 2, enemies: [{ id: 2, hp: HP - CANNON.damage - ARCHER.damage }] });
+  });
+
+  it('弓塔の強化は砲塔には効かない', () => {
+    const battle = cannons([at(5, 6)], [enemy(0, 3.3)]);
+    const stats = { ...BASE_STATS, archerRange: 9, archerDamage: 99 };
+    expect(stepBattle({ ...battle, stats }).shots).toHaveLength(0);
+  });
+});
+
 describe('報酬による強化', () => {
   const upgraded = (stats: Partial<typeof BASE_STATS>, towers: readonly Cell[], cells: number): BattleState => {
     const { facilities, path } = withArchers(createGame(), towers);
     const battle = createBattle(facilities, path, {
       stats: { ...BASE_STATS, ...stats }, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: METEOR.cost,
     });
-    return { ...battle, spawned: WAVE.count, enemies: [{ id: 0, hp: 50, progress: cells * UNITS_PER_CELL }] };
+    return { ...battle, spawned: COUNT, enemies: [{ id: 0, hp: 50, progress: cells * UNITS_PER_CELL }] };
   };
 
   it('弓塔の攻撃力とメテオの威力がダメージに反映される', () => {
