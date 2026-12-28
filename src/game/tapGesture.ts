@@ -1,5 +1,6 @@
-import { isInside, sameCell, type Cell } from '../core/grid';
+import { COLS, ROWS, isInside, lineCells, sameCell, type Cell } from '../core/grid';
 import { PhaseGuard } from '../ui/phaseGuard';
+import type { Point } from './boardLayout';
 
 /** 判定に必要な分だけの入力情報。Phaserのポインターからも、テストからも作れる。 */
 export interface PointerInput {
@@ -10,19 +11,30 @@ export interface PointerInput {
   readonly wasCanceled: boolean;
   /** 指している位置のマス座標。盤外では範囲外の値になる。 */
   readonly cell: Cell;
+  /** 同じ位置を、マスの大きさを1として表したもの。 */
+  readonly position: Point;
+  /** 指している位置に盤面が見えているか。操作パネルや上部の表示の上なら false。 */
+  readonly inView: boolean;
+  /** なぞって続けて操作できる場面か。魔法の目標を選ぶときなどは false で、押したマスのタップだけを受け付ける。 */
+  readonly tracing: boolean;
   /** 入力を受け取った時刻（ミリ秒）。 */
   readonly time: number;
 }
 
-/** 押す・動かす・離すの流れから、確定するタップと予告を出すマスを決める。 */
+/** 押した位置からこのマス数だけ動かすまでは、隣のマスに入ってもタップとみなす。 */
+const TRACE_DISTANCE = 0.5;
+/** 端までなぞった指が、このマス数まで盤外へはみ出しても、端のマスとみなす。それより離せば取り消す。 */
+const EDGE_SLACK = 1;
+
+/** 押す・動かす・離すの流れから、確定するマスと予告を出すマスを決める。1マスならタップ、2マス以上ならなぞり。 */
 export class TapGesture {
-  #press: { readonly pointerId: number; readonly cell: Cell } | null = null;
-  #previewCell: Cell | null = null;
+  #press: PointerInput | null = null;
+  #previewCells: readonly Cell[] | null = null;
   readonly #guard = new PhaseGuard();
 
-  /** 結果を予告するマス。予告しないときは null。 */
-  get previewCell(): Cell | null {
-    return this.#previewCell;
+  /** 結果を予告するマス。押したマスから順に並ぶ。予告しないときは null。 */
+  get previewCells(): readonly Cell[] | null {
+    return this.#previewCells;
   }
 
   /** ボタンが消えて盤面が現れたときに呼ぶ。押していた分は取り消し、直後に始まる押下も受け付けない。 */
@@ -33,33 +45,33 @@ export class TapGesture {
 
   down(input: PointerInput): void {
     if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time)) return;
-    this.#press = { pointerId: input.id, cell: input.cell };
-    this.#previewCell = insideOrNull(input.cell);
+    this.#press = input;
+    this.#previewCells = insideOrNull(input.cell);
   }
 
   move(input: PointerInput): void {
     if (this.#press) {
-      if (this.#press.pointerId !== input.id) return;
+      if (this.#press.id !== input.id) return;
       // 離しても確定しない位置では、予告も出さない。
-      this.#previewCell = isSameTarget(this.#press.cell, input.cell) ? insideOrNull(input.cell) : null;
+      this.#previewCells = isInside(this.#press.cell) ? targetCells(this.#press, input) : null;
       return;
     }
     // 指には「乗せているだけ」の状態がない。
-    this.#previewCell = input.wasTouch ? null : insideOrNull(input.cell);
+    this.#previewCells = input.wasTouch ? null : insideOrNull(input.cell);
   }
 
-  /** 押した場所と同じ場所で離したときだけ、そのマスを返す。盤外のタップなら盤外の座標を返す。 */
-  up(input: PointerInput): Cell | null {
+  /** 確定するマスを返す。盤内から盤外へ大きく外して離したら取り消す。盤外のタップなら盤外の座標を返す。 */
+  up(input: PointerInput): readonly Cell[] | null {
     const press = this.#press;
-    if (!press || press.pointerId !== input.id || !isPrimary(input)) return null;
+    if (!press || press.id !== input.id || !isPrimary(input)) return null;
     this.#press = null;
-    this.#previewCell = input.wasTouch ? null : insideOrNull(input.cell);
-    return !input.wasCanceled && isSameTarget(press.cell, input.cell) ? input.cell : null;
+    this.#previewCells = input.wasTouch ? null : insideOrNull(input.cell);
+    return input.wasCanceled ? null : targetCells(press, input);
   }
 
   cancel(): void {
     this.#press = null;
-    this.#previewCell = null;
+    this.#previewCells = null;
   }
 }
 
@@ -67,11 +79,25 @@ function isPrimary(input: PointerInput): boolean {
   return input.wasTouch || input.button === 0;
 }
 
-function insideOrNull(cell: Cell): Cell | null {
-  return isInside(cell) ? cell : null;
+function insideOrNull(cell: Cell): readonly Cell[] | null {
+  return isInside(cell) ? [cell] : null;
 }
 
-/** 盤外にはマスの区切りがないので、盤外どうしは同じ場所とみなす。 */
-function isSameTarget(a: Cell, b: Cell): boolean {
-  return sameCell(a, b) || (!isInside(a) && !isInside(b));
+function targetCells(press: PointerInput, input: PointerInput): readonly Cell[] | null {
+  // 盤外にはマスの区切りがないので、盤外どうしは同じ場所とみなす。
+  if (!isInside(press.cell)) return isInside(input.cell) ? null : [input.cell];
+  // 端のマスとみなすより先に確かめる。小さい画面では、操作パネルも端から1マス以内に入る。
+  if (!input.inView) return null;
+  if (!input.tracing) return sameCell(press.cell, input.cell) ? [press.cell] : null;
+  const cell = nearestCell(input.position);
+  if (!cell) return null;
+  const distance = Math.hypot(input.position.x - press.position.x, input.position.y - press.position.y);
+  return sameCell(press.cell, cell) || distance < TRACE_DISTANCE ? [press.cell] : lineCells(press.cell, cell);
+}
+
+/** 指している位置に最も近いマス。盤面から離れすぎていれば null。 */
+function nearestCell({ x, y }: Point): Cell | null {
+  if (Math.min(x, y) < -EDGE_SLACK || x > COLS + EDGE_SLACK || y > ROWS + EDGE_SLACK) return null;
+  const clamp = (value: number, count: number) => Math.min(count - 1, Math.max(0, Math.floor(value)));
+  return { x: clamp(x, COLS), y: clamp(y, ROWS) };
 }

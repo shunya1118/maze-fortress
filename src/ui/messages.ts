@@ -18,6 +18,13 @@ export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = {
   wall: '石壁', archer: '弓塔', cannon: '砲塔', frost: '氷結塔', thorn: '棘の壁', ice: '氷の壁', magic: '魔力の壁',
 };
 
+/** 盤面の上や、案内の続きに短く出す理由。載っていないものは、下部の文だけで伝える。 */
+export const SHORT_REASON: Partial<Record<RejectReason, string>> = {
+  blocked: '封鎖になる',
+  'insufficient-gold': '資金不足',
+  'no-stock': '手持ちなし',
+};
+
 export function rejectMessage(reason: RejectReason, action?: Action): string {
   switch (reason) {
     case 'outside':
@@ -31,7 +38,7 @@ export function rejectMessage(reason: RejectReason, action?: Action): string {
     case 'empty':
       return 'ここには撤去する施設がありません';
     case 'insufficient-gold':
-      return action?.type === 'build'
+      return action?.type === 'build' || action?.type === 'build-line'
         ? `資金が足りません（${FACILITY_NAME[action.facility]}は${FACILITY_COST[action.facility]}G）`
         : '資金が足りません';
     case 'no-stock':
@@ -66,11 +73,11 @@ export function priceLabel(state: GameState, facility: FacilityKind): string {
 }
 
 export function toolMessage(state: GameState, tool: Tool): string {
-  if (tool === 'remove') return '施設をタップして撤去（資金か手持ちに戻る）';
+  if (tool === 'remove') return 'タップかなぞって撤去（資金か手持ちに戻る）';
   const other = nextFacility(state, tool);
   return other !== tool
     ? `${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）。もう一度押すと${FACILITY_NAME[other]}`
-    : `マスをタップして${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）`;
+    : `タップかなぞって${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）`;
 }
 
 const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
@@ -217,7 +224,23 @@ function describeSuccess(session: GameSession, event: SessionEvent): string {
   const to = stepCount(after.path);
   const change = from === to ? `${to}歩のまま（±0）` : `${from}歩 → ${to}歩（${formatDelta(to - from)}）`;
   if (action.type === 'undo') return `1つ戻しました：${change}`;
-  if (action.type === 'build') return `${FACILITY_NAME[action.facility]}を建設：${change}`;
+  if (action.type === 'build-line' || action.type === 'remove-line') return describeLine(event);
+  if (action.type === 'build') {
+    const name = FACILITY_NAME[action.facility];
+    return before.facilities.has(cellIndex(action.cell)) ? `石壁を${name}に建て替え：${change}` : `${name}を建設：${change}`;
+  }
   const removed = before.facilities.get(cellIndex(action.cell));
   return `${removed ? FACILITY_NAME[removed] : '施設'}を撤去：${change}`;
+}
+
+/** なぞった操作の結果。飛ばしたマスは、最初に見つかった直せる理由だけを添える。 */
+function describeLine({ action, after, result }: Extract<SessionEvent, { type: 'action' }>): string {
+  if (!result.ok || !('cells' in action)) return '';
+  const skipped = result.skipped ?? [];
+  const count = action.cells.length - skipped.length;
+  const what = action.type === 'build-line'
+    ? `${FACILITY_NAME[action.facility]}を${count}${isTower(action.facility) ? '基' : '個'}建設` : `${count}マスを撤去`;
+  const reasons = skipped.flatMap(({ reason }) => SHORT_REASON[reason] ?? []);
+  const rest = reasons[0] ? `。${reasons.filter((r) => r === reasons[0]).length}マスは${reasons[0]}` : '';
+  return `${what}（${formatDelta(after.stepDelta ?? 0)}歩）${rest}`;
 }

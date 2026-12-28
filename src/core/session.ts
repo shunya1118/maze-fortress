@@ -170,15 +170,20 @@ export class GameSession {
     this.#emit({ type: 'tool' });
   }
 
-  /** 確定せずに結果だけを調べる。 */
-  preview(cell: Cell): ActionResult {
-    return this.#evaluate(this.#cellAction(cell));
+  /** 確定せずに結果だけを調べる。2マス以上なら、なぞったときの結果を返す。 */
+  preview(...cells: readonly Cell[]): ActionResult {
+    return this.#evaluate(this.#cellsAction(cells));
   }
 
   /** 盤面のタップ。魔法の目標を選んでいるときは、そこへ使う。 */
   tapCell(cell: Cell): void {
     if (this.#aiming) this.#castAt(this.#aiming, cell);
-    else this.dispatch(this.#cellAction(cell));
+    else this.dispatch(this.#cellsAction([cell]));
+  }
+
+  /** なぞったマスにまとめて建設、または撤去する。魔法には使わない。 */
+  traceCells(cells: readonly Cell[]): void {
+    this.dispatch(this.#cellsAction(cells));
   }
 
   dispatch(action: Action): ActionResult {
@@ -340,10 +345,11 @@ export class GameSession {
     return this.#battle ? { ok: false, reason: 'in-battle' } : applyAction(this.#state, action);
   }
 
-  #cellAction(cell: Cell): Action {
-    return this.#tool === 'remove'
-      ? { type: 'remove', cell }
-      : { type: 'build', facility: this.#tool, cell };
+  #cellsAction(cells: readonly Cell[]): Action {
+    const tool = this.#tool;
+    const [cell] = cells;
+    if (cell && cells.length === 1) return tool === 'remove' ? { type: 'remove', cell } : { type: 'build', facility: tool, cell };
+    return tool === 'remove' ? { type: 'remove-line', cells } : { type: 'build-line', facility: tool, cells };
   }
 
   #emit(event: SessionEvent): void {

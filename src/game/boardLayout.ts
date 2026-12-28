@@ -37,10 +37,13 @@ export function computeBoardLayout(width: number, height: number): BoardLayout {
 
 /** 画面上の点を含むマス。盤外の点には範囲外の座標を返すので、必要なら isInside で確かめる。 */
 export function pointToCell(layout: BoardLayout, point: Point): Cell {
-  return {
-    x: Math.floor((point.x - layout.left) / layout.cellSize),
-    y: Math.floor((point.y - layout.top) / layout.cellSize),
-  };
+  const { x, y } = pointToGrid(layout, point);
+  return { x: Math.floor(x), y: Math.floor(y) };
+}
+
+/** マスの大きさを1とした、盤面の左上からの位置。 */
+export function pointToGrid(layout: BoardLayout, point: Point): Point {
+  return { x: (point.x - layout.left) / layout.cellSize, y: (point.y - layout.top) / layout.cellSize };
 }
 
 export function cellCenter(layout: BoardLayout, cell: Cell): Point {

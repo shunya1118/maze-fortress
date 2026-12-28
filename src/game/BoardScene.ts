@@ -1,29 +1,28 @@
 import * as Phaser from 'phaser';
 import { CANNON, FROST, ICE, SPELLS, THORN } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
-import type { RejectReason } from '../core/game';
+import type { ActionResult } from '../core/game';
 import { cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
-import { formatDelta } from '../ui/messages';
+import { SHORT_REASON, formatDelta } from '../ui/messages';
 import { BattleView, SPELL_COLOR } from './BattleView';
 import { drawBoard } from './boardArt';
-import { cellCenter, computeBoardLayout, pointToCell, type BoardLayout, type Point } from './boardLayout';
+import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, type BoardLayout, type Point } from './boardLayout';
+import { previewMarks } from './previewMarks';
+import { besideColumn, tagRow } from './tagPosition';
 import { TapGesture, type PointerInput } from './tapGesture';
 
 const TEXTURE_KEY = 'board';
 const ARROW_CELLS_PER_SECOND = 0.8;
 const COLOR = { arrow: 0x8a5a22, ok: 0x1d5fa8, ng: 0xb3261e, outline: 0x3d3020 };
 
-/** 盤面上に短く出す拒否理由。載っていない理由は下部の文だけで伝える。 */
-const SHORT_REASON: Partial<Record<RejectReason, string>> = {
-  blocked: '封鎖になる',
-  'insufficient-gold': '資金不足',
-  'no-stock': '手持ちなし',
-};
-
 const PREVIEW_COLOR: Readonly<Record<FacilityKind, number>> = {
   wall: 0x8d8a7e, archer: 0xc4503a, cannon: 0x4a4f5c, frost: 0x3f6fc4, thorn: 0x8c2f4a, ice: 0x5fb4dc, magic: 0x7a4fb0,
 };
+
+function sameCells(a: readonly Cell[] | null, b: readonly Cell[] | null): boolean {
+  return a === b || (a !== null && b !== null && a.length === b.length && a.every((cell, i) => sameCell(cell, b[i]!)));
+}
 
 /** 盤面の描画、マスへのタップ・マウス操作、戦闘の時間進行を担当する。 */
 export class BoardScene extends Phaser.Scene {
@@ -36,7 +35,7 @@ export class BoardScene extends Phaser.Scene {
   #tag!: Phaser.GameObjects.Text;
   #battleView!: BattleView;
   readonly #gesture = new TapGesture();
-  #hovered: Cell | null = null;
+  #hovered: readonly Cell[] | null = null;
   #popup: Phaser.GameObjects.Text | null = null;
 
   constructor(session: GameSession) {
@@ -103,11 +102,15 @@ export class BoardScene extends Phaser.Scene {
   }
 
   #onUp(pointer: Phaser.Input.Pointer): void {
-    const tapped = this.#gesture.up(this.#toInput(pointer));
+    const cells = this.#gesture.up(this.#toInput(pointer));
     this.#syncPreview();
-    // 決着後は結果の表示を残す。戦闘中のタップは、変更できない理由を出すために通す。
-    if (tapped && (this.#session.phase === 'build' || this.#session.phase === 'battle')) {
-      this.#session.tapCell(tapped);
+    const { phase } = this.#session;
+    if (!cells) return;
+    if (cells.length > 1) {
+      if (phase === 'build') this.#session.traceCells(cells);
+    } else if (phase === 'build' || phase === 'battle') {
+      // 決着後は結果の表示を残す。戦闘中のタップは、変更できない理由を出すために通す。
+      this.#session.tapCell(cells[0]!);
     }
   }
 
@@ -138,16 +141,29 @@ export class BoardScene extends Phaser.Scene {
   #toInput(pointer: Phaser.Input.Pointer): PointerInput {
     const { id, button, wasTouch, wasCanceled } = pointer;
     return {
-      id, button, wasTouch, wasCanceled, cell: pointToCell(this.#layout, pointer), time: performance.now(),
+      id, button, wasTouch, wasCanceled, time: performance.now(),
+      cell: pointToCell(this.#layout, pointer), position: pointToGrid(this.#layout, pointer),
+      inView: this.#isBoardVisibleAt(pointer),
+      // なぞるのは建設だけ。魔法を、押したマスと違う場所や盤外で離して使わないようにする。
+      tracing: this.#session.phase === 'build',
     };
+  }
+
+  /**
+   * 指している位置に、盤面が実際に見えているか。盤面の画像は端数の分だけパネルの下に入り込むので、大きさでは決めない。
+   * 動かしたときのPhaserの判定（gameout）とそろえる。
+   */
+  #isBoardVisibleAt({ event, identifier }: Phaser.Input.Pointer): boolean {
+    const point = 'changedTouches' in event
+      ? [...event.changedTouches].find((touch) => touch.identifier === identifier) : event;
+    return point !== undefined && document.elementFromPoint(point.clientX, point.clientY) === this.game.canvas;
   }
 
   /** ポインターが動くたびに描き直さないよう、予告するマスが変わったときだけ更新する。 */
   #syncPreview(): void {
-    const cell = this.#gesture.previewCell;
-    const current = this.#hovered;
-    if (cell === current || (cell && current && sameCell(cell, current))) return;
-    this.#hovered = cell;
+    const cells = this.#gesture.previewCells;
+    if (sameCells(cells, this.#hovered)) return;
+    this.#hovered = cells;
     this.#drawPreview();
   }
 
@@ -173,14 +189,16 @@ export class BoardScene extends Phaser.Scene {
     }
     const { before, after, action, result } = event;
     // 押している間に戻す・リセットが行われたら、離しても確定させない。
-    if (!('cell' in action)) this.#cancelPointer();
+    if (action.type === 'undo' || action.type === 'reset') this.#cancelPointer();
     if (before !== after) this.#redrawBoard();
     this.#drawPreview();
     // 古い結果が残って見えないように、盤面上に出す結果は常に最新の1件だけにする。
     this.#clearPopup();
-    if (!('cell' in action)) return;
-    if (!result.ok) this.#showPopup(action.cell, '✕', '#b3261e');
-    else if (after.stepDelta) this.#showPopup(action.cell, `${formatDelta(after.stepDelta)}歩`, '#1d5fa8');
+    if (action.type === 'undo' || action.type === 'reset') return;
+    const cell = 'cell' in action ? action.cell : action.cells.at(-1);
+    if (!cell) return;
+    if (!result.ok) this.#showPopup(cell, '✕', '#b3261e');
+    else if (after.stepDelta) this.#showPopup(cell, `${formatDelta(after.stepDelta)}歩`, '#1d5fa8');
   }
 
   /** 出撃、次のWave、やり直し。前の場面の表示を残さない。 */
@@ -242,53 +260,74 @@ export class BoardScene extends Phaser.Scene {
   #drawPreview(): void {
     this.#overlay.clear();
     this.#tag.setVisible(false);
-    const cell = this.#hovered;
-    if (!cell) return;
+    const cells = this.#hovered;
+    if (!cells) return;
+    const session = this.#session;
     const { cellSize: s } = this.#layout;
-    const center = cellCenter(this.#layout, cell);
-    const spell = this.#session.aiming;
-    if (spell) this.#drawCircle(center, SPELLS[spell].radius, SPELL_COLOR[spell].fill, SPELL_COLOR[spell].line);
     // 防衛中は配置を変えられないので、建設の予告は出さない。
-    if (this.#session.battle) return;
-
-    const result = this.#session.preview(cell);
-    const { tool } = this.#session;
-    const placing = result.ok && tool !== 'remove' ? tool : null;
-    const shown = placing ?? this.#session.state.facilities.get(cellIndex(cell));
-    if (shown === 'archer') this.#drawCircle(center, this.#session.stats.archerRange, 0xfff3b0, 0x8a5a22);
-    if (shown === 'cannon') this.#drawCircle(center, CANNON.range, 0xdfe3ea, 0x4a4f5c);
-    if (shown === 'frost') this.#drawCircle(center, FROST.range, 0xd6ecff, 0x3f6fc4);
-    if (shown === 'thorn') this.#drawCircle(center, THORN.radius, 0xf3c0c8, 0x8c2f4a);
-    if (shown === 'ice') this.#drawCircle(center, ICE.radius, 0xc6ecfb, 0x2f7fa8);
-    if (!result.ok) {
-      const reason = SHORT_REASON[result.reason];
-      this.#strokeCell(center, reason ? COLOR.ng : COLOR.outline);
-      if (!reason) return;
-      const r = s * 0.25;
-      this.#overlay.lineStyle(s * 0.12, COLOR.ng, 1);
-      this.#overlay.lineBetween(center.x - r, center.y - r, center.x + r, center.y + r);
-      this.#overlay.lineBetween(center.x + r, center.y - r, center.x - r, center.y + r);
-      this.#showTag(center, reason);
+    if (session.battle) {
+      const spell = session.aiming;
+      if (spell) {
+        this.#drawCircle(cellCenter(this.#layout, cells[0]!), SPELLS[spell].radius, SPELL_COLOR[spell].fill, SPELL_COLOR[spell].line);
+      }
       return;
     }
 
-    const next = result.state;
-    const current = this.#session.state.path;
-    const pathChanged =
-      next.path.length !== current.length || next.path.some((c, i) => !sameCell(c, current[i]!));
-    if (pathChanged) {
+    const result = session.preview(...cells);
+    const { tool, state } = session;
+    const marks = previewMarks(cells, result);
+    // なぞっている間は、指のあるマスの範囲だけを出す。
+    const last = cells.at(-1)!;
+    const placing = tool !== 'remove' && marks.at(-1)!.mark === 'ok' ? tool : null;
+    this.#drawRange(cellCenter(this.#layout, last), placing ?? state.facilities.get(cellIndex(last)));
+
+    if (result.ok && !sameCells(result.state.path, state.path)) {
       this.#overlay.fillStyle(COLOR.ok, 0.85);
-      for (const step of next.path) {
+      for (const step of result.state.path) {
         const point = cellCenter(this.#layout, step);
         this.#overlay.fillCircle(point.x, point.y, s * 0.12);
       }
     }
-    if (tool !== 'remove') {
-      this.#overlay.fillStyle(PREVIEW_COLOR[tool], 0.75);
-      this.#overlay.fillRect(center.x - s * 0.44, center.y - s * 0.44, s * 0.88, s * 0.88);
+    for (const { cell, mark } of marks) {
+      const center = cellCenter(this.#layout, cell);
+      if (mark !== 'ok') {
+        this.#strokeCell(center, mark === 'cross' ? COLOR.ng : COLOR.outline);
+        if (mark === 'cross') this.#drawCross(center);
+        continue;
+      }
+      if (tool !== 'remove') {
+        this.#overlay.fillStyle(PREVIEW_COLOR[tool], 0.75);
+        this.#overlay.fillRect(center.x - s * 0.44, center.y - s * 0.44, s * 0.88, s * 0.88);
+      }
+      this.#strokeCell(center, COLOR.ok);
     }
-    this.#strokeCell(center, COLOR.ok);
-    this.#showTag(center, `${formatDelta(next.stepDelta ?? 0)}歩`);
+    const text = this.#previewText(cells, result);
+    if (text) this.#showTag(cells, text);
+  }
+
+  /** 予告の文。なぞっているときは、置ける数と資金の増減も出す。 */
+  #previewText(cells: readonly Cell[], result: ActionResult): string | undefined {
+    if (!result.ok) return SHORT_REASON[result.reason];
+    const steps = `${formatDelta(result.state.stepDelta ?? 0)}歩`;
+    if (cells.length === 1) return steps;
+    const gold = result.state.gold - this.#session.state.gold;
+    return `${cells.length - (result.skipped?.length ?? 0)}マス ${gold ? `${formatDelta(gold)}G ` : ''}${steps}`;
+  }
+
+  /** 塔や壁の効果が届く範囲。 */
+  #drawRange(center: Point, kind: FacilityKind | undefined): void {
+    if (kind === 'archer') this.#drawCircle(center, this.#session.stats.archerRange, 0xfff3b0, 0x8a5a22);
+    if (kind === 'cannon') this.#drawCircle(center, CANNON.range, 0xdfe3ea, 0x4a4f5c);
+    if (kind === 'frost') this.#drawCircle(center, FROST.range, 0xd6ecff, 0x3f6fc4);
+    if (kind === 'thorn') this.#drawCircle(center, THORN.radius, 0xf3c0c8, 0x8c2f4a);
+    if (kind === 'ice') this.#drawCircle(center, ICE.radius, 0xc6ecfb, 0x2f7fa8);
+  }
+
+  #drawCross(center: Point): void {
+    const r = this.#layout.cellSize * 0.25;
+    this.#overlay.lineStyle(r * 0.48, COLOR.ng, 1);
+    this.#overlay.lineBetween(center.x - r, center.y - r, center.x + r, center.y + r);
+    this.#overlay.lineBetween(center.x + r, center.y - r, center.x - r, center.y + r);
   }
 
   /** 塔や魔法が届く範囲。敵の中心がこの円に入ると当たる。 */
@@ -303,13 +342,14 @@ export class BoardScene extends Phaser.Scene {
     this.#overlay.lineStyle(s * 0.09, color, 1).strokeRect(x - s / 2, y - s / 2, s, s);
   }
 
-  /** 指で隠れないようにマスの上へ出す。上端の行では下へ出す。 */
-  #showTag(center: Point, text: string): void {
-    const s = this.#layout.cellSize;
-    const above = center.y - s * 1.6;
-    this.#tag.setText(text);
-    this.#placeLabel(this.#tag, center.x, above > s * 0.5 ? above : center.y + s * 1.6);
-    this.#tag.setVisible(true);
+  /** 指と、なぞったマスに重ならない位置へ出す。横に出すときは、狭い側でも収まるように歩数を2行目に送る。 */
+  #showTag(cells: readonly Cell[], text: string): void {
+    const y = tagRow(this.#layout, cells);
+    this.#tag.setText(y === null ? text.replace(/ (?=\S*$)/, '\n') : text).setVisible(true);
+    this.#placeLabel(this.#tag, cellCenter(this.#layout, cells.at(-1)!).x, y ?? 0);
+    if (y !== null) return;
+    const beside = besideColumn(this.#layout, cells, this.#tag.width);
+    this.#tag.setPosition(beside.x, beside.y);
   }
 
   /** 操作したマスを隠さないように、その上へ短く結果を出す。 */
@@ -340,7 +380,7 @@ export class BoardScene extends Phaser.Scene {
 
   #createLabel(): Phaser.GameObjects.Text {
     return this.add
-      .text(0, 0, '', { color: '#ffffff', backgroundColor: '#1d5fa8', fontStyle: 'bold' })
+      .text(0, 0, '', { color: '#ffffff', backgroundColor: '#1d5fa8', fontStyle: 'bold', align: 'center' })
       .setOrigin(0.5)
       .setDepth(4);
   }

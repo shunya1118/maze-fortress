@@ -28,6 +28,9 @@ export interface GameState extends Snapshot {
 export type Action =
   | { readonly type: 'build'; readonly facility: FacilityKind; readonly cell: Cell }
   | { readonly type: 'remove'; readonly cell: Cell }
+  /** なぞったマスへの操作。1マスずつ順に行ったのと同じ結果を、1回の操作として扱う。 */
+  | { readonly type: 'build-line'; readonly facility: FacilityKind; readonly cells: readonly Cell[] }
+  | { readonly type: 'remove-line'; readonly cells: readonly Cell[] }
   | { readonly type: 'undo' }
   | { readonly type: 'reset' };
 
@@ -43,8 +46,14 @@ export type RejectReason =
   | 'no-history'
   | 'in-battle';
 
+/** なぞったマスのうち、操作できずに飛ばしたもの。 */
+export interface Skip {
+  readonly cell: Cell;
+  readonly reason: RejectReason;
+}
+
 export type ActionResult =
-  | { readonly ok: true; readonly state: GameState }
+  | { readonly ok: true; readonly state: GameState; readonly skipped?: readonly Skip[] }
   | { readonly ok: false; readonly reason: RejectReason };
 
 export function createGame(initialGold: number = INITIAL_GOLD): GameState {
@@ -70,6 +79,10 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       return build(state, action.facility, action.cell);
     case 'remove':
       return remove(state, action.cell);
+    case 'build-line':
+      return applyLine(state, action.cells, (current, cell) => build(current, action.facility, cell));
+    case 'remove-line':
+      return applyLine(state, action.cells, remove);
     case 'undo':
       return undo(state);
     case 'reset':
@@ -80,9 +93,11 @@ export function applyAction(state: GameState, action: Action): ActionResult {
 function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResult {
   const reason = rejectFixedCell(cell);
   if (reason) return reject(reason);
-  if (state.facilities.has(cellIndex(cell))) return reject('occupied');
+  const current = state.facilities.get(cellIndex(cell));
+  // 石壁だけは、塔や特殊壁へ直接建て替えられる。塔を誤って失わないように、ほかは撤去してから置く。
+  if (current && (current !== 'wall' || facility === 'wall')) return reject('occupied');
   const facilities = new Map(state.facilities).set(cellIndex(cell), facility);
-  const { gold, stock, bought } = state;
+  const { gold, stock, bought } = current ? refund(state, current) : state;
   if (stock[facility] > 0) {
     return commit(state, { facilities, gold, bought, stock: addCount(stock, facility, -1) });
   }
@@ -100,12 +115,45 @@ function remove(state: GameState, cell: Cell): ActionResult {
 
   const facilities = new Map(state.facilities);
   facilities.delete(cellIndex(cell));
-  // 出撃前の組み替えを試しやすいように、買った分は全額、もらった分は手持ちに返す。
-  const { gold, stock, bought } = state;
+  return commit(state, { facilities, ...refund(state, facility) });
+}
+
+/** 出撃前の組み替えを試しやすいように、買った分は全額、もらった分は手持ちに返す。 */
+function refund({ gold, stock, bought }: Snapshot, facility: FacilityKind): Pick<Snapshot, 'gold' | 'stock' | 'bought'> {
   const cost = FACILITY_COST[facility];
   return cost !== null && bought[facility] > 0
-    ? commit(state, { facilities, gold: gold + cost, stock, bought: addCount(bought, facility, -1) })
-    : commit(state, { facilities, gold, bought, stock: addCount(stock, facility, 1) });
+    ? { gold: gold + cost, stock, bought: addCount(bought, facility, -1) }
+    : { gold, bought, stock: addCount(stock, facility, 1) };
+}
+
+/** 直す必要のある理由を先に並べる。1つも操作できなかったときに、どれを伝えるかを決める。 */
+const REASON_PRIORITY: readonly RejectReason[] = ['blocked', 'insufficient-gold', 'no-stock'];
+
+/** できないマスは飛ばして順に行い、履歴には1件だけ残す。 */
+function applyLine(
+  state: GameState, cells: readonly Cell[], apply: (state: GameState, cell: Cell) => ActionResult,
+): ActionResult {
+  let current = state;
+  const skipped: Skip[] = [];
+  for (const cell of cells) {
+    const result = apply(current, cell);
+    if (result.ok) current = result.state;
+    else skipped.push({ cell, reason: result.reason });
+  }
+  if (current === state) {
+    const reasons = skipped.map(({ reason }) => reason);
+    return reject(REASON_PRIORITY.find((reason) => reasons.includes(reason)) ?? reasons[0] ?? 'outside');
+  }
+  return {
+    ok: true,
+    state: {
+      ...current,
+      stepDelta: stepCount(current.path) - stepCount(state.path),
+      // 最初の1マスで残した、なぞる前の盤面までで止める。
+      history: current.history.slice(0, state.history.length + 1),
+    },
+    skipped,
+  };
 }
 
 function undo(state: GameState): ActionResult {

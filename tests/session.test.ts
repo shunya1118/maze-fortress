@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
-import { GameSession } from '../src/core/session';
+import { GameSession, type Tool } from '../src/core/session';
 import { currentMessage, describeEvent, formatDelta, isPassing, nextFacility, toolMessage } from '../src/ui/messages';
 import { BOSS_GOLD, KILL_GOLD, MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
@@ -382,7 +382,7 @@ describe('特殊壁の選択（M4）', () => {
   it('持っている種類だけを順に切り替え、置き切った種類も選べる', () => {
     const one = session({ ice: 1 });
     expect(nextFacility(one.state, 'ice')).toBe('ice');
-    expect(toolMessage(one.state, 'ice')).toBe('マスをタップして氷の壁を建設（残1）');
+    expect(toolMessage(one.state, 'ice')).toBe('タップかなぞって氷の壁を建設（残1）');
 
     const two = session({ thorn: 1, magic: 2 });
     two.setTool('thorn');
@@ -450,7 +450,7 @@ describe('撤去の案内（M4 P2-3）', () => {
     session.setTool('thorn');
     session.tapCell(at(2, 0));
     session.setTool('remove');
-    expect(toolMessage(session.state, 'remove')).toBe('施設をタップして撤去（資金か手持ちに戻る）');
+    expect(toolMessage(session.state, 'remove')).toBe('タップかなぞって撤去（資金か手持ちに戻る）');
     const after = [at(0, 0), at(1, 0), at(2, 0)].map((cell) => {
       session.tapCell(cell);
       const { gold, stock } = session.state;
@@ -868,5 +868,56 @@ describe('ボスのWave（M4）', () => {
     expect(offers(3)).toContain('magic');
     expect(offers(4)).not.toContain('magic');
     expect(new Set(offers(4)).size).toBe(3);
+  });
+});
+
+describe('なぞって建設（M4）', () => {
+  const start = (tool: Tool, state = createGame()) => {
+    const session = new GameSession(state);
+    session.setTool(tool);
+    const messages: string[] = [];
+    session.subscribe((event) => messages.push(describeEvent(session, event).text));
+    return { session, messages };
+  };
+
+  it('予告と同じ結果を1回で確定し、数と歩数を伝える', () => {
+    const { session, messages } = start('wall');
+    const cells = row(7, 0, 8);
+    const preview = session.preview(...cells);
+    session.traceCells(cells);
+    expect(preview).toMatchObject({ ok: true, state: session.state });
+    expect(messages).toEqual(['石壁を9個建設（+10歩）']);
+  });
+
+  it('飛ばしたマスは、直せる理由があるときだけ伝える', () => {
+    const wall = start('wall');
+    wall.session.traceCells(row(7, 0, 9));
+    wall.session.traceCells(row(0, 2, 5));
+    expect(wall.messages).toEqual(['石壁を9個建設（+10歩）。1マスは封鎖になる', '石壁を3個建設（±0歩）']);
+    const archer = start('archer', createGame(70));
+    archer.session.traceCells(row(3, 5, 9));
+    expect(archer.messages).toEqual(['弓塔を2基建設（±0歩）。3マスは資金不足']);
+    archer.session.traceCells(row(4, 5, 9));
+    expect(archer.messages.at(-1)).toBe('資金が足りません（弓塔は30G）');
+  });
+
+  it('建て替えと、まとめて撤去を伝える', () => {
+    const { session, messages } = start('wall');
+    session.traceCells(row(7, 2, 5));
+    session.setTool('archer');
+    session.tapCell(at(3, 7));
+    session.setTool('remove');
+    session.traceCells(row(7, 0, 9));
+    expect(messages.filter((_, i) => i % 2 === 0)).toEqual([
+      '石壁を4個建設（+4歩）', expect.stringMatching(/^石壁を弓塔に建て替え：19歩のまま（±0）$/), '4マスを撤去（−4歩）',
+    ]);
+  });
+
+  it('戦闘中は、なぞっても配置を変えない', () => {
+    const { session } = start('wall');
+    session.startBattle();
+    const { state } = session;
+    session.traceCells(row(7, 0, 5));
+    expect(session.state).toBe(state);
   });
 });

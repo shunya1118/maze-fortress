@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
-import { cellIndex } from '../src/core/grid';
+import { NO_FACILITIES, type FacilityKind } from '../src/core/facility';
+import { cellIndex, lineCells, type Cell } from '../src/core/grid';
 import { stepCount } from '../src/core/path';
 import { at, buildAll, expectValidPath, mustApply, row, seededRandom } from './helpers';
 
@@ -169,9 +170,8 @@ describe('弓塔の建設（M2）', () => {
     expect(mustApply(createGame(30), archer(1, 1)).gold).toBe(0);
   });
 
-  it('壁の上には置けず、撤去は種類に応じて全額返金し、戻すと種類も復元する', () => {
+  it('撤去は種類に応じて全額返金し、戻すと種類も復元する', () => {
     const wall = buildAll(createGame(), [at(1, 1)]);
-    expect(applyAction(wall, archer(1, 1))).toEqual({ ok: false, reason: 'occupied' });
 
     const built = mustApply(wall, archer(2, 2));
     const removed = mustApply(built, { type: 'remove', cell: at(2, 2) });
@@ -254,5 +254,130 @@ describe('報酬の手持ち（M4）', () => {
       expect(count('thorn') + state.stock.thorn).toBe(3);
       expect(count('archer')).toBe(state.bought.archer);
     }
+  });
+});
+
+describe('壁からの建て替え（M4）', () => {
+  const build = (facility: FacilityKind, cell: Cell) => ({ type: 'build', facility, cell }) as const;
+  const wall = () => buildAll(createGame(), [at(4, 7)]);
+
+  it('石壁の分を返してから塔を買い、道は変えない。撤去してから建てたのと同じ盤面になる', () => {
+    const state = wall();
+    const rebuilt = mustApply(state, build('archer', at(4, 7)));
+    const { facilities, gold, stock, bought, path } = mustApply(mustApply(state, { type: 'remove', cell: at(4, 7) }), build('archer', at(4, 7)));
+    expect(rebuilt).toMatchObject({ facilities, gold, stock, bought, path, stepDelta: 0 });
+    expect(rebuilt.gold).toBe(170);
+    expect(rebuilt.history).toHaveLength(2);
+    expect(mustApply(rebuilt, { type: 'undo' })).toEqual({ ...state, stepDelta: 0 });
+  });
+
+  it('石壁の返金を足して足りるなら建て替えられ、1G足りなければ何も変えない', () => {
+    const built = (gold: number) => buildAll(createGame(gold), [at(4, 7)]);
+    expect(mustApply(built(30), build('archer', at(4, 7))).gold).toBe(0);
+    expect(applyAction(built(29), build('archer', at(4, 7)))).toEqual({ ok: false, reason: 'insufficient-gold' });
+  });
+
+  it('もらった石壁は手持ちに返る。特殊壁にも建て替えられるが、手持ちがなければ拒否する', () => {
+    const start = startBuilding({ ...createGame(), stock: { ...NO_FACILITIES, wall: 1, ice: 1 } });
+    const state = buildAll(start, [at(4, 7)]);
+    const rebuilt = mustApply(state, build('ice', at(4, 7)));
+    expect([rebuilt.gold, rebuilt.stock.wall, rebuilt.stock.ice]).toEqual([200, 1, 0]);
+    expect(applyAction(state, build('thorn', at(4, 7)))).toEqual({ ok: false, reason: 'no-stock' });
+  });
+
+  it('石壁以外は上書きせず、石壁も石壁には建て替えない', () => {
+    for (const placed of ['archer', 'cannon'] as const) {
+      const state = mustApply(createGame(), build(placed, at(4, 7)));
+      for (const facility of ['wall', 'archer', 'cannon', 'frost', 'ice'] as const) {
+        expect(applyAction(state, build(facility, at(4, 7)))).toEqual({ ok: false, reason: 'occupied' });
+      }
+    }
+    expect(applyAction(wall(), build('wall', at(4, 7)))).toEqual({ ok: false, reason: 'occupied' });
+  });
+});
+
+describe('まとめて建設（M4）', () => {
+  const line = (facility: FacilityKind, cells: readonly Cell[]) => ({ type: 'build-line', facility, cells }) as const;
+  const apply = (state: GameState, action: Action) => {
+    const result = applyAction(state, action);
+    if (!result.ok) throw new Error(result.reason);
+    return result;
+  };
+
+  it('横一列を1回の操作で置き、戻す1回で全部戻る', () => {
+    const start = createGame();
+    const { state, skipped } = apply(start, line('wall', row(7, 0, 8)));
+    expect(skipped).toEqual([]);
+    expect([state.facilities.size, state.gold, steps(state), state.stepDelta, state.history.length]).toEqual([9, 155, 25, 10, 1]);
+    expect(mustApply(state, { type: 'undo' })).toEqual({ ...start, stepDelta: -10 });
+  });
+
+  it('端から端までなぞると、最後の1マスを道として残す', () => {
+    const result = apply(createGame(), line('wall', row(7, 0, 9)));
+    expect(result.skipped).toEqual([{ cell: at(9, 7), reason: 'blocked' }]);
+    expect(result.state.facilities.size).toBe(9);
+    expectValidPath(result.state.path, result.state.facilities);
+  });
+
+  it('資金が尽きたら、なぞった順に置けた分だけを残す', () => {
+    const result = apply(createGame(95), line('archer', row(3, 5, 9)));
+    expect([result.state.gold, [...result.state.facilities.keys()]]).toEqual([5, row(3, 5, 7).map(cellIndex)]);
+    expect(result.skipped).toEqual(row(3, 8, 9).map((cell) => ({ cell, reason: 'insufficient-gold' })));
+  });
+
+  it('石壁は建て替え、塔と城は飛ばす', () => {
+    const start = mustApply(buildAll(createGame(), row(15, 0, 2)), { type: 'build', facility: 'cannon', cell: at(3, 15) });
+    const result = apply(start, line('archer', row(15, 1, 5)));
+    expect(row(15, 0, 5).map((cell) => result.state.facilities.get(cellIndex(cell))))
+      .toEqual(['wall', 'archer', 'archer', 'cannon', undefined, 'archer']);
+    expect(result.skipped).toEqual([{ cell: at(3, 15), reason: 'occupied' }, { cell: at(4, 15), reason: 'castle' }]);
+    expect(result.state.gold).toBe(start.gold - 25 * 2 - 30);
+  });
+
+  it('まとめて撤去し、空き地は飛ばす', () => {
+    const start = buildAll(createGame(), row(7, 2, 5));
+    const result = apply(start, { type: 'remove-line', cells: row(7, 0, 9) });
+    expect([result.state.facilities.size, result.state.gold, result.state.history.length]).toEqual([0, 200, 5]);
+    expect(result.skipped).toHaveLength(6);
+    expect(mustApply(result.state, { type: 'undo' }).facilities).toEqual(start.facilities);
+  });
+
+  it('1マスも操作できなければ拒否し、直せる理由を優先して返す', () => {
+    const sealed = buildAll(createGame(), row(7, 0, 8));
+    expect(applyAction(sealed, line('wall', row(7, 7, 9)))).toEqual({ ok: false, reason: 'blocked' });
+    expect(applyAction(sealed, line('wall', row(7, 0, 5)))).toEqual({ ok: false, reason: 'occupied' });
+    expect(applyAction(createGame(0), line('wall', row(0, 3, 5)))).toEqual({ ok: false, reason: 'insufficient-gold' });
+    expect(applyAction(createGame(), line('ice', row(7, 0, 5)))).toEqual({ ok: false, reason: 'no-stock' });
+    expect(applyAction(createGame(), { type: 'remove-line', cells: row(7, 0, 5) })).toEqual({ ok: false, reason: 'empty' });
+  });
+
+  it('ランダムになぞっても、1マスずつ操作した盤面と一致し、戻す1回で元に戻る', () => {
+    const random = seededRandom(11);
+    const pick = (n: number) => Math.floor(random() * n);
+    let state = startBuilding({ ...createGame(400), stock: { ...NO_FACILITIES, wall: 8, thorn: 3 } });
+    let accepted = 0;
+    for (let n = 0; n < 600; n++) {
+      const cells = lineCells(at(pick(10), pick(16)), at(pick(10), pick(16)));
+      const facility = (['wall', 'wall', 'archer', 'thorn'] as const)[pick(4)]!;
+      const removing = random() < 0.4;
+      const result = applyAction(state, removing ? { type: 'remove-line', cells } : line(facility, cells));
+      let single = state;
+      for (const cell of cells) {
+        const next = applyAction(single, removing ? { type: 'remove', cell } : { type: 'build', facility, cell });
+        if (next.ok) single = next.state;
+      }
+      expect(result.ok).toBe(single !== state);
+      if (!result.ok) continue;
+      accepted++;
+      const { facilities, gold, stock, bought, path } = single;
+      expect(result.state).toMatchObject({ facilities, gold, stock, bought, path });
+      expect(result.state.history).toHaveLength(state.history.length + 1);
+      const undone = mustApply(result.state, { type: 'undo' });
+      expect([undone.facilities, undone.gold, undone.stock, undone.bought, undone.path])
+        .toEqual([state.facilities, state.gold, state.stock, state.bought, state.path]);
+      expectValidPath(result.state.path, result.state.facilities);
+      state = result.state;
+    }
+    expect(accepted).toBeGreaterThan(200);
   });
 });
