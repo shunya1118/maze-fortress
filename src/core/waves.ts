@@ -19,7 +19,7 @@ export function createWave(...groups: readonly Group[]): Wave {
 }
 
 /**
- * 短編で戦う3Wave。数値は仮の値。Waveごとに新しい敵が1種類増える。
+ * 短編で戦う3Wave。数値は仮の値。オークは先頭で出て、後ろの敵に追い抜かれながら塔の攻撃を引き受ける。
  * スライムは短い間隔でまとまって出る。ウルフは最後に出て、前の敵を追い抜く。
  */
 export const WAVES: readonly Wave[] = [
@@ -29,7 +29,8 @@ export const WAVES: readonly Wave[] = [
     { kind: 'wolf', count: 6, hp: 80, interval: 20 },
   ),
   createWave(
-    { kind: 'goblin', count: 12, hp: 180, interval: 18 },
+    { kind: 'orc', count: 2, hp: 600, interval: 30 },
+    { kind: 'goblin', count: 10, hp: 180, interval: 18 },
     { kind: 'slime', count: 12, hp: 60, interval: 14 },
     { kind: 'wolf', count: 8, hp: 140, interval: 18 },
   ),

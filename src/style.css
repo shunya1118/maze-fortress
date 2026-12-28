@@ -251,47 +251,14 @@ body {
   display: none;
 }
 
-.mana {
-  display: flex;
-  flex: 1.1;
-  flex-direction: column;
-  gap: 4px;
-  justify-content: center;
-  min-width: 0;
-  font-size: 17px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.mana small {
-  margin-left: 2px;
-  font-size: 10px;
-}
-
 .drop {
-  display: inline-block;
+  align-self: center;
   width: 10px;
   height: 10px;
-  margin-right: 5px;
-  background: #6cc3ee;
+  margin-right: 3px;
+  background: #3f9fd6;
   border-radius: 0 50% 50% 50%;
   transform: rotate(45deg);
-}
-
-.gauge {
-  height: 7px;
-  overflow: hidden;
-  background: #08211e;
-  border: 1px solid #56756d;
-  border-radius: 4px;
-}
-
-.gauge i {
-  display: block;
-  height: 100%;
-  background: #6cc3ee;
 }
 
 button {
@@ -327,6 +294,11 @@ button.primary {
   background: linear-gradient(#c4573c, #9c3524);
 }
 
+button.cold {
+  flex: 1.35;
+  background: linear-gradient(#3f7fc0, #24568f);
+}
+
 .tools button {
   border-radius: 0;
 }
@@ -358,7 +330,8 @@ button.primary {
   border-radius: 0 12px 12px 0;
 }
 
-button[aria-pressed='true'] {
+button[aria-pressed='true'],
+button.cold[aria-pressed='true'] {
   color: var(--ink);
   background: linear-gradient(#fff3c9, #e9c873);
 }
@@ -367,7 +340,8 @@ button[aria-pressed='true'] small::before {
   content: '✓ ';
 }
 
-button.short {
+button.short,
+button.cold.short {
   color: #c9b9a8;
   background: #4a2f28;
 }
@@ -387,8 +361,19 @@ button:disabled {
   border-color: #56756d;
 }
 
+/* 報酬の名前と次の敵の数を1行に収める。 */
+@media (max-width: 389px) {
+  .message {
+    font-size: 12px;
+  }
+}
+
 /* 6つのボタンを1行に収める。 */
 @media (max-width: 359px) {
+  .message {
+    font-size: 11px;
+  }
+
   button {
     font-size: 13px;
   }
@@ -399,6 +384,10 @@ button:disabled {
 
   button.long small {
     font-size: 9px;
+  }
+
+  button.cold {
+    font-size: 11px;
   }
 
   .tools button small {
@@ -425,10 +414,6 @@ button:disabled {
   .none {
     font-size: 16px;
     line-height: 22.8px;
-  }
-
-  .mana {
-    font-size: 15px;
   }
 
   /* 100MPまで収めるため、飾りの雫を省く。 */

@@ -1,6 +1,6 @@
 import {
-  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, METEOR, castMeteor, createBattle, stepBattle,
-  type BattleState, type BattleStats, type CastResult, type Shot,
+  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, stepBattle,
+  type BattleState, type BattleStats, type Cast, type CastResult, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
 import { addCount, isSpecialWall, type FacilityKind } from './facility';
@@ -31,9 +31,9 @@ export type SessionEvent =
   | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
   /** 撃破・到達・決着。 */
   | { readonly type: 'battle' }
-  /** 停止・倍速・メテオの選択。 */
+  /** 停止・倍速・魔法の選択。 */
   | { readonly type: 'control' }
-  | { readonly type: 'cast'; readonly cell: Cell | null; readonly result: CastResult }
+  | { readonly type: 'cast'; readonly kind: SpellKind; readonly cell: Cell | null; readonly result: CastResult }
   /** MPの数値だけが変わった。 */
   | { readonly type: 'mana' };
 
@@ -49,7 +49,7 @@ interface Progress {
 /** 1回の更新で起きたこと。演出を戦闘の時間に合わせるために使う。 */
 export interface BattleUpdate {
   readonly shots: readonly Shot[];
-  readonly blasts: readonly Cell[];
+  readonly blasts: readonly Cast[];
   /** 演出を進める時間。倍速なら2倍、停止中と復帰直後は0。 */
   readonly elapsedMs: number;
 }
@@ -68,7 +68,7 @@ export class GameSession {
   #firstSortie: GameState | null = null;
   #paused = false;
   #speed: Speed = 1;
-  #aiming = false;
+  #aiming: SpellKind | null = null;
   readonly #clock = new FixedStepClock();
   readonly #listeners = new Set<(event: SessionEvent) => void>();
 
@@ -146,8 +146,8 @@ export class GameSession {
     return this.#speed;
   }
 
-  /** メテオの目標を選んでいる間は true。 */
-  get aiming(): boolean {
+  /** 目標を選んでいる魔法。選んでいなければ null。 */
+  get aiming(): SpellKind | null {
     return this.#aiming;
   }
 
@@ -166,9 +166,9 @@ export class GameSession {
     return this.#evaluate(this.#cellAction(cell));
   }
 
-  /** 盤面のタップ。メテオの目標を選んでいるときは、そこへ落とす。 */
+  /** 盤面のタップ。魔法の目標を選んでいるときは、そこへ使う。 */
   tapCell(cell: Cell): void {
-    if (this.#aiming) this.#castAt(cell);
+    if (this.#aiming) this.#castAt(this.#aiming, cell);
     else this.dispatch(this.#cellAction(cell));
   }
 
@@ -234,26 +234,26 @@ export class GameSession {
     this.#emit({ type: 'control' });
   }
 
-  /** メテオの目標選びを始める。もう一度呼ぶと、MPを使わずにやめる。 */
-  toggleAim(): void {
+  /** 魔法の目標選びを始める。同じ魔法でもう一度呼ぶとMPを使わずにやめ、別の魔法なら持ち替える。 */
+  toggleAim(kind: SpellKind): void {
     const battle = this.#battle;
     if (battle?.outcome !== 'fighting') return;
-    if (!this.#aiming && !this.canCast) {
-      this.#emit({ type: 'cast', cell: null, result: { ok: false, reason: 'insufficient-mana' } });
+    if (this.#aiming !== kind && !this.canCast(kind)) {
+      this.#emit({ type: 'cast', kind, cell: null, result: { ok: false, reason: 'insufficient-mana' } });
       return;
     }
-    this.#aiming = !this.#aiming;
+    this.#aiming = this.#aiming === kind ? null : kind;
     this.#emit({ type: 'control' });
   }
 
-  get canCast(): boolean {
-    return this.#battle !== null && this.#battle.mana >= METEOR.cost;
+  canCast(kind: SpellKind): boolean {
+    return this.#battle !== null && this.#battle.mana >= SPELLS[kind].cost;
   }
 
-  /** 経過時間を固定刻みに直して戦闘を進め、その間の矢とメテオを返す。停止中は進まない。 */
+  /** 経過時間を固定刻みに直して戦闘を進め、その間の塔の攻撃と魔法を返す。停止中は進まない。 */
   advance(elapsedMs: number): BattleUpdate {
     const shots: Shot[] = [];
-    const blasts: Cell[] = [];
+    const blasts: Cast[] = [];
     // 停止中も先に確かめる。後回しにすると、手動で再開した後の時間を捨ててしまう。
     const skipped = this.#clock.takeSkip();
     if (skipped || this.#paused || this.suspended) return { shots, blasts, elapsedMs: 0 };
@@ -276,7 +276,7 @@ export class GameSession {
     if (!before || before.outcome !== 'fighting' || this.#paused || this.suspended) return;
     const after = stepBattle(before);
     this.#battle = after;
-    if (after.outcome !== 'fighting') this.#aiming = false;
+    if (after.outcome !== 'fighting') this.#aiming = null;
     if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome) {
       this.#emit({ type: 'battle' });
     } else if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) {
@@ -310,19 +310,19 @@ export class GameSession {
     this.#state = state;
     this.#battle = battle;
     this.#paused = false;
-    this.#aiming = false;
+    this.#aiming = null;
     this.#clock.reset();
     this.#emit(event);
   }
 
-  #castAt(cell: Cell): void {
+  #castAt(kind: SpellKind, cell: Cell): void {
     if (!this.#battle) return;
-    const result = castMeteor(this.#battle, cell);
+    const result = castSpell(this.#battle, kind, cell);
     if (result.ok) {
       this.#battle = result.state;
-      this.#aiming = false;
+      this.#aiming = null;
     }
-    this.#emit({ type: 'cast', cell, result });
+    this.#emit({ type: 'cast', kind, cell, result });
   }
 
   /** 戦闘中は配置を固定する。 */

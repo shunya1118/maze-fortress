@@ -1,4 +1,4 @@
-import { MANA_UNITS, MAX_MANA } from '../core/battle';
+import type { SpellKind } from '../core/battle';
 import {
   isSpecialWall, isTower, ownedSpecialWalls, type FacilityKind, type SpecialWall, type TowerKind,
 } from '../core/facility';
@@ -6,7 +6,7 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { WAVES } from '../core/waves';
 import {
-  FACILITY_NAME, describeEvent, describeReward, formatDelta, nextFacility, priceLabel, toolMessage, type Message,
+  FACILITY_NAME, describeEvent, describeReward, formatDelta, nextFacility, priceLabel, spellCost, toolMessage, type Message,
 } from './messages';
 import { PhaseGuard } from './phaseGuard';
 
@@ -33,7 +33,10 @@ export function mountPanel(session: GameSession): void {
   const title = text('result-title');
   const restart = button('restart');
   const speed = button('speed');
-  const meteor = button('meteor');
+  const spells: readonly (readonly [SpellKind, HTMLButtonElement])[] = [
+    ['meteor', button('spell-meteor')],
+    ['blizzard', button('spell-blizzard')],
+  ];
   const toolButtons = {
     wall: button('tool-wall'),
     remove: button('tool-remove'),
@@ -99,10 +102,11 @@ export function mountPanel(session: GameSession): void {
     speed.setAttribute('aria-pressed', String(fast));
     speed.querySelector('small')!.textContent = fast ? 'オン' : 'オフ';
     text('mana').textContent = String(session.mana);
-    text('mana-bar').style.width = `${(session.mana * MANA_UNITS * 100) / MAX_MANA}%`;
     // 押すと理由を出せるように、MPが足りなくても無効にはしない。
-    meteor.classList.toggle('short', !session.canCast);
-    meteor.setAttribute('aria-pressed', String(session.aiming));
+    for (const [kind, node] of spells) {
+      node.classList.toggle('short', !session.canCast(kind));
+      node.setAttribute('aria-pressed', String(session.aiming === kind));
+    }
 
     const won = battle.outcome === 'victory';
     title.textContent = !won ? '敗北…' : phase === 'reward'
@@ -149,7 +153,10 @@ export function mountPanel(session: GameSession): void {
   button('pause').addEventListener('click', () => session.togglePause());
   speed.addEventListener('click', () => session.toggleSpeed());
   restart.addEventListener('click', () => session.retry());
-  meteor.addEventListener('click', () => session.toggleAim());
+  for (const [kind, node] of spells) {
+    node.querySelector('small')!.textContent = `${spellCost(kind)}MP`;
+    node.addEventListener('click', () => session.toggleAim(kind));
+  }
   button('continue').addEventListener('click', () => session.retry());
 
   // 各ボタンに届く前に止めるため、パネルと報酬の全体で先に受け取る。

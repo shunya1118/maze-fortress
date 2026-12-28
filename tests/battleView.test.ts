@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CASTLE_MAX_HP, createBattle, type Enemy } from '../src/core/battle';
 import { createGame } from '../src/core/game';
 import { BASE_STATS } from '../src/core/rewards';
-import { WAVES } from '../src/core/waves';
+import { createWave } from '../src/core/waves';
 import { BattleView } from '../src/game/BattleView';
 import { computeBoardLayout } from '../src/game/boardLayout';
 
@@ -37,15 +37,16 @@ function fakeScene() {
 describe('重なった敵のHPバー（P2）', () => {
   const layout = computeBoardLayout(390, 697);
   const { facilities, path } = createGame();
-  const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVES[2]!, castleHp: CASTLE_MAX_HP, mana: 0 });
-  /** レビューの場面。ID 12はHP 1/60のスライム、ID 28はHP 137/140のウルフ。 */
+  const wave = createWave({ kind: 'slime', count: 1, hp: 60, interval: 14 }, { kind: 'wolf', count: 1, hp: 140, interval: 18 });
+  const battle = createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+  /** レビューの場面。先に出たHP 1/60のスライムと、後から出たHP 137/140のウルフ。 */
   const render = (wolfProgress: number) => {
     const { scene, bars, depths } = fakeScene();
-    const enemies: Enemy[] = [{ id: 12, hp: 1, progress: 4608 }, { id: 28, hp: 137, progress: wolfProgress }];
+    const enemies: Enemy[] = [{ id: 0, hp: 1, progress: 4608 }, { id: 1, hp: 137, progress: wolfProgress }];
     new BattleView(scene).draw(layout, { ...battle, enemies }, 0, 0, false);
     const full = layout.cellSize * 0.6;
     return {
-      frontSprite: depths.get('slime')! > depths.get('wolf')! ? 'slime' : 'wolf',
+      frontSprite: depths.get('slime-normal')! > depths.get('wolf-normal')! ? 'slime' : 'wolf',
       // 最後に描いたバーが手前に見える。
       bars: bars.map((width) => (width / full < 0.5 ? 'slime' : 'wolf')),
     };

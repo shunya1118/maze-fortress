@@ -1,11 +1,11 @@
 import * as Phaser from 'phaser';
-import { CANNON, FROST, ICE, METEOR, THORN } from '../core/battle';
+import { CANNON, FROST, ICE, SPELLS, THORN } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
 import type { RejectReason } from '../core/game';
 import { cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
 import { formatDelta } from '../ui/messages';
-import { BattleView } from './BattleView';
+import { BattleView, SPELL_COLOR } from './BattleView';
 import { drawBoard } from './boardArt';
 import { cellCenter, computeBoardLayout, pointToCell, type BoardLayout, type Point } from './boardLayout';
 import { TapGesture, type PointerInput } from './tapGesture';
@@ -77,7 +77,7 @@ export class BoardScene extends Phaser.Scene {
     else this.#drawArrows(this.#reducedMotion.matches ? 0.5 : ((time / 1000) * ARROW_CELLS_PER_SECOND) % 1);
   }
 
-  /** 計算を進め、最後の状態だけを描く。矢やメテオの表示も、停止と倍速に合わせる。 */
+  /** 計算を進め、最後の状態だけを描く。矢や魔法の表示も、停止と倍速に合わせる。 */
   #updateBattle(delta: number): void {
     const session = this.#session;
     if (session.suspended) return;
@@ -243,7 +243,8 @@ export class BoardScene extends Phaser.Scene {
     if (!cell) return;
     const { cellSize: s } = this.#layout;
     const center = cellCenter(this.#layout, cell);
-    if (this.#session.aiming) this.#drawCircle(center, METEOR.radius, 0xf08a3c, 0xb3401e);
+    const spell = this.#session.aiming;
+    if (spell) this.#drawCircle(center, SPELLS[spell].radius, SPELL_COLOR[spell].fill, SPELL_COLOR[spell].line);
     // 防衛中は配置を変えられないので、建設の予告は出さない。
     if (this.#session.battle) return;
 
@@ -287,7 +288,7 @@ export class BoardScene extends Phaser.Scene {
     this.#showTag(center, `${formatDelta(next.stepDelta ?? 0)}歩`);
   }
 
-  /** 弓塔やメテオが届く範囲。敵の中心がこの円に入ると当たる。 */
+  /** 塔や魔法が届く範囲。敵の中心がこの円に入ると当たる。 */
   #drawCircle({ x, y }: Point, radius: number, fill: number, line: number): void {
     const s = this.#layout.cellSize;
     this.#overlay.fillStyle(fill, 0.3).fillCircle(x, y, radius * s);

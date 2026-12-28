@@ -1,4 +1,4 @@
-import { MANA_UNITS, METEOR, type BattleStats, type EnemyKind, type Wave } from '../core/battle';
+import { MANA_UNITS, SPELLS, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
   FACILITY_COST, TOWERS, isSpecialWall, isTower, ownedSpecialWalls, type FacilityKind,
 } from '../core/facility';
@@ -102,7 +102,19 @@ export function describeReward(id: RewardId, stats: BattleStats): { name: string
   };
 }
 
-const METEOR_COST = METEOR.cost / MANA_UNITS;
+export const SPELL_NAME: Readonly<Record<SpellKind, string>> = { meteor: 'メテオ', blizzard: 'ブリザード' };
+
+export const spellCost = (kind: SpellKind): number => SPELLS[kind].cost / MANA_UNITS;
+
+const AIM_MESSAGE: Readonly<Record<SpellKind, string>> = {
+  meteor: 'メテオを落とすマスをタップ（ボタンでやめる）',
+  blizzard: 'ブリザードで止めるマスをタップ（ボタンでやめる）',
+};
+
+const CAST_MESSAGE: Readonly<Record<SpellKind, string>> = {
+  meteor: 'メテオを落としました',
+  blizzard: 'ブリザードを使いました',
+};
 
 /** 戦闘中と決着後の、今の状況を伝える文。 */
 function battleMessage(session: GameSession): string {
@@ -114,26 +126,26 @@ function battleMessage(session: GameSession): string {
       ? `全Waveを防衛：${summary}、城のHP ${battle.castleHp}`
       : `Wave ${waveNumber}を防衛：${summary}、+${session.earnedGold}G`;
   }
-  if (session.aiming) return 'メテオを落とすマスをタップ（ボタンでやめる）';
+  if (session.aiming) return AIM_MESSAGE[session.aiming];
   return session.paused ? '停止中（配置は変えられません）' : '防衛中';
 }
 
-function castRejection(reason: 'outside' | 'insufficient-mana' | 'not-fighting'): string {
+function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' | 'not-fighting'): string {
   switch (reason) {
     case 'outside':
-      return '盤面の外には落とせません';
+      return '盤面の外には使えません';
     case 'insufficient-mana':
-      return `MPが足りません（メテオは${METEOR_COST}MP）`;
+      return `MPが足りません（${SPELL_NAME[kind]}は${spellCost(kind)}MP）`;
     case 'not-fighting':
       return '戦闘中だけ使えます';
   }
 }
 
-const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = { goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム' };
+const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = { goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム', orc: 'オーク' };
 
 const countOf = ({ spawns }: Wave, target: EnemyKind) => spawns.filter(({ kind }) => kind === target).length;
 
-/** 種類ごとの数。3種類でも1行に収まる長さにする。 */
+/** 種類ごとの数。4種類でも1行に収まる長さにする。 */
 function describeWave(wave: Wave, kinds = Object.keys(ENEMY_NAME) as EnemyKind[]): string {
   return kinds
     .filter((kind) => countOf(wave, kind) > 0)
@@ -166,7 +178,7 @@ export function describeEvent(session: GameSession, event: SessionEvent): Messag
     return { text: rejectMessage(event.result.reason, event.action), rejected: true };
   }
   if (event.type === 'cast' && !event.result.ok) {
-    return { text: castRejection(event.result.reason), rejected: true };
+    return { text: castRejection(event.kind, event.result.reason), rejected: true };
   }
   return { text: describeSuccess(session, event), rejected: false };
 }
@@ -174,7 +186,7 @@ export function describeEvent(session: GameSession, event: SessionEvent): Messag
 function describeSuccess(session: GameSession, event: SessionEvent): string {
   if (event.type === 'tool') return toolMessage(session.state, session.tool);
   if (event.type === 'scene') return sceneMessage(session, event);
-  if (event.type === 'cast') return session.paused ? '再開するとメテオが落ちます' : 'メテオを落としました';
+  if (event.type === 'cast') return session.paused ? `再開すると${SPELL_NAME[event.kind]}の効果が出ます` : CAST_MESSAGE[event.kind];
   if (event.type !== 'action') return session.battle ? battleMessage(session) : toolMessage(session.state, session.tool);
 
   const { action, before, after } = event;

@@ -68,9 +68,9 @@ describe('画面の文言', () => {
 function finish(session: GameSession, cast?: (session: GameSession) => Cell | null): void {
   for (let n = 0; session.phase === 'battle'; n++) {
     if (n > 20_000) throw new Error('戦闘が終わらない');
-    const target = session.canCast ? cast?.(session) : null;
+    const target = session.canCast('meteor') ? cast?.(session) : null;
     if (target) {
-      session.toggleAim();
+      session.toggleAim('meteor');
       session.tapCell(target);
     }
     session.tickBattle();
@@ -468,11 +468,11 @@ describe('リトライ（M3）', () => {
     session.startBattle();
     session.advance(200);
     session.advance(7);
-    session.toggleAim();
+    session.toggleAim('meteor');
     session.togglePause();
     session.retry();
     expect([session.phase, session.waveNumber, session.castleHp, session.mana]).toEqual(['build', 1, 20, 50]);
-    expect([session.paused, session.aiming, session.state]).toEqual([false, false, sortie]);
+    expect([session.paused, session.aiming, session.state]).toEqual([false, null, sortie]);
 
     session.startBattle();
     session.advance(16);
@@ -525,13 +525,13 @@ describe('停止と倍速（M3）', () => {
     session.startBattle();
     for (let n = 0; n < 120; n++) session.tickBattle();
     session.togglePause();
-    session.toggleAim();
+    session.toggleAim('meteor');
     session.tapCell(at(4, 1));
     session.advance(1000);
     expect(session.mana).toBe(4);
     expect(session.battle?.enemies.every(({ hp }) => hp === 50)).toBe(true);
     session.togglePause();
-    expect(session.advance(17).blasts).toEqual([at(4, 1)]);
+    expect(session.advance(17).blasts).toEqual([{ kind: 'meteor', cell: at(4, 1) }]);
     expect(session.battle?.enemies.some(({ hp }) => hp === 20)).toBe(true);
   });
 
@@ -546,7 +546,7 @@ describe('停止と倍速（M3）', () => {
       const target = casts.get(session.battle!.tick);
       if (target) {
         casts.delete(session.battle!.tick);
-        session.toggleAim();
+        session.toggleAim('meteor');
         session.tapCell(target);
       }
       session.advance(frameMs);
@@ -595,7 +595,7 @@ describe('停止と画面の非表示が重なったとき（M3 P2-1）', () => 
     for (let n = 0; n < 120; n++) session.advance(FRAME);
     session.advance(7);
     session.togglePause();
-    session.toggleAim();
+    session.toggleAim('meteor');
     if (hide) {
       session.suspend();
       session.advance(5000);
@@ -613,7 +613,7 @@ describe('停止と画面の非表示が重なったとき（M3 P2-1）', () => 
 
   it.each([false, true])('再開した最初の更新から進み、隠さなかった場合と一致する（2倍速: %s）', (fast) => {
     const hidden = resumeAfterPause(true, fast);
-    expect(hidden.first.blasts).toEqual([at(4, 1)]);
+    expect(hidden.first.blasts).toEqual([{ kind: 'meteor', cell: at(4, 1) }]);
     expect(hidden).toEqual(resumeAfterPause(false, fast));
   });
 
@@ -644,44 +644,95 @@ describe('メテオの操作（M3）', () => {
   it('もう一度選ぶとMPを使わずにやめ、盤外のタップでは選択を続ける', () => {
     const session = new GameSession(createGame());
     session.startBattle();
-    session.toggleAim();
-    session.toggleAim();
-    expect([session.aiming, session.mana]).toEqual([false, 50]);
-    session.toggleAim();
+    session.toggleAim('meteor');
+    session.toggleAim('meteor');
+    expect([session.aiming, session.mana]).toEqual([null, 50]);
+    session.toggleAim('meteor');
     session.tapCell(at(-1, 3));
-    expect([session.aiming, session.mana]).toEqual([true, 50]);
+    expect([session.aiming, session.mana]).toEqual(['meteor', 50]);
     session.tapCell(at(4, 3));
-    expect([session.aiming, session.mana]).toEqual([false, 0]);
+    expect([session.aiming, session.mana]).toEqual([null, 0]);
   });
 
   it('続けてタップしても1回しか落とさない', () => {
     const session = new GameSession(createGame());
     session.startBattle();
-    session.toggleAim();
+    session.toggleAim('meteor');
     session.tapCell(at(4, 3));
     session.tapCell(at(4, 3));
-    expect(session.battle?.pendingMeteors).toHaveLength(1);
+    expect(session.battle?.pendingSpells).toHaveLength(1);
   });
 
   it('MPが足りないと選べず、理由を伝える。戦闘中以外は何もしない', () => {
     const session = new GameSession(createGame());
     const messages: string[] = [];
-    session.toggleAim();
-    expect(session.aiming).toBe(false);
+    session.toggleAim('meteor');
+    expect(session.aiming).toBeNull();
     session.startBattle();
-    session.toggleAim();
+    session.toggleAim('meteor');
     session.tapCell(at(4, 3));
     session.subscribe((event) => messages.push(describeEvent(session, event).text));
-    session.toggleAim();
-    expect(session.aiming).toBe(false);
+    session.toggleAim('meteor');
+    expect(session.aiming).toBeNull();
     expect(messages).toEqual(['MPが足りません（メテオは50MP）']);
   });
 
   it('決着すると、目標選びも終わる', () => {
     const session = new GameSession(createGame());
     session.startBattle();
-    session.toggleAim();
+    session.toggleAim('meteor');
     finish(session);
-    expect(session.aiming).toBe(false);
+    expect(session.aiming).toBeNull();
+  });
+});
+
+describe('ブリザードの操作（M4）', () => {
+  const started = () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    return session;
+  };
+
+  it('選んでいる途中で別の魔法を押すと持ち替え、選んだ方だけを1回使う', () => {
+    const session = started();
+    session.toggleAim('meteor');
+    session.toggleAim('blizzard');
+    expect([session.aiming, session.mana]).toEqual(['blizzard', 50]);
+    session.tapCell(at(4, 3));
+    session.tapCell(at(4, 3));
+    expect([session.aiming, session.mana]).toEqual([null, 20]);
+    expect(session.battle?.pendingSpells).toEqual([{ kind: 'blizzard', cell: at(4, 3) }]);
+  });
+
+  it('MPが足りない魔法への持ち替えは拒否し、前の選択を残す', () => {
+    // 1秒に2MPずつ回復するので、使った後の20MPから10秒で40MPになる。
+    const session = started();
+    session.toggleAim('blizzard');
+    session.tapCell(at(4, 3));
+    for (let n = 0; n < 600; n++) session.tickBattle();
+    expect([session.mana, session.canCast('meteor'), session.canCast('blizzard')]).toEqual([40, false, true]);
+    const messages: string[] = [];
+    session.subscribe((event) => messages.push(describeEvent(session, event).text));
+    session.toggleAim('blizzard');
+    session.toggleAim('meteor');
+    expect(session.aiming).toBe('blizzard');
+    session.toggleAim('blizzard');
+    expect(session.aiming).toBeNull();
+    expect(messages).toEqual([
+      'ブリザードで止めるマスをタップ（ボタンでやめる）', 'MPが足りません（メテオは50MP）', '防衛中',
+    ]);
+  });
+
+  it('停止中に唱えると、再開した次の刻みから敵が止まる', () => {
+    const session = started();
+    for (let n = 0; n < 120; n++) session.tickBattle();
+    session.togglePause();
+    session.toggleAim('blizzard');
+    session.tapCell(at(4, 1));
+    session.advance(1000);
+    expect(session.battle?.enemies.every(({ frozenUntil }) => frozenUntil === undefined)).toBe(true);
+    session.togglePause();
+    expect(session.advance(17).blasts).toEqual([{ kind: 'blizzard', cell: at(4, 1) }]);
+    expect(session.battle?.enemies.some(({ frozenUntil }) => frozenUntil === 121 + 180)).toBe(true);
   });
 });

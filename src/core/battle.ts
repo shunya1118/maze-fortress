@@ -12,7 +12,7 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf' | 'slime';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc';
 
 export interface EnemyTraits {
   /** 1刻みで進む距離。20なら毎秒1マス。氷で半分にしても整数になる値にする。 */
@@ -25,6 +25,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   goblin: { speed: 20, damage: 2 },
   wolf: { speed: 32, damage: 2 },
   slime: { speed: 16, damage: 1 },
+  orc: { speed: 14, damage: 4 },
 };
 
 export const ARCHER = {
@@ -83,6 +84,23 @@ export const METEOR = {
   damage: 30,
 } as const;
 
+/** ブリザード。傷つけずに、範囲内の敵をその場で止める。 */
+export const BLIZZARD = {
+  cost: 30 * MANA_UNITS,
+  radius: 1.5,
+  /** 止まっている刻み数。180なら3秒。 */
+  duration: 180,
+} as const;
+
+export const SPELLS = { meteor: METEOR, blizzard: BLIZZARD } as const;
+export type SpellKind = keyof typeof SPELLS;
+
+/** 唱えた魔法と、狙ったマス。 */
+export interface Cast {
+  readonly kind: SpellKind;
+  readonly cell: Cell;
+}
+
 export interface Enemy {
   /** 出てきた順番。種類と最大HPは wave.spawns の同じ番号にある。 */
   readonly id: number;
@@ -91,6 +109,8 @@ export interface Enemy {
   readonly progress: number;
   /** 氷結塔に撃たれた敵だけが持つ。戦闘の刻みがこの値になるまで遅い。 */
   readonly chilledUntil?: number;
+  /** ブリザードを受けた敵だけが持つ。戦闘の刻みがこの値になるまで動かない。 */
+  readonly frozenUntil?: number;
 }
 
 export interface Tower {
@@ -159,10 +179,10 @@ export interface BattleState extends BattleSetup {
   readonly outcome: BattleOutcome;
   /** この刻みで放たれた矢、砲弾、氷。表示にだけ使う。 */
   readonly shots: readonly Shot[];
-  /** 唱えたが、まだ落ちていないメテオの目標。次の刻みで処理する。 */
-  readonly pendingMeteors: readonly Cell[];
-  /** この刻みで落ちたメテオ。表示にだけ使う。 */
-  readonly blasts: readonly Cell[];
+  /** 唱えたが、まだ効果が出ていない魔法。次の刻みで処理する。 */
+  readonly pendingSpells: readonly Cast[];
+  /** この刻みで効果が出た魔法。表示にだけ使う。 */
+  readonly blasts: readonly Cast[];
 }
 
 export function createBattle(
@@ -190,7 +210,7 @@ export function createBattle(
     castleHp,
     outcome: 'fighting',
     shots: [],
-    pendingMeteors: [],
+    pendingSpells: [],
     blasts: [],
   };
 }
@@ -200,25 +220,26 @@ export type CastResult =
   | { readonly ok: false; readonly reason: 'outside' | 'insufficient-mana' | 'not-fighting' };
 
 /**
- * メテオを唱える。MPはすぐに減り、効果は次の刻みで出る。
+ * 魔法を唱える。MPはすぐに減り、効果は次の刻みで出る。
  * 停止中に唱えても、再開するまで戦闘は進まない。
  */
-export function castMeteor(state: BattleState, cell: Cell): CastResult {
+export function castSpell(state: BattleState, kind: SpellKind, cell: Cell): CastResult {
+  const { cost } = SPELLS[kind];
   if (state.outcome !== 'fighting') return { ok: false, reason: 'not-fighting' };
   if (!isInside(cell)) return { ok: false, reason: 'outside' };
-  if (state.mana < METEOR.cost) return { ok: false, reason: 'insufficient-mana' };
+  if (state.mana < cost) return { ok: false, reason: 'insufficient-mana' };
   return {
     ok: true,
     state: {
       ...state,
-      mana: state.mana - METEOR.cost,
-      pendingMeteors: [...state.pendingMeteors, cell],
+      mana: state.mana - cost,
+      pendingSpells: [...state.pendingSpells, { kind, cell }],
     },
   };
 }
 
 /**
- * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → メテオ → 棘 → 塔の攻撃 → 勝敗。
+ * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → 魔法 → 棘 → 塔の攻撃 → 勝敗。
  * 到達した敵は攻撃の前に取り除くので、撃破と到達の両方に数えられることはない。
  */
 export function stepBattle(state: BattleState): BattleState {
@@ -239,8 +260,10 @@ export function stepBattle(state: BattleState): BattleState {
   const arrived = moved.filter((enemy) => enemy.progress >= goal);
   const castleHp = arrived.reduce((hp, enemy) => Math.max(0, hp - traitsOf(wave, enemy).damage), state.castleHp);
 
-  const survivors = state.pendingMeteors.reduce<readonly Enemy[]>(
-    (targets, cell) => strike(targets, cell, METEOR.radius, state.stats.meteorDamage, state.path),
+  const survivors = state.pendingSpells.reduce<readonly Enemy[]>(
+    (targets, { kind, cell }) => (kind === 'meteor'
+      ? strike(targets, cell, METEOR.radius, state.stats.meteorDamage, state.path)
+      : mark(targets, cell, BLIZZARD.radius, { frozenUntil: state.tick + 1 + BLIZZARD.duration }, state.path)),
     marching,
   );
   const pricked = state.tick % THORN.interval !== 0 ? survivors : state.thorns.reduce(
@@ -267,15 +290,21 @@ export function stepBattle(state: BattleState): BattleState {
     castleHp,
     outcome: judge(castleHp, spawned === wave.spawns.length && enemies.length === 0),
     shots,
-    pendingMeteors: [],
-    blasts: state.pendingMeteors,
+    pendingSpells: [],
+    blasts: state.pendingSpells,
   };
 }
 
-/** 次の刻みで進む距離。動く前の状態で、遅くなっているかを決める。 */
+/** 次の刻みで進む距離。動く前の状態で、止まっているか、遅くなっているかを決める。 */
 export function enemySpeed(state: BattleState, enemy: Enemy): number {
+  if (isFrozen(state, enemy)) return 0;
   const { speed } = traitsOf(state.wave, enemy);
   return isChilled(state, enemy) ? speed / ICE.slowdown : speed;
+}
+
+/** ブリザードで止まっているか。 */
+export function isFrozen({ tick }: BattleState, { frozenUntil = 0 }: Enemy): boolean {
+  return tick < frozenUntil;
 }
 
 /** 氷の壁の範囲内にいるか、氷結塔の効果が残っているか。 */
@@ -298,6 +327,15 @@ function strike(
     if (!isWithin(positionOnPath(path, enemy.progress), target, radius)) return [enemy];
     return damage(enemy, amount);
   });
+}
+
+/** 範囲内の敵すべてに、効果が切れる刻みを書き込む。前の残りには足さない。 */
+function mark(
+  enemies: readonly Enemy[], target: Cell, radius: number,
+  effect: Pick<Enemy, 'chilledUntil' | 'frozenUntil'>, path: readonly Cell[],
+): readonly Enemy[] {
+  return enemies.map((enemy) =>
+    isWithin(positionOnPath(path, enemy.progress), target, radius) ? { ...enemy, ...effect } : enemy);
 }
 
 function damage(enemy: Enemy, amount: number): readonly Enemy[] {
@@ -332,9 +370,10 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
       return { ...tower, cooldown: CANNON.interval };
     }
     if (kind === 'frost') {
-      const chilledUntil = state.tick + 1 + FROST.duration;
-      enemies = strike(enemies, to, FROST.radius, FROST.damage, state.path).map((enemy) =>
-        isWithin(positionOnPath(state.path, enemy.progress), to, FROST.radius) ? { ...enemy, chilledUntil } : enemy);
+      enemies = mark(
+        strike(enemies, to, FROST.radius, FROST.damage, state.path),
+        to, FROST.radius, { chilledUntil: state.tick + 1 + FROST.duration }, state.path,
+      );
       return { ...tower, cooldown: FROST.interval };
     }
     enemies = enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, state.stats.archerDamage) : [enemy]));

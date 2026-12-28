@@ -34,6 +34,10 @@
           <span class="stat-label">残りの敵</span>
           <span class="stat-value"><b id="remaining"></b><small>体</small></span>
         </div>
+        <div class="stat" data-phase="battle reward result">
+          <span class="stat-label">MP</span>
+          <span class="stat-value"><i class="drop" aria-hidden="true"></i><b id="mana"></b><small>/100</small></span>
+        </div>
       </header>
 
       <div class="field">
@@ -62,11 +66,8 @@
           <button type="button" id="pause"></button>
           <button type="button" id="speed" aria-label="倍速">2倍速<small></small></button>
           <button type="button" id="restart" class="long">最初から<small>停止中に</small></button>
-          <div class="mana">
-            <span><i class="drop" aria-hidden="true"></i><b id="mana"></b><small>MP</small></span>
-            <span class="gauge" aria-hidden="true"><i id="mana-bar"></i></span>
-          </div>
-          <button type="button" id="meteor" class="primary">メテオ<small>50MP</small></button>
+          <button type="button" id="spell-meteor" class="primary">メテオ<small></small></button>
+          <button type="button" id="spell-blizzard" class="primary cold">ブリザード<small></small></button>
         </div>
         <div class="controls" data-phase="reward">
           <p class="hint">1つ受け取ると、次のWaveの準備に進みます</p>

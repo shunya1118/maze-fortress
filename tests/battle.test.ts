@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARCHER, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castMeteor, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type Wave,
+  ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
+  castSpell, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -162,7 +162,7 @@ describe('メテオ', () => {
     ...battleOf(createGame()), spawned: COUNT, enemies, mana,
   });
   const cast = (state: BattleState, cell: Cell): BattleState => {
-    const result = castMeteor(state, cell);
+    const result = castSpell(state, 'meteor', cell);
     if (!result.ok) throw new Error(result.reason);
     return result.state;
   };
@@ -172,7 +172,7 @@ describe('メテオ', () => {
     expect([casted.mana, casted.enemies[0]?.hp]).toEqual([0, HP]);
     const hit = stepBattle(casted);
     expect(hit.enemies[0]?.hp).toBe(HP - METEOR.damage);
-    expect(hit.blasts).toEqual([at(4, 5)]);
+    expect(hit.blasts).toEqual([{ kind: 'meteor', cell: at(4, 5) }]);
     const after = stepBattle(hit);
     expect(after.enemies[0]?.hp).toBe(HP - METEOR.damage);
     expect(after.blasts).toEqual([]);
@@ -197,9 +197,9 @@ describe('メテオ', () => {
   });
 
   it('MP不足、盤外、決着後は拒否する', () => {
-    expect(castMeteor(ready([], METEOR.cost - 1), at(4, 5))).toEqual({ ok: false, reason: 'insufficient-mana' });
-    expect(castMeteor(ready([]), at(10, 5))).toEqual({ ok: false, reason: 'outside' });
-    expect(castMeteor({ ...ready([]), outcome: 'victory' }, at(4, 5))).toEqual({ ok: false, reason: 'not-fighting' });
+    expect(castSpell(ready([], METEOR.cost - 1), 'meteor', at(4, 5))).toEqual({ ok: false, reason: 'insufficient-mana' });
+    expect(castSpell(ready([]), 'meteor', at(10, 5))).toEqual({ ok: false, reason: 'outside' });
+    expect(castSpell({ ...ready([]), outcome: 'victory' }, 'meteor', at(4, 5))).toEqual({ ok: false, reason: 'not-fighting' });
   });
 
   it('MPは毎秒2ずつ回復し、100を超えない', () => {
@@ -207,6 +207,68 @@ describe('メテオ', () => {
     for (let n = 0; n < TICKS_PER_SECOND; n++) state = stepBattle(state);
     expect(state.mana).toBe(2 * MANA_UNITS);
     expect(stepBattle({ ...state, mana: MAX_MANA }).mana).toBe(MAX_MANA);
+  });
+});
+
+describe('ブリザード', () => {
+  const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  const ready = (enemies: BattleState['enemies'], start = createGame()): BattleState => ({
+    ...battleOf(start), spawned: COUNT, enemies, mana: MAX_MANA,
+  });
+  const cast = (state: BattleState, cell: Cell, kind: 'meteor' | 'blizzard' = 'blizzard'): BattleState => {
+    const result = castSpell(state, kind, cell);
+    if (!result.ok) throw new Error(result.reason);
+    return result.state;
+  };
+  /** 敵0が1刻みごとに進んだ距離。 */
+  const moves = (state: BattleState, count: number): number[] =>
+    Array.from({ length: count }, () => {
+      const before = state.enemies[0]!.progress;
+      state = stepBattle(state);
+      return state.enemies[0]!.progress - before;
+    });
+
+  it('30MPを使い、範囲内の敵だけを傷つけずに止める。境界の1.5マスを含む', () => {
+    const step = GOBLIN.speed / UNITS_PER_CELL;
+    const casted = cast(ready([enemy(0, 6.6), enemy(1, 6.5 - step), enemy(2, 3.5 - step)]), at(4, 5));
+    expect(casted.mana).toBe(MAX_MANA - 30 * MANA_UNITS);
+    const hit = stepBattle(casted);
+    expect(hit.enemies.map(({ hp }) => hp)).toEqual([HP, HP, HP]);
+    expect(stepBattle(hit).enemies.map(({ progress }, i) => progress - hit.enemies[i]!.progress)).toEqual([GOBLIN.speed, 0, 0]);
+  });
+
+  it('効果が出た次の刻みからちょうど3秒止まり、元の速さに戻る', () => {
+    const state = stepBattle(cast(ready([enemy(0, 5)]), at(4, 5)));
+    expect(BLIZZARD.duration).toBe(3 * TICKS_PER_SECOND);
+    expect(moves(state, 182)).toEqual([...Array<number>(180).fill(0), 20, 20]);
+  });
+
+  it('重ねて唱えると残りが3秒に戻り、足し合わせない', () => {
+    let state = stepBattle(cast(ready([enemy(0, 5)]), at(4, 5)));
+    for (let n = 0; n < 100; n++) state = stepBattle(state);
+    state = stepBattle(cast(state, at(4, 5)));
+    expect(moves(state, 181)).toEqual([...Array<number>(180).fill(0), 20]);
+  });
+
+  it('氷の壁の中でも完全に止まり、解けた後は半分の速さになる', () => {
+    const state = stepBattle(cast({ ...ready([enemy(0, 5)]), ices: [at(3, 5)] }, at(4, 5)));
+    expect(moves(state, 181)).toEqual([...Array<number>(180).fill(0), 10]);
+  });
+
+  it('止まっている間も塔とメテオで傷つき、同じ刻みのメテオとの順番で結果が変わらない', () => {
+    const state = ready([enemy(0, 5), enemy(1, 4.8, 30)], withArchers(createGame(), [at(5, 5)]));
+    const a = stepBattle(cast(cast(state, at(4, 5)), at(4, 5), 'meteor'));
+    const b = stepBattle(cast(cast(state, at(4, 5), 'meteor'), at(4, 5)));
+    expect(a.enemies).toEqual(b.enemies);
+    expect(a).toMatchObject({ kills: 1, enemies: [{ id: 0, hp: HP - METEOR.damage - ARCHER.damage, frozenUntil: 181 }] });
+  });
+
+  it('MP不足、盤外、決着後は拒否する', () => {
+    const state = ready([]);
+    expect(castSpell({ ...state, mana: BLIZZARD.cost - 1 }, 'blizzard', at(4, 5))).toEqual({ ok: false, reason: 'insufficient-mana' });
+    expect(castSpell({ ...state, mana: BLIZZARD.cost }, 'blizzard', at(4, 5)).ok).toBe(true);
+    expect(castSpell(state, 'blizzard', at(-1, 5))).toEqual({ ok: false, reason: 'outside' });
+    expect(castSpell({ ...state, outcome: 'defeat' }, 'blizzard', at(4, 5))).toEqual({ ok: false, reason: 'not-fighting' });
   });
 });
 
@@ -506,6 +568,29 @@ describe('スライム', () => {
     expect(end).toMatchObject({ outcome: 'victory', leaks: 6, castleHp: 20 - 3 * 2 - 3 * 1, tick: 64 + (15 * UNITS_PER_CELL) / 16 });
   });
 
+  it('オークはゴブリンに追い抜かれ、城に4ダメージを与える', () => {
+    const wave = createWave({ kind: 'orc', count: 1, hp: 500, interval: 30 }, { kind: 'goblin', count: 1, hp: 50, interval: 18 });
+    const { facilities, path } = createGame();
+    const hp: number[] = [];
+    const end = run(createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 }),
+      ({ castleHp }) => hp.at(-1) !== castleHp && hp.push(castleHp));
+    expect(hp).toEqual([20, 18, 14]);
+    expect(end.tick).toBe(Math.ceil((15 * UNITS_PER_CELL) / ENEMIES.orc.speed));
+  });
+
+  it('Wave 3はHP600のオーク2体で始まり、先頭は1秒に0.7マス進む', () => {
+    const wave = WAVES[2]!;
+    expect(wave.spawns.slice(0, 3)).toEqual([
+      { kind: 'orc', hp: 600, tick: 0 }, { kind: 'orc', hp: 600, tick: 30 }, { kind: 'goblin', hp: 180, tick: 60 },
+    ]);
+    const { facilities, path } = createGame();
+    let state = createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+    while (state.enemies.length === 0) state = stepBattle(state);
+    const start = state.enemies[0]!.progress;
+    for (let n = 0; n < TICKS_PER_SECOND; n++) state = stepBattle(state);
+    expect(state.enemies[0]!.progress - start).toBe(840);
+  });
+
   it('どのWaveの敵も、出てくる刻みが増えていき、氷で半分にした速さが整数になる', () => {
     for (const { spawns } of WAVES) {
       expect(spawns[0]!.tick).toBe(0);
@@ -526,7 +611,7 @@ describe('報酬による強化', () => {
 
   it('弓塔の攻撃力とメテオの威力がダメージに反映される', () => {
     expect(stepBattle(upgraded({ archerDamage: 13 }, [at(5, 6)], 6)).enemies[0]?.hp).toBe(37);
-    const cast = castMeteor(upgraded({ meteorDamage: 45 }, [], 6), at(4, 6));
+    const cast = castSpell(upgraded({ meteorDamage: 45 }, [], 6), 'meteor', at(4, 6));
     expect(cast.ok && stepBattle(cast.state).enemies[0]?.hp).toBe(5);
   });
 

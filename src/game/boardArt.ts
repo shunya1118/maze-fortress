@@ -397,18 +397,30 @@ function drawMagic(ctx: Context, layout: BoardLayout, cell: Cell): void {
   }
 }
 
-const DRAW_ENEMY = { goblin: drawGoblin, wolf: drawWolf, slime: drawSlime } as const;
+const DRAW_ENEMY = { goblin: drawGoblin, wolf: drawWolf, slime: drawSlime, orc: drawOrc } as const;
 
-/** 1マス分の領域に敵を描く。chilled なら全体を水色にする。 */
-export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, chilled: boolean): void {
+/** normal：ふだん、chilled：遅くなっている、frozen：止まっている。 */
+export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
+export type EnemyLook = (typeof ENEMY_LOOKS)[number];
+
+/** 1マス分の領域に敵を描く。遅い敵は全体を水色にし、止まった敵は足元も凍らせる。 */
+export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, look: EnemyLook): void {
   DRAW_ENEMY[kind](ctx, s);
-  if (!chilled) return;
+  if (look === 'normal') return;
   // 描いた部分だけに色を重ねる。
   ctx.save();
   ctx.globalCompositeOperation = 'source-atop';
   ctx.fillStyle = 'rgba(140, 220, 250, 0.62)';
   ctx.fillRect(0, 0, s, s);
   ctx.restore();
+  if (look === 'chilled') return;
+  // 群れで重なっても種類が分かるように、顔は隠さず足元だけを氷で覆う。
+  polygon(ctx, s, '#2a6fb5', [
+    [0.04, 0.96], [0, 0.56], [0.2, 0.74], [0.28, 0.58], [0.42, 0.78], [0.56, 0.6], [0.7, 0.76], [0.98, 0.52], [0.96, 0.96],
+  ]);
+  polygon(ctx, s, '#d8f3ff', [
+    [0.08, 0.93], [0.06, 0.66], [0.2, 0.81], [0.28, 0.68], [0.42, 0.85], [0.56, 0.7], [0.7, 0.83], [0.92, 0.63], [0.92, 0.93],
+  ]);
 }
 
 /** 1マスを1とした座標で多角形を塗る。 */
@@ -418,6 +430,34 @@ function polygon(ctx: Context, s: number, color: string, points: readonly (reado
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();
+}
+
+/** 兜をかぶった大きなオーク。1マスいっぱいに描き、ゴブリンと見分ける。 */
+function drawOrc(ctx: Context, s: number): void {
+  const shape = (color: string, points: readonly (readonly [number, number])[]) => polygon(ctx, s, color, points);
+  ctx.fillStyle = 'rgba(60, 40, 20, 0.35)';
+  ctx.fillRect(0.12 * s, 0.92 * s, 0.76 * s, 0.05 * s);
+  // 足、体、鉄の胴当て。
+  ctx.fillStyle = '#3b2a1e';
+  ctx.fillRect(0.26 * s, 0.82 * s, 0.18 * s, 0.13 * s);
+  ctx.fillRect(0.56 * s, 0.82 * s, 0.18 * s, 0.13 * s);
+  shape('#4d6636', [[0.08, 0.5], [0.92, 0.5], [0.96, 0.74], [0.76, 0.86], [0.24, 0.86], [0.04, 0.74]]);
+  shape('#7c828e', [[0.24, 0.52], [0.76, 0.52], [0.72, 0.84], [0.28, 0.84]]);
+  ctx.fillStyle = '#c9a24b';
+  ctx.fillRect(0.26 * s, 0.7 * s, 0.48 * s, 0.05 * s);
+  // 顔、牙、目。
+  ctx.fillStyle = '#6f8f4b';
+  circle(ctx, 0.5 * s, 0.38 * s, 0.25 * s);
+  shape('#fff6dc', [[0.34, 0.54], [0.38, 0.4], [0.43, 0.54]]);
+  shape('#fff6dc', [[0.57, 0.54], [0.62, 0.4], [0.66, 0.54]]);
+  ctx.fillStyle = '#ffdf5a';
+  for (const x of [0.41, 0.6]) circle(ctx, x * s, 0.36 * s, 0.045 * s);
+  ctx.fillStyle = '#2a1a10';
+  for (const x of [0.42, 0.61]) circle(ctx, x * s, 0.365 * s, 0.022 * s);
+  // 角のついた兜。
+  shape('#565c68', [[0.24, 0.3], [0.3, 0.12], [0.5, 0.05], [0.7, 0.12], [0.76, 0.3]]);
+  shape('#f0e3c0', [[0.27, 0.24], [0.08, 0.02], [0.36, 0.13]]);
+  shape('#f0e3c0', [[0.73, 0.24], [0.92, 0.02], [0.64, 0.13]]);
 }
 
 /** 紫のスライム。群れで重なるので、ほかの敵より小さくする。 */

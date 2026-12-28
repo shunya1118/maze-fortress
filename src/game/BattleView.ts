@@ -1,21 +1,26 @@
 import type * as Phaser from 'phaser';
 import {
-  CANNON, ENEMIES, FROST, METEOR, UNITS_PER_CELL, enemySpeed, isChilled, positionOnPath,
-  type BattleState, type Enemy, type EnemyKind, type Shot,
+  BLIZZARD, CANNON, ENEMIES, FROST, METEOR, SPELLS, UNITS_PER_CELL, enemySpeed, isChilled, isFrozen, positionOnPath,
+  type BattleState, type Cast, type Enemy, type EnemyKind, type Shot, type SpellKind,
 } from '../core/battle';
 import type { Cell } from '../core/grid';
 import type { BattleUpdate } from '../core/session';
-import { drawEnemy } from './boardArt';
+import { ENEMY_LOOKS, drawEnemy, type EnemyLook } from './boardArt';
 import { cellCenter, type BoardLayout } from './boardLayout';
 import { drawOrder, facesLeft } from './enemyView';
 
 const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
-/** 敵の絵の名前。chilled は、氷の壁か氷結塔で遅くなっている絵。 */
-const enemyKey = (kind: EnemyKind, chilled: boolean) => `${kind}${chilled ? '-chilled' : ''}`;
+/** 敵の絵の名前。 */
+const enemyKey = (kind: EnemyKind, look: EnemyLook) => `${kind}-${look}`;
+/** 魔法の範囲を示す色。目標選びと、停止中に唱えた後の表示で同じにする。 */
+export const SPELL_COLOR: Readonly<Record<SpellKind, { fill: number; line: number }>> = {
+  meteor: { fill: 0xf08a3c, line: 0xb3401e },
+  blizzard: { fill: 0x9fdcff, line: 0x2a6fb5 },
+};
 const ARROW_FLIGHT_MS = 180;
 const BLAST_MS = 420;
 /** 広がる大きさ。効果の範囲と同じにする。 */
-const BLAST_RADIUS = { meteor: METEOR.radius, cannon: CANNON.radius, frost: FROST.radius } as const;
+const BLAST_RADIUS = { meteor: METEOR.radius, blizzard: BLIZZARD.radius, cannon: CANNON.radius, frost: FROST.radius } as const;
 
 interface FlyingArrow {
   readonly shot: Shot;
@@ -28,7 +33,7 @@ interface Blast {
   age: number;
 }
 
-/** 敵、HP、塔の攻撃、メテオの表示。計算結果を読むだけで、戦闘の状態は変えない。 */
+/** 敵、HP、塔の攻撃、魔法の表示。計算結果を読むだけで、戦闘の状態は変えない。 */
 export class BattleView {
   readonly #scene: Phaser.Scene;
   readonly #effects: Phaser.GameObjects.Graphics;
@@ -39,7 +44,7 @@ export class BattleView {
   constructor(scene: Phaser.Scene) {
     this.#scene = scene;
     for (const kind of ENEMY_KINDS) {
-      for (const chilled of [false, true]) scene.textures.createCanvas(enemyKey(kind, chilled), 1, 1);
+      for (const look of ENEMY_LOOKS) scene.textures.createCanvas(enemyKey(kind, look), 1, 1);
     }
     this.#effects = scene.add.graphics().setDepth(2);
   }
@@ -48,11 +53,11 @@ export class BattleView {
   relayout(layout: BoardLayout): void {
     this.#removeSprites();
     for (const kind of ENEMY_KINDS) {
-      for (const chilled of [false, true]) {
-        const texture = this.#scene.textures.get(enemyKey(kind, chilled)) as Phaser.Textures.CanvasTexture;
+      for (const look of ENEMY_LOOKS) {
+        const texture = this.#scene.textures.get(enemyKey(kind, look)) as Phaser.Textures.CanvasTexture;
         texture.setSize(layout.cellSize, layout.cellSize);
         texture.context.clearRect(0, 0, layout.cellSize, layout.cellSize);
-        drawEnemy(texture.context, layout.cellSize, kind, chilled);
+        drawEnemy(texture.context, layout.cellSize, kind, look);
         texture.refresh();
       }
     }
@@ -60,7 +65,7 @@ export class BattleView {
 
   addEffects({ shots, blasts }: BattleUpdate): void {
     for (const shot of shots) this.#arrows.push({ shot, age: 0 });
-    for (const cell of blasts) this.#blasts.push({ kind: 'meteor', cell, age: 0 });
+    for (const { kind, cell } of blasts) this.#blasts.push({ kind, cell, age: 0 });
   }
 
   clear(): void {
@@ -95,17 +100,17 @@ export class BattleView {
     });
     for (const arrow of this.#arrows) this.#drawArrow(layout, arrow);
 
-    // 停止中に唱えたメテオは、再開するまで目標だけを示す。
-    for (const cell of battle.pendingMeteors) this.#drawTarget(layout, cell);
+    // 停止中に唱えた魔法は、再開するまで目標だけを示す。
+    for (const cast of battle.pendingSpells) this.#drawTarget(layout, cast);
     this.#blasts = this.#blasts.filter((blast) => (blast.age += elapsedMs) < BLAST_MS);
     for (const blast of this.#blasts) this.#drawBlast(layout, blast, bob);
   }
 
-  #drawTarget(layout: BoardLayout, cell: Cell): void {
+  #drawTarget(layout: BoardLayout, { kind, cell }: Cast): void {
     const { x, y } = cellCenter(layout, cell);
-    const radius = METEOR.radius * layout.cellSize;
-    this.#effects.fillStyle(0xf08a3c, 0.35).fillCircle(x, y, radius);
-    this.#effects.lineStyle(layout.cellSize * 0.08, 0xb3401e, 1).strokeCircle(x, y, radius);
+    const radius = SPELLS[kind].radius * layout.cellSize;
+    this.#effects.fillStyle(SPELL_COLOR[kind].fill, 0.35).fillCircle(x, y, radius);
+    this.#effects.lineStyle(layout.cellSize * 0.08, SPELL_COLOR[kind].line, 1).strokeCircle(x, y, radius);
   }
 
   /** 効果の範囲いっぱいに広がって消える。動きを減らす設定では、広がらずに消える。 */
@@ -115,6 +120,12 @@ export class BattleView {
     const t = age / BLAST_MS;
     const radius = BLAST_RADIUS[kind] * s * (moving ? Math.min(1, 0.5 + t * 1.5) : 1);
     const alpha = 1 - t;
+    if (kind === 'blizzard') {
+      this.#effects.fillStyle(0xe4f6ff, 0.7 * alpha).fillCircle(x, y, radius);
+      this.#effects.lineStyle(s * 0.12, 0x2a6fb5, alpha).strokeCircle(x, y, radius);
+      this.#drawFlake(x, y, radius * 0.85, s * 0.1, 0x2a6fb5, alpha);
+      return;
+    }
     if (kind === 'frost') {
       this.#effects.fillStyle(0xbfe6ff, 0.4 * alpha).fillCircle(x, y, radius);
       this.#drawFlake(x, y, radius * 0.9, s * 0.06, 0x3f86d8, 0.9 * alpha);
@@ -150,7 +161,7 @@ export class BattleView {
     const phase = (progress / UNITS_PER_CELL) * Math.PI * 4 + enemy.id;
     const lift = bob ? Math.abs(Math.sin(phase)) * s * 0.08 : 0;
 
-    const key = enemyKey(kind, isChilled(battle, enemy));
+    const key = enemyKey(kind, isFrozen(battle, enemy) ? 'frozen' : isChilled(battle, enemy) ? 'chilled' : 'normal');
     let sprite = this.#sprites.get(enemy.id);
     if (!sprite) {
       sprite = this.#scene.add.image(0, 0, key);
