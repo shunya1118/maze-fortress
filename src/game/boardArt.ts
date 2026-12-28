@@ -1,6 +1,6 @@
 import type { EnemyKind } from '../core/battle';
 import type { Facilities, FacilityKind } from '../core/facility';
-import { CASTLE, COLS, ENTRANCE, ROWS, cellAt, cellIndex, isInside, type Cell } from '../core/grid';
+import { OPEN_FIELD, cellAt, cellIndex, isInside, type Cell } from '../core/grid';
 import { cellCenter, type BoardLayout } from './boardLayout';
 
 type Context = CanvasRenderingContext2D;
@@ -16,7 +16,7 @@ const DRAW = { archer: drawArcher, cannon: drawCannon, frost: drawFrost, thorn: 
 /** s四方の領域に施設を1つ描く。ボタンの絵に使う。屋根が切れないように、少し縮める。 */
 export function drawFacility(ctx: Context, s: number, kind: FacilityKind): void {
   const cellSize = s * 0.94;
-  const layout: BoardLayout = { width: s, height: s, left: (s - cellSize) / 2, top: s - cellSize, cellSize };
+  const layout: BoardLayout = { field: OPEN_FIELD, width: s, height: s, left: (s - cellSize) / 2, top: s - cellSize, cellSize };
   const cell = { x: 0, y: 0 };
   if (kind === 'wall') drawWall(ctx, layout, cell, new Map());
   else DRAW[kind](ctx, layout, cell);
@@ -31,10 +31,12 @@ export function drawBoard(
 ): void {
   ctx.clearRect(0, 0, layout.width, layout.height);
   drawMeadow(ctx, layout);
+  for (const index of layout.field.beds) drawBed(ctx, layout, cellAt(index));
   drawRoad(ctx, layout, path);
   drawGrid(ctx, layout);
   drawCave(ctx, layout);
   drawCastle(ctx, layout);
+  for (const index of layout.field.rocks) drawRock(ctx, layout, cellAt(index));
   // 上の行から描き、下の施設が手前に重なるようにする。
   for (const [index, kind] of [...facilities].sort(([a], [b]) => a - b)) {
     if (kind === 'wall') drawWall(ctx, layout, cellAt(index), facilities);
@@ -43,7 +45,7 @@ export function drawBoard(
 }
 
 function drawMeadow(ctx: Context, layout: BoardLayout): void {
-  const { width, height, left, top, cellSize: s } = layout;
+  const { width, height, left, top, cellSize: s, field } = layout;
   const random = decorationRandom();
   ctx.fillStyle = '#9cbd62';
   ctx.fillRect(0, 0, width, height);
@@ -63,7 +65,7 @@ function drawMeadow(ctx: Context, layout: BoardLayout): void {
 
   // 建設できる範囲を明るくする。
   ctx.fillStyle = 'rgba(250, 247, 196, 0.3)';
-  ctx.fillRect(left, top, COLS * s, ROWS * s);
+  ctx.fillRect(left, top, field.cols * s, field.rows * s);
 
   // 茂みと花は盤外だけに置く。
   for (let i = 0; i < 90; i++) {
@@ -85,6 +87,41 @@ function drawMeadow(ctx: Context, layout: BoardLayout): void {
   }
 }
 
+/** 花壇。敵は踏んで通れるので、道より先に描く。 */
+function drawBed(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  ctx.fillStyle = (cell.x + cell.y) % 2 ? '#b98a62' : '#c1946b';
+  ctx.fillRect(x - s / 2, y - s / 2, s, s);
+  for (const [i, [dx, dy]] of ([[-0.24, -0.22], [0.24, -0.22], [-0.24, 0.24], [0.24, 0.24]] as const).entries()) {
+    ctx.fillStyle = '#5f9147';
+    circle(ctx, x + dx * s, y + (dy + 0.07) * s, s * 0.13);
+    ctx.fillStyle = ['#f08fa6', '#fff6e0', '#f3c04b', '#c79be0'][(i + cell.x + cell.y * 3) % 4]!;
+    circle(ctx, x + dx * s, y + dy * s, s * 0.1);
+    ctx.fillStyle = '#8a5a22';
+    circle(ctx, x + dx * s, y + dy * s, s * 0.035);
+  }
+}
+
+/** 最初からある岩。四角い石壁と見分けられるように、丸く、こげ茶にする。 */
+function drawRock(ctx: Context, layout: BoardLayout, cell: Cell): void {
+  const s = layout.cellSize;
+  const { x, y } = cellCenter(layout, cell);
+  const shape = (color: string, points: readonly (readonly [number, number])[]) => {
+    ctx.beginPath();
+    for (const [dx, dy] of points) ctx.lineTo(x + dx * s, y + dy * s);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  ctx.fillStyle = 'rgba(40, 45, 20, 0.35)';
+  ctx.fillRect(x - 0.4 * s, y + 0.34 * s, 0.84 * s, 0.12 * s);
+  shape('#4b4038', [[-0.46, 0.4], [-0.48, 0.02], [-0.3, -0.34], [0.06, -0.47], [0.36, -0.32], [0.48, 0.06], [0.45, 0.4]]);
+  shape('#7b6b5d', [[-0.41, 0.35], [-0.42, 0.04], [-0.26, -0.29], [0.06, -0.41], [0.31, -0.27], [0.42, 0.08], [0.39, 0.35]]);
+  shape('#a59483', [[-0.36, 0.02], [-0.23, -0.25], [0.05, -0.36], [0.26, -0.24], [0.08, -0.04], [-0.14, 0.08]]);
+  shape('#5f5147', [[0.08, -0.04], [0.26, -0.24], [0.42, 0.08], [0.39, 0.35], [0.14, 0.35]]);
+}
+
 function drawRoad(ctx: Context, layout: BoardLayout, path: readonly Cell[]): void {
   const s = layout.cellSize;
   ctx.lineCap = 'round';
@@ -101,27 +138,27 @@ function drawRoad(ctx: Context, layout: BoardLayout, path: readonly Cell[]): voi
   }
 }
 
-function drawGrid(ctx: Context, { left, top, cellSize: s }: BoardLayout): void {
+function drawGrid(ctx: Context, { left, top, cellSize: s, field: { cols, rows } }: BoardLayout): void {
   ctx.beginPath();
-  for (let x = 1; x < COLS; x++) {
+  for (let x = 1; x < cols; x++) {
     ctx.moveTo(left + x * s, top);
-    ctx.lineTo(left + x * s, top + ROWS * s);
+    ctx.lineTo(left + x * s, top + rows * s);
   }
-  for (let y = 1; y < ROWS; y++) {
+  for (let y = 1; y < rows; y++) {
     ctx.moveTo(left, top + y * s);
-    ctx.lineTo(left + COLS * s, top + y * s);
+    ctx.lineTo(left + cols * s, top + y * s);
   }
   ctx.strokeStyle = 'rgba(70, 95, 40, 0.28)';
   ctx.lineWidth = Math.max(1, s * 0.025);
   ctx.stroke();
   ctx.strokeStyle = 'rgba(70, 95, 40, 0.7)';
   ctx.lineWidth = Math.max(1, s * 0.05);
-  ctx.strokeRect(left, top, COLS * s, ROWS * s);
+  ctx.strokeRect(left, top, cols * s, rows * s);
 }
 
 function drawCave(ctx: Context, layout: BoardLayout): void {
   const s = layout.cellSize;
-  const { x, y } = cellCenter(layout, ENTRANCE);
+  const { x, y } = cellCenter(layout, layout.field.entrance);
   const rocks = [
     [-0.62, -0.45, 0.34], [0.62, -0.45, 0.34], [-0.5, -0.8, 0.38], [0.5, -0.8, 0.38],
     [0, -0.95, 0.42], [-0.92, -0.62, 0.22], [0.92, -0.62, 0.22],
@@ -141,7 +178,7 @@ function drawCave(ctx: Context, layout: BoardLayout): void {
 
 function drawCastle(ctx: Context, layout: BoardLayout): void {
   const s = layout.cellSize;
-  const { x, y } = cellCenter(layout, CASTLE);
+  const { x, y } = cellCenter(layout, layout.field.castle);
   const box = (dx: number, dy: number, w: number, h: number, color: string) => {
     ctx.fillStyle = color;
     ctx.fillRect(x + dx * s, y + dy * s, w * s, h * s);
@@ -180,7 +217,7 @@ function drawWall(ctx: Context, layout: BoardLayout, cell: Cell, facilities: Fac
   const y = center.y - s / 2;
   const connected = (dx: number, dy: number) => {
     const next = { x: cell.x + dx, y: cell.y + dy };
-    return isInside(next) && facilities.get(cellIndex(next)) === 'wall';
+    return isInside(layout.field, next) && facilities.get(cellIndex(next)) === 'wall';
   };
   // 隣の壁とつながる側は隙間を空けない。
   const inset = s * 0.06;

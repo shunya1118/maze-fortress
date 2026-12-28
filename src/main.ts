@@ -2,7 +2,9 @@ import './style.css';
 import { createGame } from './core/game';
 import { SEED_LIMIT } from './core/random';
 import { GameSession } from './core/session';
+import { STAGES } from './core/stages';
 import { createBoard } from './game/createBoard';
+import { BoardCover } from './ui/boardCover';
 import { mountPanel } from './ui/panel';
 
 const container = document.getElementById('board');
@@ -14,6 +16,10 @@ function initialSeed(): number {
   return value !== null && /^\d{1,6}$/.test(value) ? Number(value) : Math.floor(Math.random() * SEED_LIMIT);
 }
 
-const session = new GameSession(createGame(), initialSeed());
-mountPanel(session);
-createBoard(container, session);
+/** URLに ?stage=名前 を付けると、一覧を出さずにそのステージから始める。 */
+const requested = STAGES.find(({ id }) => id === new URLSearchParams(location.search).get('stage'));
+const stage = requested ?? STAGES[0]!;
+const session = new GameSession(createGame(stage.gold, stage.field), initialSeed(), stage);
+const cover = new BoardCover(container);
+mountPanel(session, { chooseStage: !requested, cover });
+createBoard(container, session, cover);

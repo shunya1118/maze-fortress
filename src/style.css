@@ -51,12 +51,37 @@ body {
   padding: 0 3px;
 }
 
+/* 庭の名前を押すと一覧を開く。ほかの数値と同じ見た目にし、押せることは ▾ で示す。 */
+button.stat {
+  height: auto;
+  color: inherit;
+  font-weight: normal;
+  line-height: normal;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+button.stat:disabled {
+  color: inherit;
+}
+
+button.stat small {
+  display: inline;
+}
+
+button.stat:not(:disabled) .stat-label {
+  color: #1f5a50;
+  font-weight: bold;
+}
+
 .stat + .stat {
   border-left: 1px solid #d9c48f;
 }
 
 .stat-label {
   font-size: 11px;
+  white-space: nowrap;
   line-height: 1.3;
 }
 
@@ -192,49 +217,111 @@ body {
   pointer-events: none;
 }
 
-.enemy-sheet {
+.sheet {
   position: absolute;
   inset: 0;
-  padding: 8px 10px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px 0;
   background: rgb(20 63 58 / 94%);
 }
 
-.enemy-head {
-  position: sticky;
-  top: 0;
+.sheet-head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   max-width: 420px;
   margin: 0 auto;
   color: var(--parchment);
 }
 
-.enemy-head h2 {
+.sheet-head h2 {
   margin: 0;
   font-size: 17px;
 }
 
-.enemy-head button {
+.sheet-head button {
   flex: none;
   width: 84px;
   height: 40px;
 }
 
-#enemy-list {
+/* 見出しと「閉じる」に重ならないように、一覧だけをスクロールする。 */
+.sheet-list {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
   max-width: 420px;
-  padding: 0;
+  min-height: 0;
+  padding: 0 0 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 6px auto 0;
   list-style: none;
 }
 
+button.stage-card {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+  height: auto;
+  padding: 6px 10px;
+  color: var(--ink);
+  text-align: left;
+  white-space: normal;
+  background: linear-gradient(#fdf5dc, var(--parchment));
+}
+
+button.stage-card.asking {
+  color: #fff;
+  background: linear-gradient(#c4573c, #9c3524);
+}
+
+.stage-card canvas {
+  flex: none;
+  border: 1px solid #7a6a45;
+}
+
+.stage-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stage-text b {
+  font-size: 16px;
+}
+
+.stage-text b small {
+  display: inline;
+  margin-left: 8px;
+  font-size: 12px;
+}
+
+.stage-hint {
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.stage-text > small {
+  min-height: 15px;
+  color: #246b34;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.asking .stage-text > small {
+  color: inherit;
+}
+
 .enemy-card {
   display: flex;
+  flex: none;
   gap: 8px;
   align-items: center;
   padding: 4px 8px;
@@ -560,5 +647,25 @@ button:disabled {
   /* 100MPまで収めるため、飾りの雫を省く。 */
   .drop {
     display: none;
+  }
+}
+
+/* 狭い画面では「Wave」の字を省き、上部の表示を2行に保つ。 */
+@media (max-width: 359px) {
+  #stages .stat-value small:first-child {
+    display: none;
+  }
+
+  /* 庭の名前がはみ出さないように、数値の側を詰める。 */
+  #stages {
+    flex-shrink: 0;
+  }
+
+  .stat {
+    padding: 0 2px;
+  }
+
+  .stat-label {
+    font-size: 10px;
   }
 }

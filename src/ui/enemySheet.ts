@@ -1,14 +1,8 @@
 import type { GameSession } from '../core/session';
+import type { BoardCover } from './boardCover';
 import { describeEnemies, describePace, type EnemyInfo } from './enemyGuide';
 import { enemyIcon } from './icons';
-import { PHASE_GUARD_MS } from './phaseGuard';
-
-function node(tag: string, className: string, ...children: (Node | string)[]): HTMLElement {
-  const made = document.createElement(tag);
-  made.className = className;
-  made.append(...children);
-  return made;
-}
+import { mountSheet, node } from './sheet';
 
 function card(info: EnemyInfo): HTMLElement {
   const fact = (label: string, value: string) => node('span', 'fact', node('small', '', label), value);
@@ -25,25 +19,10 @@ function card(info: EnemyInfo): HTMLElement {
 /** 建設中に、次の敵の種類と数をボタンに出し、押すと特徴を盤面の上に開く。 */
 export function mountEnemySheet(
   session: GameSession,
-  { opener, sheet, list, close, title, board }: Readonly<Record<'opener' | 'sheet' | 'list' | 'close' | 'title' | 'board', HTMLElement>>,
+  { opener, sheet, list, close, title }: Readonly<Record<'opener' | 'sheet' | 'list' | 'close' | 'title', HTMLElement>>,
+  cover: BoardCover,
 ): void {
-  let guard = 0;
-  const setOpen = (open: boolean) => {
-    if (sheet.hidden === !open) return;
-    sheet.hidden = !open;
-    opener.setAttribute('aria-expanded', String(open));
-    window.clearTimeout(guard);
-    board.classList.remove('guarded');
-    if (open) {
-      sheet.scrollTop = 0;
-      close.focus({ preventScroll: true });
-      return;
-    }
-    if (sheet.contains(document.activeElement) || document.activeElement === document.body) opener.focus({ preventScroll: true });
-    // 閉じるための連打の2回目が、下にある盤面への建設にならないようにする。
-    board.classList.add('guarded');
-    guard = window.setTimeout(() => board.classList.remove('guarded'), PHASE_GUARD_MS);
-  };
+  const self = mountSheet({ opener, sheet, list, close }, cover);
 
   const render = () => {
     const enemies = describeEnemies(session.wave);
@@ -55,15 +34,11 @@ export function mountEnemySheet(
     list.replaceChildren(...enemies.map(card));
   };
 
-  opener.addEventListener('click', () => setOpen(sheet.hidden !== false));
   // 敵の説明以外に操作はないので、どこを押しても閉じる。
-  sheet.addEventListener('click', () => setOpen(false));
-  sheet.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') setOpen(false);
-  });
+  sheet.addEventListener('click', () => self.setOpen(false));
   session.subscribe((event) => {
     // 建設の操作や出撃をしたら、盤面の変化が見えるように閉じる。
-    setOpen(false);
+    self.setOpen(false);
     if (event.type === 'scene') render();
   });
   render();

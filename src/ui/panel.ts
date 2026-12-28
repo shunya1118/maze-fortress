@@ -5,13 +5,14 @@ import {
 import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
-import { WAVES } from '../core/waves';
 import {
   FACILITY_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, spellCost, toolMessage, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon } from './icons';
+import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
+import { mountStageSheet } from './stageSheet';
 
 /** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
 const PASSING_MS = 2000;
@@ -32,7 +33,9 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 }
 
 /** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。 */
-export function mountPanel(session: GameSession): void {
+export function mountPanel(
+  session: GameSession, { chooseStage, cover }: { readonly chooseStage: boolean; readonly cover: BoardCover },
+): void {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
   const button = (id: string) => element(id, HTMLButtonElement);
@@ -72,6 +75,11 @@ export function mountPanel(session: GameSession): void {
 
     text('castle-hp').textContent = String(session.castleHp);
     text('wave').textContent = String(session.waveNumber);
+    text('wave-total').textContent = `/${session.stage.waves.length}`;
+    // 戦闘中に選び直すと進行を失うので、建設中と決着後だけ押せる。
+    const selectable = phase === 'build' || phase === 'result';
+    button('stages').disabled = !selectable;
+    text('stage-name').textContent = `${session.stage.name}${selectable ? ' ▾' : ''}`;
     text('gold').textContent = String(state.gold + session.earnedGold);
     text('steps').textContent = String(steps);
     text('delta').textContent = change === null ? 'なし' : formatDelta(change);
@@ -92,9 +100,11 @@ export function mountPanel(session: GameSession): void {
 
     const count = (kind: FacilityKind) => [...state.facilities.values()].filter((k) => k === kind).length;
     const specials = owned.map((kind) => `、${FACILITY_NAME[kind]}${count(kind)}個`).join('');
+    const { rocks, beds } = state.field;
+    const terrain = `${rocks.size ? `岩${rocks.size}個、` : ''}${beds.size ? `花壇${beds.size}マス、` : ''}`;
     text('board').setAttribute(
       'aria-label',
-      `盤面。石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基、氷結塔${count('frost')}基${specials}、入口から城まで${steps}歩`,
+      `${session.stage.name}の盤面。${terrain}石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基、氷結塔${count('frost')}基${specials}、入口から城まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';
@@ -186,10 +196,15 @@ export function mountPanel(session: GameSession): void {
 
   mountEnemySheet(session, {
     opener: button('enemies'), sheet: text('enemy-sheet'), list: text('enemy-list'),
-    close: button('enemy-close'), title: text('enemy-title'), board: text('board'),
-  });
+    close: button('enemy-close'), title: text('enemy-title'),
+  }, cover);
 
-  text('wave-total').textContent = `/${WAVES.length}`;
+  const stages = mountStageSheet(session, {
+    opener: button('stages'), sheet: text('stage-sheet'), list: text('stage-list'), close: button('stage-close'),
+  }, cover);
+  button('choose').addEventListener('click', () => button('stages').click());
+
   render();
   show({ text: toolMessage(session.state, session.tool), rejected: false });
+  stages.setOpen(chooseStage);
 }

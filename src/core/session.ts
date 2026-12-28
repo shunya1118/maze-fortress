@@ -4,11 +4,12 @@ import {
 } from './battle';
 import { FixedStepClock } from './clock';
 import { addCount, isSpecialWall, ownedCount, type FacilityKind } from './facility';
-import { applyAction, startBuilding, type Action, type ActionResult, type GameState } from './game';
+import { applyAction, createGame, startBuilding, type Action, type ActionResult, type GameState } from './game';
 import type { Cell } from './grid';
 import { nextSeed } from './random';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from './rewards';
-import { CLEAR_GOLD, WAVES } from './waves';
+import { DEFAULT_STAGE, type Stage, type StageId } from './stages';
+import { CLEAR_GOLD } from './waves';
 
 /** 盤面をタップしたときの操作。施設の種類なら建設、remove なら撤去。 */
 export type Tool = FacilityKind | 'remove';
@@ -26,8 +27,8 @@ export type SessionEvent =
       readonly action: Action;
       readonly result: ActionResult;
     }
-  /** 出撃、次のWaveの建設、最初からのやり直し。盤面ごと表示を切り替える。 */
-  | { readonly type: 'scene'; readonly change: 'start' | 'retry' }
+  /** 出撃、最初からのやり直し、別のステージ、次のWaveの建設。盤面ごと表示を切り替える。 */
+  | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'stage' }
   | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
   /** 撃破・到達・決着・ボスの突進。 */
   | { readonly type: 'battle' }
@@ -63,22 +64,43 @@ export class GameSession {
   #progress = NEW_RUN;
   /** 今の挑戦の乱数シード。報酬の候補を決める。 */
   #seed: number;
+  /** 今の番号で出撃したか。使っていない番号は飛ばさない。 */
+  #seedUsed = false;
   #battle: BattleState | null = null;
   /** Wave 1に出撃したときの盤面。やり直すとここに戻る。 */
   #firstSortie: GameState | null = null;
   #paused = false;
   #speed: Speed = 1;
   #aiming: SpellKind | null = null;
+  #stage: Stage;
+  /** ステージごとの、守り切ったときの城のHPの最高。 */
+  readonly #records = new Map<StageId, number>();
   readonly #clock = new FixedStepClock();
   readonly #listeners = new Set<(event: SessionEvent) => void>();
 
-  constructor(state: GameState, seed = 0) {
+  /** state は stage の盤面で始めた状態。 */
+  constructor(state: GameState, seed = 0, stage: Stage = DEFAULT_STAGE) {
+    this.#stage = stage;
     this.#state = state;
     this.#seed = seed;
   }
 
   get state(): GameState {
     return this.#state;
+  }
+
+  get stage(): Stage {
+    return this.#stage;
+  }
+
+  /** 守り切ったときの城のHPの最高。まだなら undefined。 */
+  recordOf(id: StageId): number | undefined {
+    return this.#records.get(id);
+  }
+
+  /** やり直すと失うものがあるか。別のステージへ移る前に確かめる。 */
+  get inProgress(): boolean {
+    return this.phase !== 'result' && (this.waveNumber > 1 || this.#battle !== null || this.#state.history.length > 0);
   }
 
   get tool(): Tool {
@@ -102,11 +124,11 @@ export class GameSession {
   }
 
   get isLastWave(): boolean {
-    return this.waveNumber === WAVES.length;
+    return this.waveNumber === this.#stage.waves.length;
   }
 
   get wave() {
-    return WAVES[this.#progress.waveIndex]!;
+    return this.#stage.waves[this.#progress.waveIndex]!;
   }
 
   get seed(): number {
@@ -198,9 +220,11 @@ export class GameSession {
   startBattle(): void {
     if (this.#battle) return;
     if (this.#progress.waveIndex === 0) this.#firstSortie = this.#state;
+    this.#seedUsed = true;
     const { castleHp, mana, stats } = this.#progress;
+    const { field } = this.#state;
     this.#enter({ type: 'scene', change: 'start' }, this.#progress, this.#state, createBattle(
-      this.#state.facilities, this.#state.path, { stats, wave: this.wave, castleHp, mana },
+      this.#state.facilities, this.#state.path, { field, stats, wave: this.wave, castleHp, mana },
     ));
   }
 
@@ -230,10 +254,26 @@ export class GameSession {
     if (!this.#firstSortie) return;
     // 誤って進行を失わないように、戦闘中は停止してからだけ受け付ける。
     if (this.phase === 'battle' && !this.#paused) return;
-    this.#seed = nextSeed(this.#seed);
+    this.#renewSeed();
     // 特殊壁は報酬の手持ちだけなので、最初のWaveでは選べない。
     if (isSpecialWall(this.#tool)) this.#tool = 'wall';
     this.#enter({ type: 'scene', change: 'retry' }, NEW_RUN, this.#firstSortie, null);
+  }
+
+  /** ステージを選んで最初から始める。前のステージの配置、資金、報酬は持ち越さない。戦闘中は受け付けない。 */
+  enterStage(stage: Stage): void {
+    if (this.phase !== 'build' && this.phase !== 'result') return;
+    this.#stage = stage;
+    this.#renewSeed();
+    this.#firstSortie = null;
+    if (isSpecialWall(this.#tool)) this.#tool = 'wall';
+    this.#enter({ type: 'scene', change: 'stage' }, NEW_RUN, createGame(stage.gold, stage.field), null);
+  }
+
+  /** 次の挑戦の番号にする。まだ出撃していなければ、URLで指定した番号も含めてそのまま使う。 */
+  #renewSeed(): void {
+    if (this.#seedUsed) this.#seed = nextSeed(this.#seed);
+    this.#seedUsed = false;
   }
 
   togglePause(): void {
@@ -292,6 +332,9 @@ export class GameSession {
     const after = stepBattle(before);
     this.#battle = after;
     if (after.outcome !== 'fighting') this.#aiming = null;
+    if (after.outcome === 'victory' && this.isLastWave) {
+      this.#records.set(this.#stage.id, Math.max(after.castleHp, this.#records.get(this.#stage.id) ?? 0));
+    }
     if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome || charging !== this.charging) {
       this.#emit({ type: 'battle' });
     } else if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) {

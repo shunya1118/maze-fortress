@@ -1,4 +1,4 @@
-import { COLS, ROWS, type Cell } from '../core/grid';
+import type { Cell, Field } from '../core/grid';
 
 /** 盤外の装飾（洞窟と城の屋根・土台）に使う余白。単位はマス。 */
 const MARGIN_TOP = 0.8;
@@ -7,6 +7,7 @@ const MARGIN_SIDE = 0.25;
 
 /** 画面とマスの変換に必要な値。単位は渡された幅・高さと同じ。 */
 export interface BoardLayout {
+  readonly field: Field;
   readonly width: number;
   readonly height: number;
   readonly left: number;
@@ -20,16 +21,18 @@ export interface Point {
 }
 
 /** 盤面全体と余白が収まる最大のマスを選び、中央に置く。 */
-export function computeBoardLayout(width: number, height: number): BoardLayout {
-  const totalRows = ROWS + MARGIN_TOP + MARGIN_BOTTOM;
+export function computeBoardLayout(field: Field, width: number, height: number): BoardLayout {
+  const { cols, rows } = field;
+  const totalRows = rows + MARGIN_TOP + MARGIN_BOTTOM;
   const cellSize = Math.max(
     1,
-    Math.floor(Math.min(width / (COLS + MARGIN_SIDE * 2), height / totalRows)),
+    Math.floor(Math.min(width / (cols + MARGIN_SIDE * 2), height / totalRows)),
   );
   return {
+    field,
     width,
     height,
-    left: Math.round((width - cellSize * COLS) / 2),
+    left: Math.round((width - cellSize * cols) / 2),
     top: Math.round((height - cellSize * totalRows) / 2 + cellSize * MARGIN_TOP),
     cellSize,
   };

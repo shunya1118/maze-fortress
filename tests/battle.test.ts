@@ -5,7 +5,7 @@ import {
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
-import { cellIndex, type Cell } from '../src/core/grid';
+import { OPEN_FIELD, cellIndex, type Cell } from '../src/core/grid';
 import { BASE_STATS } from '../src/core/rewards';
 import { WAVES, createWave } from '../src/core/waves';
 import { at, buildAll, mustApply, row, seededRandom } from './helpers';
@@ -18,7 +18,7 @@ const GOBLIN = ENEMIES.goblin;
 const withArchers = (state: GameState, cells: readonly Cell[]) =>
   cells.reduce((current, cell) => mustApply(current, { type: 'build', facility: 'archer', cell }), state);
 const battleOf = (state: GameState, castleHp = CASTLE_MAX_HP) =>
-  createBattle(state.facilities, state.path, { stats: BASE_STATS, wave: WAVE, castleHp, mana: INITIAL_MANA });
+  createBattle(state.facilities, state.path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVE, castleHp, mana: INITIAL_MANA });
 
 function run(battle: BattleState, onStep?: (state: BattleState) => void): BattleState {
   let state = battle;
@@ -357,7 +357,7 @@ describe('ボス（鎧イノシシ）', () => {
   const boss = (cells: number, hp = BOSS_HP) => ({ id: 0, hp, progress: cells * UNITS_PER_CELL });
   const goblin = (cells: number) => ({ id: 1, hp: HP, progress: cells * UNITS_PER_CELL });
   const ready = (enemies: BattleState['enemies'], start = createGame()): BattleState => ({
-    ...createBattle(start.facilities, start.path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA }),
+    ...createBattle(start.facilities, start.path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA }),
     spawned: 2, enemies,
   });
   const cast = (state: BattleState, kind: SpellKind, cell: Cell): BattleState => {
@@ -409,7 +409,7 @@ describe('足止めの上限', () => {
   it('魔力の壁は4個まで効く', () => {
     const regen = (count: number) => createBattle(
       new Map(row(0, 0, count - 1).map((cell) => [cellIndex(cell), 'magic' as const])), createGame().path,
-      { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 },
+      { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 },
     ).manaRegen;
     expect([0, 1, 4, 5, 8].map(regen)).toEqual([2, 3, 6, 6, 6]);
   });
@@ -418,7 +418,7 @@ describe('足止めの上限', () => {
     const start = createGame();
     const wave = createWave({ kind, count: 1, hp: 5000, interval: 30 });
     const facilities = new Map(row(0, 0, 3).map((cell) => [cellIndex(cell), 'magic' as const]));
-    let state = createBattle(facilities, start.path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA });
+    let state = createBattle(facilities, start.path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA });
     // トルネードが効くうちは優先し、その後は、止まっていないときにブリザードを使う。
     while (state.outcome === 'fighting' && state.tick < 10_000) {
       const enemy = state.enemies[0];
@@ -500,7 +500,7 @@ describe('氷の壁', () => {
   it('遅い敵と速い敵が並んでも、到達と撃破を二重に数えない', () => {
     const { facilities, path } = mustApply(maze(), { type: 'remove', cell: at(8, 9) });
     const state = createBattle(new Map(facilities).set(cellIndex(at(8, 9)), 'ice'), path, {
-      stats: BASE_STATS, wave: { ...WAVE, spawns: WAVE.spawns.map((spawn) => ({ ...spawn, hp: 120 })) }, castleHp: CASTLE_MAX_HP, mana: 0,
+      stats: BASE_STATS, field: OPEN_FIELD, wave: { ...WAVE, spawns: WAVE.spawns.map((spawn) => ({ ...spawn, hp: 120 })) }, castleHp: CASTLE_MAX_HP, mana: 0,
     });
     const end = run(state, ({ spawned, kills, leaks, enemies }) =>
       expect(spawned).toBe(kills + leaks + enemies.length));
@@ -513,7 +513,7 @@ describe('魔力の壁', () => {
     const { facilities, path } = createGame();
     const placed = new Map(facilities);
     for (let x = 0; x < count; x++) placed.set(cellIndex(at(x, 1)), 'magic');
-    let state = createBattle(placed, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana });
+    let state = createBattle(placed, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana });
     for (let n = 0; n < seconds * TICKS_PER_SECOND; n++) state = stepBattle(state);
     return state.mana / MANA_UNITS;
   };
@@ -528,7 +528,7 @@ describe('ウルフ', () => {
   const PACK: Wave = { spawns: [{ kind: 'goblin', hp: 50, tick: 0 }, { kind: 'wolf', hp: 30, tick: 60 }] };
   const wolfBattle = (ices: readonly Cell[] = []): BattleState => ({
     ...createBattle(createGame().facilities, createGame().path, {
-      stats: BASE_STATS, wave: PACK, castleHp: CASTLE_MAX_HP, mana: 0,
+      stats: BASE_STATS, field: OPEN_FIELD, wave: PACK, castleHp: CASTLE_MAX_HP, mana: 0,
     }), ices,
   });
 
@@ -548,7 +548,7 @@ describe('ウルフ', () => {
 
   it('塔は、追い抜いたウルフを先に狙う', () => {
     const { facilities, path } = withArchers(createGame(), [at(5, 6)]);
-    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: PACK, castleHp: 20, mana: 0 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: PACK, castleHp: 20, mana: 0 });
     const enemies = [{ id: 0, hp: 50, progress: 6 * UNITS_PER_CELL }, { id: 1, hp: 30, progress: 6.5 * UNITS_PER_CELL }];
     expect(stepBattle({ ...battle, spawned: 2, enemies }).enemies.map(({ hp }) => hp)).toEqual([50, 20]);
   });
@@ -568,7 +568,7 @@ describe('砲塔', () => {
     const { facilities, path } = cells.reduce(
       (state, cell) => mustApply(state, { type: 'build', facility: 'cannon', cell }), start,
     );
-    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
     return { ...battle, spawned: COUNT, enemies };
   };
 
@@ -580,7 +580,7 @@ describe('砲塔', () => {
 
   it('P1: 直線の道で、ちょうど1マス後ろの敵を必ず巻き込む', () => {
     const { facilities, path } = mustApply(createGame(), { type: 'build', facility: 'cannon', cell: at(3, 0) });
-    let state = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVES[1]!, castleHp: CASTLE_MAX_HP, mana: 0 });
+    let state = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVES[1]!, castleHp: CASTLE_MAX_HP, mana: 0 });
     for (let n = 0; n < 193; n++) state = stepBattle(state);
     expect(state.shots).toHaveLength(1);
     const hit = state.enemies.filter(({ id }) => id === 3 || id === 6);
@@ -594,7 +594,7 @@ describe('砲塔', () => {
     const { facilities, path } = mustApply(maze, { type: 'build', facility: 'cannon', cell: at(8, 7) });
     const corner = 11 * UNITS_PER_CELL;
     expect(positionOnPath(path, corner)).toEqual(at(9, 6));
-    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
     const enemies = [corner + 960, corner - before].map((p, id) => ({ id, hp: HP, progress: p - GOBLIN.speed }));
     const next = stepBattle({ ...battle, spawned: COUNT, enemies });
     expect(next.enemies.map(({ hp }) => hp < HP)).toEqual([true, included]);
@@ -685,7 +685,7 @@ describe('氷結塔', () => {
 
   it('氷の壁や2基目と重なっても、速さは半分まで', () => {
     const { facilities, path } = place('frost', [at(5, 6), at(5, 5)]);
-    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
     const hit = stepBattle({ ...battle, ices: [at(3, 5), at(3, 6)], spawned: COUNT, enemies: [enemy(0, 5)] });
     expect(hit.shots).toHaveLength(2);
     expect(stepBattle(hit).enemies[0]!.progress - hit.enemies[0]!.progress).toBe(GOBLIN.speed / 2);
@@ -693,7 +693,7 @@ describe('氷結塔', () => {
 
   it('倒した敵は1回だけ数え、次の塔の標的にならない', () => {
     const { facilities, path } = place('archer', [at(5, 6)], place('frost', [at(3, 6)]));
-    const battle = createBattle(facilities, path, { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 });
     const next = stepBattle({ ...battle, spawned: COUNT, enemies: [enemy(0, 6, FROST.damage), enemy(1, 5.8, HP)] });
     expect(next).toMatchObject({ kills: 1, shots: [{ kind: 'frost' }, { kind: 'archer' }] });
     expect(next.enemies).toMatchObject([{ id: 1, hp: HP - FROST.damage - ARCHER.damage }]);
@@ -724,7 +724,7 @@ describe('スライム', () => {
   it('決めた刻みに出て、ゴブリンより遅く進み、城に1ダメージを与える', () => {
     const born = new Map<number, number>();
     const { facilities, path } = createGame();
-    const end = run(createBattle(facilities, path, { stats: BASE_STATS, wave: swarm, castleHp: CASTLE_MAX_HP, mana: 0 }),
+    const end = run(createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: swarm, castleHp: CASTLE_MAX_HP, mana: 0 }),
       ({ tick, enemies }) => enemies.forEach(({ id }) => born.has(id) || born.set(id, tick - 1)));
     expect([...born.values()]).toEqual(swarm.spawns.map(({ tick }) => tick));
     // 最後のスライムが15マスを毎秒0.8マスで進み終えた刻みに決着する。
@@ -735,7 +735,7 @@ describe('スライム', () => {
     const wave = createWave({ kind: 'orc', count: 1, hp: 500, interval: 30 }, { kind: 'goblin', count: 1, hp: 50, interval: 18 });
     const { facilities, path } = createGame();
     const hp: number[] = [];
-    const end = run(createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 }),
+    const end = run(createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 }),
       ({ castleHp }) => hp.at(-1) !== castleHp && hp.push(castleHp));
     expect(hp).toEqual([20, 18, 14]);
     expect(end.tick).toBe(Math.ceil((15 * UNITS_PER_CELL) / ENEMIES.orc.speed));
@@ -747,7 +747,7 @@ describe('スライム', () => {
       { kind: 'orc', hp: 600, tick: 0 }, { kind: 'orc', hp: 600, tick: 30 }, { kind: 'goblin', hp: 180, tick: 60 },
     ]);
     const { facilities, path } = createGame();
-    let state = createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+    let state = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
     while (state.enemies.length === 0) state = stepBattle(state);
     const start = state.enemies[0]!.progress;
     for (let n = 0; n < TICKS_PER_SECOND; n++) state = stepBattle(state);
@@ -767,7 +767,7 @@ describe('報酬による強化', () => {
   const upgraded = (stats: Partial<typeof BASE_STATS>, towers: readonly Cell[], cells: number): BattleState => {
     const { facilities, path } = withArchers(createGame(), towers);
     const battle = createBattle(facilities, path, {
-      stats: { ...BASE_STATS, ...stats }, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: METEOR.cost,
+      stats: { ...BASE_STATS, ...stats }, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: METEOR.cost,
     });
     return { ...battle, spawned: COUNT, enemies: [{ id: 0, hp: 50, progress: cells * UNITS_PER_CELL }] };
   };

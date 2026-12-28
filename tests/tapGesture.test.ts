@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, createGame } from '../src/core/game';
-import type { Cell } from '../src/core/grid';
+import { OPEN_FIELD, type Cell } from '../src/core/grid';
 import type { Point } from '../src/game/boardLayout';
 import { TapGesture, type PointerInput } from '../src/game/tapGesture';
 import { rejectMessage } from '../src/ui/messages';
@@ -12,11 +12,11 @@ const OUTSIDE = at(-1, 7);
 const centerOf = ({ x, y }: Cell) => ({ x: x + 0.5, y: y + 0.5 });
 const mouse = (cell: Cell, button = LEFT): PointerInput => ({
   id: 0, button, wasTouch: false, wasCanceled: false, cell, position: centerOf(cell), time: 0,
-  inView: true, tracing: true,
+  inView: true, tracing: true, field: OPEN_FIELD,
 });
 const touch = (cell: Cell, id = 1): PointerInput => ({
   id, button: 0, wasTouch: true, wasCanceled: false, cell, position: centerOf(cell), time: 0,
-  inView: true, tracing: true,
+  inView: true, tracing: true, field: OPEN_FIELD,
 });
 
 describe('TapGesture', () => {

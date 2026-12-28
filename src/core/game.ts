@@ -1,7 +1,7 @@
 import {
   FACILITY_COST, NO_FACILITIES, addCount, type Facilities, type FacilityCounts, type FacilityKind,
 } from './facility';
-import { CASTLE, ENTRANCE, cellIndex, isInside, sameCell, type Cell } from './grid';
+import { OPEN_FIELD, cellIndex, isInside, sameCell, type Cell, type Field } from './grid';
 import { findPath, stepCount } from './path';
 
 export const INITIAL_GOLD = 200;
@@ -18,6 +18,7 @@ export interface Snapshot {
 }
 
 export interface GameState extends Snapshot {
+  readonly field: Field;
   /** この建設を始めた時点の盤面。「リセット」で戻る先。 */
   readonly start: Snapshot;
   /** 直前の成功操作による歩数の変化。初期状態とリセット直後は null。 */
@@ -38,6 +39,8 @@ export type RejectReason =
   | 'outside'
   | 'entrance'
   | 'castle'
+  | 'rock'
+  | 'bed'
   | 'occupied'
   | 'empty'
   | 'insufficient-gold'
@@ -56,17 +59,17 @@ export type ActionResult =
   | { readonly ok: true; readonly state: GameState; readonly skipped?: readonly Skip[] }
   | { readonly ok: false; readonly reason: RejectReason };
 
-export function createGame(initialGold: number = INITIAL_GOLD): GameState {
+export function createGame(initialGold: number = INITIAL_GOLD, field: Field = OPEN_FIELD): GameState {
   const facilities: Facilities = new Map<number, FacilityKind>();
-  const path = findPath(facilities);
+  const path = findPath(field, facilities);
   if (!path) throw new Error('初期盤面に経路がありません');
-  return startBuilding({ facilities, gold: initialGold, path, stock: NO_FACILITIES, bought: NO_FACILITIES });
+  return startBuilding({ field, facilities, gold: initialGold, path, stock: NO_FACILITIES, bought: NO_FACILITIES });
 }
 
 /** 渡した盤面を起点に建設を始める。それ以前の操作は戻せない。 */
-export function startBuilding({ facilities, gold, path, stock, bought }: Snapshot): GameState {
+export function startBuilding({ field, facilities, gold, path, stock, bought }: Snapshot & Pick<GameState, 'field'>): GameState {
   const start: Snapshot = { facilities, gold, path, stock, bought };
-  return { ...start, start, stepDelta: null, history: [] };
+  return { field, ...start, start, stepDelta: null, history: [] };
 }
 
 /**
@@ -86,7 +89,7 @@ export function applyAction(state: GameState, action: Action): ActionResult {
     case 'undo':
       return undo(state);
     case 'reset':
-      return { ok: true, state: startBuilding(state.start) };
+      return { ok: true, state: startBuilding({ field: state.field, ...state.start }) };
   }
 }
 
@@ -103,8 +106,9 @@ export function canAfford(state: GameState, facility: FacilityKind): boolean {
 }
 
 function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResult {
-  const reason = rejectFixedCell(cell);
+  const reason = rejectFixedCell(state.field, cell);
   if (reason) return reject(reason);
+  if (state.field.beds.has(cellIndex(cell))) return reject('bed');
   const current = state.facilities.get(cellIndex(cell));
   // 石壁だけは、塔や特殊壁へ直接建て替えられる。塔を誤って失わないように、ほかは撤去してから置く。
   if (current && (current !== 'wall' || facility === 'wall')) return reject('occupied');
@@ -120,10 +124,10 @@ function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResu
 }
 
 function remove(state: GameState, cell: Cell): ActionResult {
-  const reason = rejectFixedCell(cell);
+  const reason = rejectFixedCell(state.field, cell);
   if (reason) return reject(reason);
   const facility = state.facilities.get(cellIndex(cell));
-  if (!facility) return reject('empty');
+  if (!facility) return reject(state.field.beds.has(cellIndex(cell)) ? 'bed' : 'empty');
 
   const facilities = new Map(state.facilities);
   facilities.delete(cellIndex(cell));
@@ -175,6 +179,7 @@ function undo(state: GameState): ActionResult {
     ok: true,
     state: {
       ...previous,
+      field: state.field,
       start: state.start,
       stepDelta: stepCount(previous.path) - stepCount(state.path),
       history: state.history.slice(0, -1),
@@ -184,7 +189,7 @@ function undo(state: GameState): ActionResult {
 
 /** 候補盤面に経路があるときだけ、盤面・残高・手持ち・経路・履歴をまとめて更新する。 */
 function commit(state: GameState, next: Omit<Snapshot, 'path'>): ActionResult {
-  const path = findPath(next.facilities);
+  const path = findPath(state.field, next.facilities);
   if (!path) return reject('blocked');
   const snapshot: Snapshot = {
     facilities: state.facilities,
@@ -197,6 +202,7 @@ function commit(state: GameState, next: Omit<Snapshot, 'path'>): ActionResult {
     ok: true,
     state: {
       ...next,
+      field: state.field,
       path,
       start: state.start,
       stepDelta: stepCount(path) - stepCount(state.path),
@@ -205,10 +211,11 @@ function commit(state: GameState, next: Omit<Snapshot, 'path'>): ActionResult {
   };
 }
 
-function rejectFixedCell(cell: Cell): RejectReason | null {
-  if (!isInside(cell)) return 'outside';
-  if (sameCell(cell, ENTRANCE)) return 'entrance';
-  if (sameCell(cell, CASTLE)) return 'castle';
+function rejectFixedCell(field: Field, cell: Cell): RejectReason | null {
+  if (!isInside(field, cell)) return 'outside';
+  if (sameCell(cell, field.entrance)) return 'entrance';
+  if (sameCell(cell, field.castle)) return 'castle';
+  if (field.rocks.has(cellIndex(cell))) return 'rock';
   return null;
 }
 

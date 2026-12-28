@@ -3,17 +3,33 @@ export interface Cell {
   readonly y: number;
 }
 
-export const COLS = 10;
-export const ROWS = 16;
-export const ENTRANCE: Cell = { x: 4, y: 0 };
-export const CASTLE: Cell = { x: 4, y: 15 };
+/** 盤面の最大の広さ。スマホの縦画面で押せる大きさを保つための上限。 */
+export const MAX_COLS = 10;
+export const MAX_ROWS = 16;
+
+/** ステージごとの地形。建設や戦闘では変わらない。 */
+export interface Field {
+  readonly cols: number;
+  readonly rows: number;
+  readonly entrance: Cell;
+  readonly castle: Cell;
+  /** 最初からある岩のマス番号。敵は通れず、撤去も建て替えもできない。 */
+  readonly rocks: ReadonlySet<number>;
+  /** 花壇のマス番号。敵は通れるが、何も置けない。 */
+  readonly beds: ReadonlySet<number>;
+}
+
+/** 何もない、最大の広さの盤面。 */
+export const OPEN_FIELD: Field = {
+  cols: MAX_COLS, rows: MAX_ROWS, entrance: { x: 4, y: 0 }, castle: { x: 4, y: 15 }, rocks: new Set(), beds: new Set(),
+};
 
 export function sameCell(a: Cell, b: Cell): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
-export function isInside({ x, y }: Cell): boolean {
-  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < COLS && y >= 0 && y < ROWS;
+export function isInside({ cols, rows }: Field, { x, y }: Cell): boolean {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < cols && y >= 0 && y < rows;
 }
 
 /** from から to の方へまっすぐ並ぶマス。縦と横のうち、離れている方に伸ばす。同じだけ離れていれば横にする。 */
@@ -27,11 +43,11 @@ export function lineCells(from: Cell, to: Cell): readonly Cell[] {
     : { x: from.x, y: from.y + Math.sign(dy) * i }));
 }
 
-/** 盤内のセルを一意な番号にする。盤外のセルには使わない。 */
+/** 盤内のセルを一意な番号にする。番号は盤面の広さによらない。盤外のセルには使わない。 */
 export function cellIndex({ x, y }: Cell): number {
-  return y * COLS + x;
+  return y * MAX_COLS + x;
 }
 
 export function cellAt(index: number): Cell {
-  return { x: index % COLS, y: Math.floor(index / COLS) };
+  return { x: index % MAX_COLS, y: Math.floor(index / MAX_COLS) };
 }

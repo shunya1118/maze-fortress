@@ -1,5 +1,6 @@
 import type * as Phaser from 'phaser';
 import { describe, expect, it } from 'vitest';
+import { OPEN_FIELD } from '../src/core/grid';
 import { CASTLE_MAX_HP, UNITS_PER_CELL, createBattle, type Enemy } from '../src/core/battle';
 import { createGame } from '../src/core/game';
 import { BASE_STATS } from '../src/core/rewards';
@@ -42,10 +43,10 @@ function fakeScene() {
 }
 
 describe('重なった敵のHPバー（P2）', () => {
-  const layout = computeBoardLayout(390, 697);
+  const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
   const { facilities, path } = createGame();
   const wave = createWave({ kind: 'slime', count: 1, hp: 60, interval: 14 }, { kind: 'wolf', count: 1, hp: 140, interval: 18 });
-  const battle = createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+  const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
   /** レビューの場面。先に出たHP 1/60のスライムと、後から出たHP 137/140のウルフ。 */
   const render = (wolfProgress: number) => {
     const { scene, bars, depths } = fakeScene();
@@ -69,10 +70,10 @@ describe('重なった敵のHPバー（P2）', () => {
 });
 
 describe('停止中に魔法を狙うときの敵の位置（M4 トルネード P2）', () => {
-  const layout = computeBoardLayout(390, 697);
+  const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
   const { facilities, path } = createGame();
   const wave = createWave({ kind: 'goblin', count: 1, hp: 50, interval: 24 });
-  const battle = createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+  const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
   const at = (cells: number) => ({ ...battle, enemies: [{ id: 0, hp: 50, progress: cells * UNITS_PER_CELL }] });
 
   /** 11マス目から6マス目へ押し戻され、滑り始めたところで止まった画面。 */
@@ -103,10 +104,10 @@ describe('停止中に魔法を狙うときの敵の位置（M4 トルネード 
 });
 
 describe('魔法を狙うときのボスの中心（M4 ボス P2）', () => {
-  const layout = computeBoardLayout(390, 697);
+  const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
   const { facilities, path } = createGame();
   const wave = createWave({ kind: 'boar', count: 1, hp: 1000, interval: 30 }, { kind: 'goblin', count: 1, hp: 50, interval: 30 });
-  const battle = createBattle(facilities, path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+  const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
   const boss = (cells: number, hp: number) => ({ id: 0, hp, progress: cells * UNITS_PER_CELL });
   const rowOf = (y: number) => (y - cellCenter(layout, { x: 4, y: 0 }).y) / layout.cellSize;
 

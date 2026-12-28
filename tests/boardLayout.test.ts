@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { COLS, ROWS, isInside } from '../src/core/grid';
+import { OPEN_FIELD, isInside } from '../src/core/grid';
 import { cellCenter, computeBoardLayout, pointToCell } from '../src/game/boardLayout';
-import { at } from './helpers';
+import { COLS, ROWS, at } from './helpers';
 
 // 盤面領域の大きさ。CSS px、高解像度の実ピクセル、横長、極小を含む。
 const SIZES = [[375, 520], [390, 690], [1170, 2070], [750, 1040], [800, 300], [120, 90]] as const;
 
 describe.each(SIZES)('盤面領域 %i×%i', (width, height) => {
-  const layout = computeBoardLayout(width, height);
+  const layout = computeBoardLayout(OPEN_FIELD, width, height);
   const { left, top, cellSize } = layout;
   const right = left + cellSize * COLS;
   const bottom = top + cellSize * ROWS;
@@ -34,9 +34,9 @@ describe.each(SIZES)('盤面領域 %i×%i', (width, height) => {
 
   it('盤面の縁のすぐ外は盤外になる', () => {
     const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
-    expect(isInside(pointToCell(layout, { x: left - 0.01, y: middle.y }))).toBe(false);
-    expect(isInside(pointToCell(layout, { x: right, y: middle.y }))).toBe(false);
-    expect(isInside(pointToCell(layout, { x: middle.x, y: top - 0.01 }))).toBe(false);
-    expect(isInside(pointToCell(layout, { x: middle.x, y: bottom }))).toBe(false);
+    expect(isInside(OPEN_FIELD, pointToCell(layout, { x: left - 0.01, y: middle.y }))).toBe(false);
+    expect(isInside(OPEN_FIELD, pointToCell(layout, { x: right, y: middle.y }))).toBe(false);
+    expect(isInside(OPEN_FIELD, pointToCell(layout, { x: middle.x, y: top - 0.01 }))).toBe(false);
+    expect(isInside(OPEN_FIELD, pointToCell(layout, { x: middle.x, y: bottom }))).toBe(false);
   });
 });

@@ -2,9 +2,10 @@ import * as Phaser from 'phaser';
 import { CANNON, FROST, ICE, SPELLS, THORN } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
 import type { ActionResult } from '../core/game';
-import { cellIndex, sameCell, type Cell } from '../core/grid';
+import { OPEN_FIELD, cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
-import { SHORT_REASON, formatDelta } from '../ui/messages';
+import type { BoardCover } from '../ui/boardCover';
+import { formatDelta, previewReason } from '../ui/messages';
 import { BattleView, SPELL_COLOR } from './BattleView';
 import { drawBoard } from './boardArt';
 import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, type BoardLayout, type Point } from './boardLayout';
@@ -27,8 +28,9 @@ function sameCells(a: readonly Cell[] | null, b: readonly Cell[] | null): boolea
 /** 盤面の描画、マスへのタップ・マウス操作、戦闘の時間進行を担当する。 */
 export class BoardScene extends Phaser.Scene {
   readonly #session: GameSession;
+  readonly #cover: BoardCover;
   readonly #reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  #layout: BoardLayout = computeBoardLayout(1, 1);
+  #layout: BoardLayout = computeBoardLayout(OPEN_FIELD, 1, 1);
   #board!: Phaser.GameObjects.Image;
   #arrows!: Phaser.GameObjects.Graphics;
   #overlay!: Phaser.GameObjects.Graphics;
@@ -38,9 +40,10 @@ export class BoardScene extends Phaser.Scene {
   #hovered: readonly Cell[] | null = null;
   #popup: Phaser.GameObjects.Text | null = null;
 
-  constructor(session: GameSession) {
+  constructor(session: GameSession, cover: BoardCover) {
     super('board');
     this.#session = session;
+    this.#cover = cover;
   }
 
   create(): void {
@@ -62,8 +65,11 @@ export class BoardScene extends Phaser.Scene {
     this.game.events.on(Phaser.Core.Events.HIDDEN, this.#onHidden, this);
     this.game.events.on(Phaser.Core.Events.VISIBLE, this.#onVisible, this);
     const unsubscribe = this.#session.subscribe((event) => this.#onSessionEvent(event));
+    // 説明や一覧を開いたら、押している途中の指を後で離しても確定させない。
+    const uncover = this.#cover.onCover(() => this.#cancelPointer());
     this.events.once('shutdown', () => {
       unsubscribe();
+      uncover();
       this.scale.off('resize', this.#relayout, this);
       this.game.events.off(Phaser.Core.Events.BLUR, this.#abandonPointers, this);
       this.game.events.off(Phaser.Core.Events.HIDDEN, this.#onHidden, this);
@@ -141,7 +147,7 @@ export class BoardScene extends Phaser.Scene {
   #toInput(pointer: Phaser.Input.Pointer): PointerInput {
     const { id, button, wasTouch, wasCanceled } = pointer;
     return {
-      id, button, wasTouch, wasCanceled, time: performance.now(),
+      field: this.#layout.field, id, button, wasTouch, wasCanceled, time: performance.now(),
       cell: pointToCell(this.#layout, pointer), position: pointToGrid(this.#layout, pointer),
       inView: this.#isBoardVisibleAt(pointer),
       // なぞるのは建設だけ。魔法を、押したマスと違う場所や盤外で離して使わないようにする。
@@ -171,8 +177,10 @@ export class BoardScene extends Phaser.Scene {
     switch (event.type) {
       case 'scene':
         this.#onSceneChange();
+        // ステージが変わると、マスの大きさと位置も変わる。
+        if (event.change === 'stage') this.#relayout();
         // 報酬のボタンは盤面に重なっているので、連打の2回目が建設にならないようにする。
-        if (event.change === 'next') this.#gesture.phaseChanged(performance.now());
+        if (event.change === 'next' || event.change === 'stage') this.#gesture.phaseChanged(performance.now());
         return;
       case 'tool':
       case 'control':
@@ -212,7 +220,7 @@ export class BoardScene extends Phaser.Scene {
 
   #relayout(): void {
     const { width, height } = this.scale;
-    this.#layout = computeBoardLayout(width, height);
+    this.#layout = computeBoardLayout(this.#session.state.field, width, height);
     this.#gesture.cancel();
     this.#hovered = null;
     this.#clearPopup();
@@ -307,7 +315,7 @@ export class BoardScene extends Phaser.Scene {
 
   /** 予告の文。なぞっているときは、置ける数と資金の増減も出す。 */
   #previewText(cells: readonly Cell[], result: ActionResult): string | undefined {
-    if (!result.ok) return SHORT_REASON[result.reason];
+    if (!result.ok) return previewReason(result.reason, this.#session.tool === 'remove');
     const steps = `${formatDelta(result.state.stepDelta ?? 0)}歩`;
     if (cells.length === 1) return steps;
     const gold = result.state.gold - this.#session.state.gold;

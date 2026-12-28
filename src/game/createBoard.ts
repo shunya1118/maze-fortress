@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import type { GameSession } from '../core/session';
+import type { BoardCover } from '../ui/boardCover';
 import { BoardScene } from './BoardScene';
 
 /** 端末の実ピクセルに合わせた大きさと、CSS上の大きさへ戻す倍率を求める。 */
@@ -12,7 +13,7 @@ function measure(container: HTMLElement) {
   };
 }
 
-export function createBoard(container: HTMLElement, session: GameSession): Phaser.Game {
+export function createBoard(container: HTMLElement, session: GameSession, cover: BoardCover): Phaser.Game {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: container,
@@ -20,7 +21,7 @@ export function createBoard(container: HTMLElement, session: GameSession): Phase
     banner: false,
     audio: { noAudio: true },
     scale: { mode: Phaser.Scale.NONE, ...measure(container) },
-    scene: new BoardScene(session),
+    scene: new BoardScene(session, cover),
   });
 
   // 画面回転、ウィンドウ変更、アドレスバーの伸縮で盤面領域が変わるたびに合わせ直す。

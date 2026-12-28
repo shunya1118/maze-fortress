@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, createGame, type Action, type GameState } from '../src/core/game';
-import { CASTLE, ENTRANCE, cellIndex, type Cell } from '../src/core/grid';
+import { cellIndex, type Cell } from '../src/core/grid';
 import { previewMarks } from '../src/game/previewMarks';
-import { at, buildAll, row } from './helpers';
+import { CASTLE, ENTRANCE, at, buildAll, row } from './helpers';
 
 const marksOf = (state: GameState, cells: readonly Cell[], action: Action) =>
   previewMarks(cells, applyAction(state, action)).map(({ mark }) => mark);

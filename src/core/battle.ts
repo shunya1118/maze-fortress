@@ -1,4 +1,4 @@
-import { cellAt, isInside, type Cell } from './grid';
+import { cellAt, isInside, type Cell, type Field } from './grid';
 import { stepCount } from './path';
 import { isTower, type Facilities, type FacilityKind, type TowerKind } from './facility';
 
@@ -181,6 +181,8 @@ export interface BattleStats {
 }
 
 export interface BattleSetup {
+  /** 魔法を使える範囲を決める地形。 */
+  readonly field: Field;
   readonly stats: BattleStats;
   readonly wave: Wave;
   readonly castleHp: number;
@@ -213,12 +215,13 @@ export interface BattleState extends BattleSetup {
 export function createBattle(
   facilities: Facilities,
   path: readonly Cell[],
-  { stats, wave, castleHp, mana }: BattleSetup,
+  { field, stats, wave, castleHp, mana }: BattleSetup,
 ): BattleState {
   // 置いた順番で結果が変わらないように、マスの順に並べる。
   const placed = [...facilities].sort(([a], [b]) => a - b).map(([index, kind]) => ({ kind, cell: cellAt(index) }));
   const cellsOf = (target: FacilityKind) => placed.filter(({ kind }) => kind === target).map(({ cell }) => cell);
   return {
+    field,
     stats,
     wave,
     mana,
@@ -252,7 +255,7 @@ export type CastResult =
 export function castSpell(state: BattleState, kind: SpellKind, cell: Cell): CastResult {
   const { cost } = SPELLS[kind];
   if (state.outcome !== 'fighting') return { ok: false, reason: 'not-fighting' };
-  if (!isInside(cell)) return { ok: false, reason: 'outside' };
+  if (!isInside(state.field, cell)) return { ok: false, reason: 'outside' };
   if (state.mana < cost) return { ok: false, reason: 'insufficient-mana' };
   return {
     ok: true,
@@ -299,6 +302,7 @@ export function stepBattle(state: BattleState): BattleState {
   const killed = marching.filter(({ id }) => !alive.has(id));
 
   return {
+    field: state.field,
     stats: state.stats,
     thorns: state.thorns,
     ices: state.ices,

@@ -14,10 +14,10 @@
           <span class="stat-label">城のHP</span>
           <span class="stat-value"><i class="heart" aria-hidden="true">♥</i><b id="castle-hp"></b></span>
         </div>
-        <div class="stat">
-          <span class="stat-label">Wave</span>
-          <span class="stat-value"><b id="wave"></b><small id="wave-total"></small></span>
-        </div>
+        <button type="button" id="stages" class="stat" aria-expanded="false" aria-controls="stage-sheet">
+          <span class="stat-label" id="stage-name"></span>
+          <span class="stat-value"><small>Wave</small><b id="wave"></b><small id="wave-total"></small></span>
+        </button>
         <div class="stat">
           <span class="stat-label">資金</span>
           <span class="stat-value"><i class="coin" aria-hidden="true"></i><b id="gold"></b><small>G</small></span>
@@ -47,12 +47,19 @@
           <div id="rewards" class="rewards" role="group" aria-label="報酬を1つ選ぶ"></div>
           <p id="seed" class="seed"></p>
         </div>
-        <div id="enemy-sheet" class="enemy-sheet" role="dialog" aria-labelledby="enemy-title" hidden>
-          <div class="enemy-head">
+        <div id="stage-sheet" class="sheet" role="dialog" aria-labelledby="stage-title" hidden>
+          <div class="sheet-head">
+            <h2 id="stage-title">庭を選ぶ</h2>
+            <button type="button" id="stage-close">閉じる</button>
+          </div>
+          <div id="stage-list" class="sheet-list"></div>
+        </div>
+        <div id="enemy-sheet" class="sheet" role="dialog" aria-labelledby="enemy-title" hidden>
+          <div class="sheet-head">
             <h2 id="enemy-title"></h2>
             <button type="button" id="enemy-close">閉じる</button>
           </div>
-          <ul id="enemy-list"></ul>
+          <ul id="enemy-list" class="sheet-list"></ul>
         </div>
       </div>
 
@@ -80,7 +87,8 @@
           <p class="hint">1つ受け取ると、次のWaveの準備に進みます</p>
         </div>
         <div class="controls" data-phase="result">
-          <button type="button" id="continue" class="primary">もう一度（Wave 1から）</button>
+          <button type="button" id="continue">もう一度<small>同じ配置でWave 1から</small></button>
+          <button type="button" id="choose" class="primary">庭を選ぶ</button>
         </div>
       </footer>
     </main>

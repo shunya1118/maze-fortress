@@ -7,7 +7,6 @@ import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
 import { REWARDS, type RewardId } from '../core/rewards';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
-import { WAVES } from '../core/waves';
 import { ENEMY_NAME, ENEMY_ORDER, describeEnemies } from './enemyGuide';
 
 export interface Message {
@@ -26,6 +25,13 @@ export const SHORT_REASON: Partial<Record<RejectReason, string>> = {
   'no-stock': '手持ちなし',
 };
 
+/** 盤面の予告に出す理由。なぞった結果の案内には、直せない岩と花壇は書かない。 */
+export function previewReason(reason: RejectReason, removing = false): string | undefined {
+  if (reason === 'rock') return '岩は動かせない';
+  if (reason === 'bed') return removing ? '花壇は撤去できない' : '花壇には置けない';
+  return SHORT_REASON[reason];
+}
+
 export function rejectMessage(reason: RejectReason, action?: Action): string {
   switch (reason) {
     case 'outside':
@@ -34,6 +40,10 @@ export function rejectMessage(reason: RejectReason, action?: Action): string {
       return '入口は変更できません';
     case 'castle':
       return '城は変更できません';
+    case 'rock':
+      return '岩は動かせません';
+    case 'bed':
+      return action?.type.startsWith('remove') ? '花壇は撤去できません' : '花壇には何も置けません';
     case 'occupied':
       return 'ここにはもう施設があります';
     case 'empty':
@@ -166,9 +176,9 @@ function describeWave(wave: Wave, kinds: readonly EnemyKind[] = ENEMY_ORDER): st
 }
 
 /** 次のWaveの敵の数。報酬の名前と並べても1行に収まるように、種類は初めて出るものだけを書く。 */
-function nextWave(waveNumber: number): string {
-  const wave = WAVES[waveNumber - 1]!;
-  const seen = new Set(WAVES.slice(0, waveNumber - 1).flatMap(({ spawns }) => spawns.map(({ kind }) => kind)));
+function nextWave({ stage: { waves }, waveNumber }: GameSession): string {
+  const wave = waves[waveNumber - 1]!;
+  const seen = new Set(waves.slice(0, waveNumber - 1).flatMap(({ spawns }) => spawns.map(({ kind }) => kind)));
   const fresh = describeWave(wave, ENEMY_ORDER.filter((kind) => !seen.has(kind)));
   return `${wave.spawns.length}体${fresh ? `（${fresh}）` : ''}`;
 }
@@ -179,7 +189,9 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
     case 'start':
       return `Wave ${waveNumber}：${describeWave(wave)}`;
     case 'next':
-      return `${describeReward(event.reward, session.stats).name}！ 次は${nextWave(waveNumber)}`;
+      return `${describeReward(event.reward, session.stats).name}！ 次は${nextWave(session)}`;
+    case 'stage':
+      return `${session.stage.name}：${session.stage.hint}`;
     case 'retry':
       return 'Wave 1に戻りました。配置は残っています';
   }

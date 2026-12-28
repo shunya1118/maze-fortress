@@ -1,7 +1,10 @@
 import { expect } from 'vitest';
 import { applyAction, type Action, type GameState } from '../src/core/game';
 import type { BlockedCells } from '../src/core/path';
-import { CASTLE, COLS, ENTRANCE, ROWS, cellIndex, isInside, type Cell } from '../src/core/grid';
+import { OPEN_FIELD, cellIndex, isInside, type Cell } from '../src/core/grid';
+
+/** 広さや入口などの指定がないテストで使う、何もない盤面。 */
+export const { cols: COLS, rows: ROWS, entrance: ENTRANCE, castle: CASTLE } = OPEN_FIELD;
 
 export const at = (x: number, y: number): Cell => ({ x, y });
 
@@ -22,7 +25,7 @@ export function expectValidPath(path: readonly Cell[], walls: BlockedCells): voi
   expect(path[0]).toEqual(ENTRANCE);
   expect(path.at(-1)).toEqual(CASTLE);
   path.forEach((cell, i) => {
-    expect(isInside(cell)).toBe(true);
+    expect(isInside(OPEN_FIELD, cell)).toBe(true);
     expect(walls.has(cellIndex(cell))).toBe(false);
     const next = path[i + 1];
     if (next) expect(Math.abs(cell.x - next.x) + Math.abs(cell.y - next.y)).toBe(1);
