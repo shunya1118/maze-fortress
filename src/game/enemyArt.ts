@@ -6,7 +6,7 @@ export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
 export type EnemyLook = (typeof ENEMY_LOOKS)[number];
 
 /** 盤面に出す大きさ。1なら、絵の1マス分が盤面の1マスになる。 */
-export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, boar: 1.4 };
+export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, boar: 1.4, mole: 1.4 };
 /** 盤面に出す絵の範囲。中心をマスの中心に合わせるので、どの敵も同じにする。 */
 const BOARD_BOX: Box = { x: 0, y: 0, size: 164 };
 /** 盤面の絵の一辺。単位はマス。 */
@@ -19,22 +19,23 @@ const ICON_BOX: Readonly<Record<EnemyKind, Box>> = {
   slime: { x: 3, y: 6, size: 104 },
   orc: { x: 2, y: -6, size: 122 },
   boar: { x: 4, y: -2, size: 146 },
+  mole: { x: 2, y: -4, size: 124 },
 };
 
-const ART: Readonly<Record<EnemyKind, (pen: Pen, charging: boolean) => void>> = {
-  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, boar: drawBoar,
+const ART: Readonly<Record<EnemyKind, (pen: Pen, changed: boolean) => void>> = {
+  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, boar: drawBoar, mole: drawMole,
 };
 
-/** 遅い敵は水色にし、止まった敵は足元も凍らせる。 */
-function enemyArt(kind: EnemyKind, look: EnemyLook, charging: boolean): Art {
+/** 遅い敵は水色にし、止まった敵は足元も凍らせる。changed は、突進中や潜っている間のボスの姿。 */
+function enemyArt(kind: EnemyKind, look: EnemyLook, changed: boolean): Art {
   return (pen) => {
-    ART[kind](pen, charging);
+    ART[kind](pen, changed);
     if (look === 'normal') return;
-    // 描いた部分だけに色を重ねる。突進中の赤さは、遅くなっていても分かるように残す。
+    // 描いた部分だけに色を重ねる。ボスの変わった姿は、遅くなっていても分かるように残す。
     // 止まった敵は足元の氷でも分かるので、重なっても種類が分かるように元の色を多く残す。
     pen.ctx.save();
     pen.ctx.globalCompositeOperation = 'source-atop';
-    pen.path('M-100 -100 H100 V100 H-100Z', '#8cdcfa', charging || look === 'frozen' ? 0.28 : 0.5);
+    pen.path('M-100 -100 H100 V100 H-100Z', '#8cdcfa', changed || look === 'frozen' ? 0.28 : 0.5);
     pen.ctx.restore();
     if (look === 'chilled') return;
     // 群れで重なっても種類が分かるように、顔は隠さず足元だけを氷で覆う。
@@ -44,9 +45,9 @@ function enemyArt(kind: EnemyKind, look: EnemyLook, charging: boolean): Art {
 }
 
 /** 盤面に出す敵の絵を、s四方の領域に描く。 */
-export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, look: EnemyLook, charging = false): void {
+export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, look: EnemyLook, changed = false): void {
   const color = look === 'normal' ? PAPER : '#e3f6ff';
-  ctx.drawImage(cutOut(s, BOARD_BOX, enemyArt(kind, look, charging), { color }), 0, 0);
+  ctx.drawImage(cutOut(s, BOARD_BOX, enemyArt(kind, look, changed), { color }), 0, 0);
 }
 
 export function drawEnemyIcon(ctx: Context, s: number, kind: EnemyKind): void {
@@ -170,4 +171,43 @@ function drawBoar(pen: Pen, charging: boolean): void {
   pen.path('M18 -20 C22 -36 32 -38 38 -38 C30 -32 26 -26 25 -19Z', '#d3dbe2');
   pen.rect(6, -17, 54, 8, 4, '#6f7985');
   pen.rect(56, -17, 20, 7, 3, '#3f4650');
+}
+
+/** 黄色いヘルメットのモグラ。潜っている間は、土の山からヘルメットの先だけを出す。 */
+function drawMole(pen: Pen, burrowed: boolean): void {
+  if (burrowed) {
+    helmet(pen, 2, 14);
+    pen.path('M-54 42 C-50 24 -36 22 -28 12 C-18 2 -8 12 2 8 C14 2 24 8 32 16 C42 20 52 28 56 42Z', '#8a5a3c');
+    pen.path('M-40 34 C-32 24 -24 24 -18 18 C-10 22 0 16 10 20 C2 30 -20 36 -40 34Z', '#ab7850');
+    pen.ellipse(-46, 40, 9, 6, '#6e452d');
+    pen.ellipse(30, 32, 7, 5, '#6e452d');
+    pen.ellipse(50, 41, 9, 6, '#ab7850');
+    pen.ellipse(8, 36, 6, 4, '#6e452d');
+    return;
+  }
+  pen.ellipse(-14, 39, 14, 6.5, '#e79a94');
+  pen.ellipse(20, 39, 14, 6.5, '#e79a94');
+  pen.path('M-38 36 C-46 -2 -28 -36 6 -36 C38 -36 48 -4 42 36 C22 44 -20 44 -38 36Z', '#6b5668');
+  pen.path('M-18 36 C-20 14 -6 6 8 6 C24 6 32 18 30 36 C14 42 -4 42 -18 36Z', '#a48ea0');
+  // 掘るための大きな手。
+  for (const [x, side] of [[-37, -1], [44, 1]] as const) {
+    pen.path(`M${x + side * 2} 8 l${side * 12} 6 l${side * -3} 5 l${side * 5} 5 l${side * -6} 3 l${side * 1} 7 l${side * -10} -4Z`, '#fff3df');
+    pen.ellipse(x, 17, 11, 13, '#ee9f98');
+  }
+  pen.ellipse(28, -6, 17, 11, '#8a7285');
+  pen.ellipse(43, -8, 7, 6.5, '#f0788a');
+  pen.ellipse(41, -10, 2, 2, '#fff', 0.8);
+  pen.line('M24 1 Q30 5 36 1', '#3a261c', 2.6);
+  eye(pen, 19, -14, 3.8);
+  brow(pen, 18, -21);
+  helmet(pen, 2, -26);
+}
+
+/** 前にライトの付いたヘルメット。x と y は、つばの中央。 */
+function helmet(pen: Pen, x: number, y: number): void {
+  pen.path(`M${x - 34} ${y} C${x - 34} ${y - 38} ${x + 32} ${y - 38} ${x + 32} ${y}Z`, '#f6c243');
+  pen.path(`M${x - 24} ${y - 8} C${x - 20} ${y - 24} ${x - 8} ${y - 28} ${x} ${y - 28} C${x - 10} ${y - 20} ${x - 14} ${y - 14} ${x - 14} ${y - 8}Z`, '#ffe49a');
+  pen.rect(x - 38, y - 4, 78, 8, 4, '#d99a22');
+  pen.ellipse(x + 26, y - 13, 9, 9, '#6f7985');
+  pen.ellipse(x + 28, y - 13, 6, 6, '#fffbe0');
 }

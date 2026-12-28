@@ -816,6 +816,25 @@ describe('ボスのWave（M4）', () => {
     expect(currentMessage(session)).toBe('鍋イノシシが突進中！');
   });
 
+  it('モグラが潜っている間は当たらないと伝え、出てくると元に戻す', () => {
+    const stage = STAGES.find(({ id }) => id === 'center')!;
+    const wave = { spawns: [{ kind: 'mole', hp: 5000, tick: 0 }] } as const;
+    const session = new GameSession(createGame(stage.gold, stage.field), 0, { ...stage, waves: [wave] });
+    const messages: string[] = [];
+    session.subscribe((event) => { if (event.type !== 'mana') messages.push(describeEvent(session, event).text); });
+    session.startBattle();
+    expect(messages).toEqual(['Wave 1：ボス モグラ']);
+    const tick = (count: number) => { for (let n = 0; n < count; n++) session.tickBattle(); };
+    tick(180);
+    expect([session.burrowed, messages.at(-1)]).toEqual([true, 'モグラが潜行中！ 攻撃は当たりません']);
+    session.toggleAim('blizzard');
+    expect(messages.at(-1)).toBe('モグラが潜行中！ 霜おろしのマスをタップ');
+    session.tapCell(at(4, 3));
+    expect(messages.at(-1)).toBe('霜おろしを使いました。モグラが潜行中！');
+    tick(120);
+    expect([session.burrowed, messages.at(-1)]).toEqual([false, '防衛中']);
+  });
+
   it('P2: 魔法の結果と拒否の理由は、少したつと今の状況に戻す。停止中の予告は残す', () => {
     const { session } = charging();
     tickUntilCharge(session);

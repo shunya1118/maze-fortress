@@ -561,9 +561,14 @@ button:disabled {
     font-size: 10px;
   }
 
+  /* 4文字が枠に触れない幅にする。 */
+  #reset {
+    min-width: 50px;
+  }
+
   /* 4種類の絵と数を1行に収める。 */
   #enemies {
-    flex: 3.3;
+    flex: 3.8;
   }
 
   #enemies > span {

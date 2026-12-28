@@ -1,5 +1,5 @@
 import {
-  CASTLE_MAX_HP, INITIAL_MANA, MAGIC, MANA_UNITS, SPELLS, castSpell, createBattle, isCharging, stepBattle,
+  CASTLE_MAX_HP, INITIAL_MANA, MAGIC, MANA_UNITS, SPELLS, castSpell, createBattle, isBurrowed, isCharging, stepBattle,
   type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
@@ -166,6 +166,12 @@ export class GameSession {
     return battle !== null && battle.enemies.some((enemy) => isCharging(battle.wave, enemy));
   }
 
+  /** ボスが潜っているか。 */
+  get burrowed(): boolean {
+    const battle = this.#battle;
+    return battle !== null && battle.enemies.some((enemy) => isBurrowed(battle, enemy));
+  }
+
   get paused(): boolean {
     return this.#paused;
   }
@@ -325,12 +331,13 @@ export class GameSession {
   /** 戦闘を1刻み進める。 */
   tickBattle(): void {
     const before = this.#battle;
-    const { charging } = this;
+    const { charging, burrowed } = this;
     if (!before || before.outcome !== 'fighting' || this.#paused || this.suspended) return;
     const after = stepBattle(before);
     this.#battle = after;
     if (after.outcome !== 'fighting') this.#aiming = null;
-    if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome || charging !== this.charging) {
+    if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome
+      || charging !== this.charging || burrowed !== this.burrowed) {
       this.#emit({ type: 'battle' });
     } else if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) {
       this.#emit({ type: 'mana' });

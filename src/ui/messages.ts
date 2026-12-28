@@ -159,10 +159,12 @@ function battleMessage(session: GameSession): string {
       ? `全Waveを防衛：${summary}、温室のHP ${battle.castleHp}`
       : `Wave ${waveNumber}を防衛：${summary}、+${session.earnedGold}G`;
   }
-  if (session.aiming && session.charging) return `${CHARGE_MESSAGE} ${SPELL_NAME[session.aiming]}のマスをタップ`;
+  const boss = bossMessage(session);
+  if (session.aiming && boss) return `${boss} ${SPELL_NAME[session.aiming]}のマスをタップ`;
   if (session.aiming) return AIM_MESSAGE[session.aiming];
   if (session.paused) return '停止中（配置は変えられません）';
-  return session.charging ? CHARGE_MESSAGE : '防衛中';
+  if (session.burrowed) return `${boss} 攻撃は当たりません`;
+  return boss ?? '防衛中';
 }
 
 function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' | 'not-fighting'): string {
@@ -176,7 +178,11 @@ function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' 
   }
 }
 
-const CHARGE_MESSAGE = `${ENEMY_NAME.boar}が突進中！`;
+/** ボスの様子が変わっている間だけの文。 */
+function bossMessage(session: GameSession): string | null {
+  if (session.charging) return `${ENEMY_NAME.boar}が突進中！`;
+  return session.burrowed ? `${ENEMY_NAME.mole}が潜行中！` : null;
+}
 
 /** 種類ごとの数。4種類でも1行に収まる長さにする。 */
 function describeWave(wave: Wave, kinds: readonly EnemyKind[] = ENEMY_ORDER): string {
@@ -242,7 +248,8 @@ function describeSuccess(session: GameSession, event: SessionEvent): string {
   if (event.type === 'scene') return sceneMessage(session, event);
   if (event.type === 'cast') {
     if (session.paused) return `再開すると${SPELL_NAME[event.kind]}の効果が出ます`;
-    return session.charging ? `${CAST_MESSAGE[event.kind]}。${CHARGE_MESSAGE}` : CAST_MESSAGE[event.kind];
+    const boss = bossMessage(session);
+    return boss ? `${CAST_MESSAGE[event.kind]}。${boss}` : CAST_MESSAGE[event.kind];
   }
   if (event.type !== 'action') return currentMessage(session);
 

@@ -1,7 +1,7 @@
 import type { StageId } from '../core/stages';
 
 /** 庭に散らす、切り抜いた紙の形。 */
-export type Scrap = 'petal' | 'leaf' | 'maple' | 'star';
+export type Scrap = 'petal' | 'leaf' | 'maple' | 'star' | 'drop' | 'heart';
 
 /** 背景の色と飾り。道、壁、敵の見分けやすさを保つため、変えるのは地面と飾りだけにする。 */
 export interface StageTheme {
@@ -39,5 +39,15 @@ export const STAGE_THEME: Readonly<Record<StageId, StageTheme>> = {
   beds: {
     outside: '#7d74ae', sheets: ['#d2caea', '#c1b7e0', '#afa4d4'], scrap: { shape: 'star', color: '#e9e0f8' },
     bushes: ['#625a98', '#4d4682'], flowers: ['#ffe58a', '#ffffff', '#f4a9cf'], grid: 'rgba(70, 55, 125, 0.3)',
+  },
+  // 梅雨の、水色の庭に雨のしずく。
+  uturn: {
+    outside: '#5f93bd', sheets: ['#cfe3ee', '#bdd6e6', '#abc9dd'], scrap: { shape: 'drop', color: '#8fb9d6' },
+    bushes: ['#4c7fa8', '#3c698f'], flowers: ['#b7a2e8', '#ffffff', '#8fc4f2'], grid: 'rgba(40, 80, 120, 0.3)',
+  },
+  // バラの咲く、桃色の庭。
+  center: {
+    outside: '#c9768a', sheets: ['#f3d5d8', '#eac3c9', '#e0b1ba'], scrap: { shape: 'heart', color: '#d995a4' },
+    bushes: ['#a9546c', '#8c4159'], flowers: ['#fff0c2', '#ffffff', '#f7a3b2'], grid: 'rgba(130, 55, 75, 0.3)',
   },
 };

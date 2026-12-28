@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WAVES } from '../src/core/waves';
+import { ENEMIES, TICKS_PER_SECOND } from '../src/core/battle';
+import { WAVES, strongerWaves } from '../src/core/waves';
 import { ENEMY_ORDER, describeEnemies, describePace } from '../src/ui/enemyGuide';
 
 const find = (wave: number, kind: string) => describeEnemies(WAVES[wave - 1]!).find((info) => info.kind === kind)!;
@@ -33,6 +34,13 @@ describe('敵の情報', () => {
     expect([find(1, 'goblin'), find(2, 'wolf'), find(3, 'slime'), find(3, 'orc'), find(5, 'boar')].map(describePace)).toEqual([
       '普通（毎秒1マス）', '速い（毎秒1.6マス）', '遅い（毎秒0.8マス）', '遅い（毎秒0.7マス）', '遅い（毎秒0.5マス、突進中は1）',
     ]);
+  });
+
+  it('モグラは突進しないので、突進中の速さを書かない。特徴の秒数は計算と同じ', () => {
+    const [mole] = describeEnemies(strongerWaves(100, { kind: 'mole', hp: 5000 })[4]!);
+    expect([mole!.name, mole!.boss, mole!.damage, describePace(mole!)]).toEqual(['モグラ', true, 10, '遅い（毎秒0.6マス）']);
+    const { walk, dig } = ENEMIES.mole.boss!.burrow!;
+    expect(mole!.feature).toContain(`${walk / TICKS_PER_SECOND}秒歩いて${dig / TICKS_PER_SECOND}秒潜る`);
   });
 
   it('城へのダメージは仕様の値と同じ', () => {

@@ -1,4 +1,4 @@
-import type { EnemyKind, Spawn, Wave } from './battle';
+import { ENEMIES, type EnemyKind, type Spawn, type Wave } from './battle';
 
 interface Group {
   readonly kind: EnemyKind;
@@ -46,6 +46,16 @@ export const WAVES: readonly Wave[] = [
     { kind: 'slime', count: 10, hp: 90, interval: 14 },
   ),
 ];
+
+/** 後のステージの敵。数と順番はそのままに、ボス以外のHPを percent %にして、ボスを差し替える。 */
+export function strongerWaves(percent: number, boss: Pick<Spawn, 'kind' | 'hp'>): readonly Wave[] {
+  return WAVES.map(({ spawns }) => ({
+    spawns: spawns.map((spawn) => (ENEMIES[spawn.kind].boss
+      ? { ...spawn, ...boss }
+      // 画面に出す数字なので、5の倍数にそろえる。
+      : { ...spawn, hp: Math.round((spawn.hp * percent) / 500) * 5 })),
+  }));
+}
 
 /** Waveをしのぐと得られる資金。 */
 export const CLEAR_GOLD = 60;

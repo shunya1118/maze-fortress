@@ -241,6 +241,10 @@ function drawScrap(pen: Pen, shape: Scrap, color: string): void {
       return pen.path('M0 -14 L4 -5 L12 -8 L8 1 L13 6 L3 7 L0 14 L-3 7 L-13 6 L-8 1 L-12 -8 L-4 -5Z', color);
     case 'star':
       return pen.path('M0 -11 L2.5 -2.5 L11 0 L2.5 2.5 L0 11 L-2.5 2.5 L-11 0 L-2.5 -2.5Z', color);
+    case 'drop':
+      return pen.path('M0 -13 C4 -5 8 0 8 5 C8 14 -8 14 -8 5 C-8 0 -4 -5 0 -13Z', color);
+    case 'heart':
+      return pen.path('M0 11 C-14 1 -11 -10 -5 -10 C-2 -10 0 -8 0 -5 C0 -8 2 -10 5 -10 C11 -10 14 1 0 11Z', color);
   }
 }
 

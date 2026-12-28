@@ -1,9 +1,9 @@
 import type { Wave } from './battle';
 import { INITIAL_GOLD } from './game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellIndex, type Cell, type Field } from './grid';
-import { WAVES, createWave } from './waves';
+import { WAVES, createWave, strongerWaves } from './waves';
 
-export type StageId = 'small' | 'rocks' | 'beds' | 'open';
+export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center';
 
 export interface Stage {
   readonly id: StageId;
@@ -74,7 +74,7 @@ export const STAGES: readonly Stage[] = [
       '..........',
       '........C.',
     ]),
-    waves: WAVES,
+    waves: strongerWaves(110, { kind: 'boar', hp: 6000 }),
   },
   {
     id: 'beds', name: '花壇の庭', hint: '中央の花壇には何も置けない', gold: INITIAL_GOLD,
@@ -85,7 +85,29 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(6).fill('..........'),
       '....C.....',
     ]),
-    waves: WAVES,
+    waves: strongerWaves(115, { kind: 'boar', hp: 6000 }),
+  },
+  {
+    id: 'uturn', name: '折り返しの庭', hint: '行きも帰りも撃てる場所を探す', gold: INITIAL_GOLD,
+    field: parseField([
+      '.E..#...C.',
+      ...Array<string>(11).fill('....#.....'),
+      ...Array<string>(4).fill('..........'),
+    ]),
+    waves: strongerWaves(125, { kind: 'boar', hp: 8000 }),
+  },
+  {
+    id: 'center', name: '真ん中の温室', hint: '短い道を回り込ませる', gold: INITIAL_GOLD,
+    field: parseField([
+      '....E.....',
+      ...Array<string>(6).fill('..........'),
+      '...***....',
+      '...*C*....',
+      '...***....',
+      ...Array<string>(6).fill('..........'),
+    ]),
+    // 道が短いので、HPの上げ幅は前の庭より小さくする。
+    waves: strongerWaves(110, { kind: 'mole', hp: 5000 }),
   },
 ];
 

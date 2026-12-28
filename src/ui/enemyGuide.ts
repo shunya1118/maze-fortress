@@ -1,7 +1,7 @@
 import { ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, type EnemyKind, type Wave } from '../core/battle';
 
 export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
-  boar: '鍋イノシシ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ',
+  boar: '鍋イノシシ', mole: 'モグラ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ',
 };
 
 /** 並べる順。ボスを先頭にする。 */
@@ -9,6 +9,7 @@ export const ENEMY_ORDER = Object.keys(ENEMY_NAME) as readonly EnemyKind[];
 
 const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
   boar: { feature: 'HPが半分になると突進し、最後まで速いまま', tip: '突進したら、霜おろしで止めて攻撃を当てる' },
+  mole: { feature: '3秒歩いて2秒潜る。潜っている間は何も当たらない', tip: '塔を道に沿って散らす。霜おろしで止めた間は潜れない' },
   goblin: { feature: '基準になる、ふつうの敵', tip: '道を折り返し、塔の前を何度も通らせる' },
   wolf: { feature: '前の敵を追い抜いて、先に温室へ向かう', tip: '霧吹きの塔やミントの垣で遅くする' },
   slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: 'かぼちゃ砲やスイカ落としで、まとめて攻撃する' },
@@ -25,7 +26,7 @@ export interface EnemyInfo {
   readonly pace: '遅い' | '普通' | '速い';
   /** 1秒に進むマス。 */
   readonly speed: number;
-  /** ボスだけが持つ、突進中の速さ。 */
+  /** 突進するボスだけが持つ、突進中の速さ。 */
   readonly chargeSpeed?: number;
   readonly damage: number;
   readonly feature: string;
@@ -46,7 +47,7 @@ export function describeEnemies({ spawns }: Wave): readonly EnemyInfo[] {
       hp: Math.max(...group.map(({ hp }) => hp)),
       pace: speed < base ? '遅い' : speed > base ? '速い' : '普通',
       speed: cellsPerSecond(speed),
-      ...(boss && { chargeSpeed: cellsPerSecond(boss.chargeSpeed) }),
+      ...(boss?.chargeSpeed && { chargeSpeed: cellsPerSecond(boss.chargeSpeed) }),
       damage, ...NOTES[kind],
     } satisfies EnemyInfo];
   });

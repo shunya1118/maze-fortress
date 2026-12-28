@@ -25,6 +25,7 @@ const GAIT: Readonly<Record<EnemyKind, { lift: number; tilt: number; pace: numbe
   slime: { lift: 0.02, tilt: 0.12, pace: 2 },
   orc: { lift: 0.03, tilt: 0.09, pace: 1 },
   boar: { lift: 0.05, tilt: 0.04, pace: 1 },
+  mole: { lift: 0.04, tilt: 0.08, pace: 0.5 },
 };
 
 /** 進んだ距離から求める、跳ねる高さと傾き。止まっている敵は動かない。phase は1マスで2πだけ進む。 */

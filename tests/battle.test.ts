@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, TORNADO, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castSpell, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
+  castSpell, createBattle, isBurrowed, isCharging, positionOnPath, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -443,6 +443,103 @@ describe('ボス（鎧イノシシ）', () => {
   });
 });
 
+describe('ボス（モグラ）', () => {
+  const { walk, dig } = ENEMIES.mole.boss!.burrow!;
+  const SPAWN = 40;
+  const wave = { spawns: [{ kind: 'mole', hp: 1000, tick: SPAWN }, { kind: 'goblin', hp: HP, tick: SPAWN + 1 }] } as const;
+  const mole = (cells: number, more: Partial<BattleState['enemies'][number]> = {}) => ({ id: 0, hp: 1000, progress: cells * UNITS_PER_CELL, ...more });
+  const goblin = (cells: number) => ({ id: 1, hp: HP, progress: cells * UNITS_PER_CELL });
+  const ready = (enemies: BattleState['enemies'], age: number, facilities: Facilities = new Map()): BattleState => ({
+    ...createBattle(facilities, createGame().path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA }),
+    spawned: 2, enemies, tick: SPAWN + age,
+  });
+  const cast = (state: BattleState, kind: SpellKind, cell: Cell): BattleState => {
+    const result = castSpell(state, kind, cell);
+    if (!result.ok) throw new Error(result.reason);
+    return stepBattle(result.state);
+  };
+  const under = (age: number, more = {}) => isBurrowed(ready([], age), mole(5, more));
+
+  it('出てきてから3秒歩き、2秒潜るのを繰り返す。境目もずれない', () => {
+    expect([walk, dig]).toEqual([3 * TICKS_PER_SECOND, 2 * TICKS_PER_SECOND]);
+    expect([0, walk - 1, walk, walk + dig - 1, walk + dig, 2 * walk + dig - 1, 2 * walk + dig].map((age) => under(age)))
+      .toEqual([false, false, true, true, false, false, true]);
+    expect([0, walk - 30, walk, walk + dig].map((age) => ticksToBurrow(ready([], age), mole(5)))).toEqual([walk, 30, 0, walk]);
+    expect(isBurrowed(ready([], walk), goblin(5))).toBe(false);
+    expect(ticksToBurrow(ready([], walk), goblin(5))).toBeNull();
+  });
+
+  it('潜っていても、同じ速さで進む。HPが減っても突進しない', () => {
+    for (const age of [0, walk]) {
+      for (const hp of [1000, 1]) {
+        const { enemies } = stepBattle(ready([mole(5, { hp })], age));
+        expect(((enemies[0]!.progress - 5 * UNITS_PER_CELL) * TICKS_PER_SECOND) / UNITS_PER_CELL).toBeCloseTo(0.6);
+      }
+    }
+    expect(isCharging(wave, mole(5, { hp: 1 }))).toBe(false);
+  });
+
+  it.each(['archer', 'cannon', 'frost'] as const)('潜っている間は %s に狙われず、出てくると狙われる', (kind) => {
+    const facilities: Facilities = new Map([[cellIndex(at(3, 5)), kind]]);
+    const shots = (age: number) => stepBattle(ready([mole(5)], age, facilities));
+    expect(shots(walk)).toMatchObject({ shots: [], enemies: [{ hp: 1000 }] });
+    expect(shots(walk + dig).shots).toHaveLength(1);
+    // 射程内にほかの敵がいれば、先頭のモグラを飛ばして狙う。巻き込みも当たらない。
+    const mixed = stepBattle(ready([mole(5.5), goblin(5)], walk, facilities));
+    expect(mixed.shots).toHaveLength(1);
+    expect(mixed.enemies[0]).toEqual(mole(5.51));
+    expect(mixed.enemies[1]!.hp).toBeLessThan(HP);
+  });
+
+  it('潜っている間は、棘もどの魔法も当たらない。同じ場所のほかの敵には当たる', () => {
+    const tick = SPAWN + walk + 20;
+    expect(tick % THORN.interval).toBe(0);
+    const thorny = stepBattle({ ...ready([mole(5), goblin(5)], walk + 20), thorns: [at(3, 5)] });
+    expect(thorny.enemies.map(({ hp }) => hp)).toEqual([1000, HP - THORN.damage]);
+    for (const kind of ['meteor', 'blizzard', 'tornado'] as const) {
+      const { enemies } = cast(ready([mole(5), goblin(5)], walk + 1), kind, at(4, 5));
+      expect(enemies[0], kind).toEqual(mole(5.01));
+      expect(enemies[1], kind).not.toEqual({ ...goblin(5), progress: 5 * UNITS_PER_CELL + GOBLIN.speed });
+    }
+  });
+
+  it('凍っている間は潜れず、攻撃が当たる。溶けたときに潜る時間なら、残りだけ潜る', () => {
+    let state = cast(ready([mole(5)], walk - 1), 'blizzard', at(4, 5));
+    const ages: number[] = [];
+    for (; state.tick < SPAWN + walk + dig + 1; state = stepBattle(state)) {
+      if (isBurrowed(state, state.enemies[0]!)) ages.push(state.tick - SPAWN);
+    }
+    expect([ages[0], ages.at(-1)]).toEqual([walk + 90, walk + dig - 1]);
+    const frozen = mole(5, { frozenUntil: SPAWN + walk + 50 });
+    expect(cast(ready([frozen], walk), 'meteor', at(4, 5)).enemies[0]!.hp).toBe(970);
+  });
+
+  it('潜るまでの残りは、凍結が解けるのを待つ時間も含む。解けたときに歩く時間なら、次に潜るまでを数える（P2-1）', () => {
+    const left = (age: number, frozenFor: number) =>
+      ticksToBurrow(ready([], age), mole(5, { frozenUntil: SPAWN + age + frozenFor }));
+    expect(left(walk - 60, 90)).toBe(90);
+    expect(left(walk - 60, 30)).toBe(60);
+    expect(left(walk + dig - 1, 90)).toBe(1 + walk);
+    expect(left(walk + dig - 90, 90)).toBe(90 + walk);
+    // どの時刻に凍らせても、残りの刻み数だけ進めた時に初めて潜る。
+    for (let age = 0; age < walk + dig; age += 7) {
+      let state = cast(ready([mole(1)], age), 'blizzard', at(4, 1));
+      const expected = state.tick + ticksToBurrow(state, state.enemies[0]!)!;
+      while (!isBurrowed(state, state.enemies[0]!)) state = stepBattle(state);
+      expect(state.tick, `${age}`).toBe(expected);
+    }
+  });
+
+  it('ミントの垣（氷）では、潜っていても遅くなる', () => {
+    const moved = (state: BattleState) => stepBattle(state).enemies[0]!.progress - state.enemies[0]!.progress;
+    expect([0, walk].map((age) => moved({ ...ready([mole(5)], age), ices: [at(3, 5)] }))).toEqual([6, 6]);
+  });
+
+  it('潜ったまま城に着いても、10ダメージを与えて到達に数える', () => {
+    expect(stepBattle(ready([mole(15 - 1 / UNITS_PER_CELL)], walk))).toMatchObject({ leaks: 1, castleHp: 10, kills: 0 });
+  });
+});
+
 describe('足止めの上限', () => {
   it('魔力の壁は4個まで効く', () => {
     const regen = (count: number) => createBattle(
@@ -452,7 +549,7 @@ describe('足止めの上限', () => {
     expect([0, 1, 4, 5, 8].map(regen)).toEqual([2, 3, 6, 6, 6]);
   });
 
-  it.each(['orc', 'boar'] as const)('魔力の壁4個で魔法を使い続けても、%s は城に着く', (kind) => {
+  it.each(['orc', 'boar', 'mole'] as const)('魔力の壁4個で魔法を使い続けても、%s は城に着く', (kind) => {
     const start = createGame();
     const wave = createWave({ kind, count: 1, hp: 5000, interval: 30 });
     const facilities = new Map(row(0, 0, 3).map((cell) => [cellIndex(cell), 'magic' as const]));
@@ -462,7 +559,7 @@ describe('足止めの上限', () => {
       const enemy = state.enemies[0];
       if (enemy) {
         const cell = state.path[Math.round(enemy.progress / UNITS_PER_CELL)]!;
-        const pushable = (enemy.pushes ?? 0) < (kind === 'boar' ? 2 : 3);
+        const pushable = (enemy.pushes ?? 0) < (kind === 'orc' ? 3 : 2);
         const spell = pushable && enemy.progress > 6 * UNITS_PER_CELL ? 'tornado' : 'blizzard';
         const result = state.tick >= (enemy.frozenUntil ?? 0) ? castSpell(state, spell, cell) : null;
         if (result?.ok) state = result.state;

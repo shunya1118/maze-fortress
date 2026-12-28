@@ -1,11 +1,11 @@
 import type * as Phaser from 'phaser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OPEN_FIELD, type Cell } from '../src/core/grid';
-import { CASTLE_MAX_HP, UNITS_PER_CELL, createBattle, type Defeat, type Enemy, type SpellKind } from '../src/core/battle';
+import { CASTLE_MAX_HP, ENEMIES, UNITS_PER_CELL, createBattle, type Defeat, type Enemy, type SpellKind } from '../src/core/battle';
 import { createGame } from '../src/core/game';
 import { BASE_STATS } from '../src/core/rewards';
 import { createWave } from '../src/core/waves';
-import { ARROW_FLIGHT_MS, BOSS_MARK_COLOR, BattleView } from '../src/game/BattleView';
+import { ARROW_FLIGHT_MS, BOSS_MARK_COLOR, BURROWED_COLOR, BattleView } from '../src/game/BattleView';
 import { cellCenter, computeBoardLayout } from '../src/game/boardLayout';
 import { PUSH_BACK_MS } from '../src/game/enemyView';
 import { FALL_MS, SPELL_MS } from '../src/game/spellEffect';
@@ -29,6 +29,9 @@ function fakeScene() {
   const marks: number[] = [];
   /** 溶けた氷のかけらを描いた回数。 */
   const shards = { count: 0 };
+  /** 潜る前の土と、当たらない色で描いた印とHPバーの数。 */
+  const soil = { count: 0 };
+  const faded = { count: 0 };
   const createGraphics = () => {
     let color = 0;
     let own = 0;
@@ -43,11 +46,14 @@ function fakeScene() {
       fillTriangle: () => { shards.count++; return graphics; },
       fillCircle: (_x: number, y: number) => {
         if (color === BOSS_MARK_COLOR) { marks.push(y); gaugeDepths.add(own); }
+        if (color === 0x8a5a3c) soil.count++;
+        if (color === BURROWED_COLOR) faded.count++;
         return graphics;
       },
       // 赤い部分の幅だけを、描いた順に残す。
       fillRect: (_x: number, _y: number, width: number) => {
         if (color === 0xe25b45) { bars.push(width); gaugeDepths.add(own); }
+        if (color === BURROWED_COLOR) faded.count++;
         return graphics;
       },
     };
@@ -74,7 +80,7 @@ function fakeScene() {
   const scene = { textures: { createCanvas: () => {}, get: () => texture }, add: { graphics: createGraphics, image } };
   /** 今見えている絵。 */
   const visible = () => sprites.filter(({ alive }) => alive);
-  return { scene: scene as unknown as Phaser.Scene, bars, gaugeDepths, depths, shown, marks, sprites, shards, visible };
+  return { scene: scene as unknown as Phaser.Scene, bars, gaugeDepths, depths, shown, marks, sprites, shards, soil, faded, visible };
 }
 
 /** 絵を描く命令を受け流す。 */
@@ -254,6 +260,52 @@ describe('魔法を狙うときのボスの中心（M4 ボス P2）', () => {
     view.draw(layout, { ...battle, enemies: [boss(7, 1000)] }, 0, 0, false, { slide: false, aiming: false });
     view.draw(layout, { ...battle, enemies: [{ ...boss(7, 50), id: 1 }] }, 0, 0, false, { slide: false, aiming: true });
     expect(marks).toEqual([]);
+  });
+});
+
+describe('潜るボスの見た目（モグラ）', () => {
+  const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
+  const { facilities, path } = createGame();
+  const wave = createWave({ kind: 'mole', count: 1, hp: 1000, interval: 30 });
+  const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+  const { walk, dig } = ENEMIES.mole.boss!.burrow!;
+  const show = (tick: number, moving: boolean, more: Partial<Enemy> = {}) => {
+    const { scene, visible, bars, marks, soil, faded } = fakeScene();
+    const enemies = [{ id: 0, hp: 600, progress: 7 * UNITS_PER_CELL, ...more }];
+    new BattleView(scene).draw(layout, { ...battle, tick, enemies }, 0, 16, moving, { slide: moving, aiming: true });
+    const [{ key, tilt }] = visible() as [ReturnType<typeof visible>[number]];
+    return { key, tilt, hittable: [bars.length, marks.length], faded: faded.count, soil: soil.count };
+  };
+
+  it.each([true, false])('潜ると土の山に変わり、HPバーと狙う印は当たらない色になる（動き %s）', (moving) => {
+    expect(show(0, moving)).toEqual({ key: 'mole-normal', tilt: expect.any(Number), hittable: [1, 1], faded: 0, soil: 0 });
+    expect(show(walk, moving)).toEqual({ key: 'mole-changed-normal', tilt: 0, hittable: [0, 0], faded: 2, soil: 0 });
+    expect(show(walk + dig, moving).key).toBe('mole-normal');
+    expect(show(walk, moving, { frozenUntil: walk + 31 })).toMatchObject({ key: 'mole-frozen', hittable: [1, 1], soil: 0 });
+  });
+
+  it.each([true, false])('潜る0.5秒前から、足元の土で知らせる（動き %s）', (moving) => {
+    expect([walk - 31, walk - 30, walk - 1, walk].map((tick) => show(tick, moving).soil > 0)).toEqual([false, true, true, false]);
+  });
+});
+
+describe('凍った後に潜るボスの予告（庭とモグラ P2-1）', () => {
+  it.each([true, false])('氷が溶けた瞬間に潜るときも、0.5秒前から氷と土を一緒に出す（動き %s）', (moving) => {
+    const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
+    const { facilities, path } = createGame();
+    const wave = createWave({ kind: 'mole', count: 1, hp: 1000, interval: 30 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const seen = [180, 181, 210, 211, 300].map((tick) => {
+      const { scene, visible, soil, faded } = fakeScene();
+      // 120刻みで霜おろしを使うと、211刻みに溶ける。
+      const enemies = [{ id: 0, hp: 600, progress: 2 * UNITS_PER_CELL, frozenUntil: 211 }];
+      new BattleView(scene).draw(layout, { ...battle, tick, enemies }, 0, 16, moving, { slide: moving, aiming: false });
+      return [visible()[0]!.key, soil.count > 0, faded.count > 0];
+    });
+    expect(seen).toEqual([
+      ['mole-frozen', false, false], ['mole-frozen', true, false], ['mole-frozen', true, false],
+      ['mole-changed-normal', false, true], ['mole-normal', false, false],
+    ]);
   });
 });
 

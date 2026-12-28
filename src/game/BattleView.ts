@@ -1,6 +1,7 @@
 import type * as Phaser from 'phaser';
 import {
-  CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isCharging, isChilled, isFrozen, positionOnPath,
+  CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isBurrowed, isCharging, isChilled,
+  isFrozen, positionOnPath, ticksToBurrow,
   type BattleState, type Cast, type Defeat, type Enemy, type EnemyKind, type Shot, type SpellKind,
 } from '../core/battle';
 import type { Cell } from '../core/grid';
@@ -13,12 +14,12 @@ import { SPELL_PIECES, drawSpellPiece, type SpellPiece } from './spellArt';
 import { SPELL_MS, fallMs, spellFrame, windTrail } from './spellEffect';
 
 const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
-/** 敵の絵の名前。 */
-const enemyKey = (kind: EnemyKind, look: EnemyLook, charging: boolean) => `${kind}-${charging ? 'charge-' : ''}${look}`;
-/** 用意する絵の組み合わせ。突進する絵はボスだけにある。 */
+/** 敵の絵の名前。changed は、突進中や潜っている間のボスの姿。 */
+const enemyKey = (kind: EnemyKind, look: EnemyLook, changed: boolean) => `${kind}-${changed ? 'changed-' : ''}${look}`;
+/** 用意する絵の組み合わせ。姿が変わるのはボスだけ。 */
 const ENEMY_ART = ENEMY_KINDS.flatMap((kind) =>
-  (ENEMIES[kind].boss ? [false, true] : [false]).flatMap((charging) =>
-    ENEMY_LOOKS.map((look) => ({ kind, look, charging, key: enemyKey(kind, look, charging) }))));
+  (ENEMIES[kind].boss ? [false, true] : [false]).flatMap((changed) =>
+    ENEMY_LOOKS.map((look) => ({ kind, look, changed, key: enemyKey(kind, look, changed) }))));
 /** 絵の中心から足元まで。単位は、大きさが1のときのマス。 */
 const FOOT = 0.44;
 /** 魔法の範囲を示す色。目標選びと、停止中に唱えた後の表示で同じにする。 */
@@ -28,6 +29,11 @@ export const SPELL_COLOR: Readonly<Record<SpellKind, { fill: number; line: numbe
   tornado: { fill: 0xc4f0d8, line: 0x1f7a55 },
 };
 export const BOSS_MARK_COLOR = 0xe0001b;
+/** 潜っていて何も当たらない間の、ボスの印とHPバーの色。 */
+export const BURROWED_COLOR = 0x9c8f86;
+const HP_COLOR = 0xe25b45;
+/** 潜る前に、足元の土を盛り上げて知らせる刻み数。30なら0.5秒。 */
+const DIG_WARNING = 30;
 /** 魔法を狙い終えてからや、氷が溶けてから、元の歩き方に戻るまでの時間。 */
 const HOP_BACK_MS = 250;
 export const ARROW_FLIGHT_MS = 180;
@@ -134,8 +140,8 @@ export class BattleView {
     if (layout.cellSize === this.#cellSize) return;
     this.#cellSize = layout.cellSize;
     this.#removeSprites();
-    for (const { kind, look, charging, key } of ENEMY_ART) {
-      this.#paint(key, layout.cellSize * enemySize(kind), (ctx, size) => drawEnemy(ctx, size, kind, look, charging));
+    for (const { kind, look, changed, key } of ENEMY_ART) {
+      this.#paint(key, layout.cellSize * enemySize(kind), (ctx, size) => drawEnemy(ctx, size, kind, look, changed));
     }
     for (const piece of PIECES) {
       this.#paint(pieceKey(piece), (layout.cellSize * SPELL_PIECES[piece].box.size) / UNIT, (ctx, size) => drawSpellPiece(ctx, size, piece));
@@ -266,7 +272,7 @@ export class BattleView {
       const { x, y } = cellCenter(layout, positionOnPath(battle.path, progress));
       this.#gauges.fillStyle(0x2b1a10, 1).fillCircle(x, y, s * 0.17);
       this.#gauges.fillStyle(0xffffff, 1).fillCircle(x, y, s * 0.13);
-      this.#gauges.fillStyle(BOSS_MARK_COLOR, 1).fillCircle(x, y, s * 0.07);
+      this.#gauges.fillStyle(isBurrowed(battle, enemy) ? BURROWED_COLOR : BOSS_MARK_COLOR, 1).fillCircle(x, y, s * 0.07);
     }
   }
 
@@ -375,12 +381,13 @@ export class BattleView {
     const { x, y } = cellCenter(layout, place);
     const phase = (progress / UNITS_PER_CELL) * Math.PI * 2 + enemy.id;
     const { lift, tilt } = gait(kind, phase);
-    const hop = this.#hops.get(enemy.id)!;
-
     const boss = isBoss(battle.wave, enemy);
     const charging = isCharging(battle.wave, enemy);
+    const burrowed = isBurrowed(battle, enemy);
     const frozen = isFrozen(battle, enemy);
-    const key = enemyKey(kind, frozen ? 'frozen' : isChilled(battle, enemy) ? 'chilled' : 'normal', charging);
+    // 土の山は跳ねない。
+    const hop = burrowed ? 0 : this.#hops.get(enemy.id)!;
+    const key = enemyKey(kind, frozen ? 'frozen' : isChilled(battle, enemy) ? 'chilled' : 'normal', charging || burrowed);
     let sprite = this.#sprites.get(enemy.id);
     if (!sprite) {
       sprite = this.#scene.add.image(0, 0, key);
@@ -404,11 +411,21 @@ export class BattleView {
     const height = s * (boss ? 0.18 : BAR.height);
     const top = boss ? y - s * 0.98 : y + s * (BAR.y - BAR.height / 2);
     this.#gauges.fillStyle(0x3d2b1f, 0.9).fillRect(x - width / 2 - 1, top - 1, width + 2, height + 2);
-    this.#gauges.fillStyle(0xe25b45, 1).fillRect(x - width / 2, top, (width * enemy.hp) / maxHp, height);
+    this.#gauges.fillStyle(burrowed ? BURROWED_COLOR : HP_COLOR, 1).fillRect(x - width / 2, top, (width * enemy.hp) / maxHp, height);
     if (!boss) return;
     // 突進が始まる、半分の位置に印を付ける。
-    this.#gauges.fillStyle(0xfff4d2, 1).fillRect(x - 1, top, 2, height);
+    if (ENEMIES[kind].boss?.chargeSpeed) this.#gauges.fillStyle(0xfff4d2, 1).fillRect(x - 1, top, 2, height);
     if (charging && !frozen) this.#drawDust(layout, path, progress);
+    const soon = ticksToBurrow(battle, enemy);
+    if (soon && soon <= DIG_WARNING) this.#drawSoil(layout, { x, y }, 1 - soon / DIG_WARNING);
+  }
+
+  /** もうすぐ潜るボスの足元に盛り上がる土。grown は0から1。動きを減らす設定でも分かるように、大きさだけで伝える。 */
+  #drawSoil(layout: BoardLayout, { x, y }: Point, grown: number): void {
+    const s = layout.cellSize;
+    for (const [dx, size, color] of [[-0.55, 0.15, 0x6e452d], [0.55, 0.15, 0x6e452d], [-0.3, 0.2, 0x8a5a3c], [0.3, 0.2, 0x8a5a3c], [0, 0.22, 0xab7850]] as const) {
+      this.#effects.fillStyle(color, 1).fillCircle(x + dx * s, y + s * 0.36, s * size * (0.4 + 0.6 * grown));
+    }
   }
 
   /** 突進するボスの後ろに上がる土ぼこり。 */

@@ -12,7 +12,7 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'boar';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'boar' | 'mole';
 
 /** 敵を1体倒すと得られる資金。 */
 export const KILL_GOLD = 5;
@@ -25,8 +25,13 @@ export interface EnemyTraits {
   readonly damage: number;
   /** 倒すと得られる資金。 */
   readonly gold: number;
-  /** ボスだけが持つ。HPが半分以下になると、この速さで突進する。魔法の足止めは効きにくい。 */
-  readonly boss?: { readonly chargeSpeed: number };
+  /** ボスだけが持つ。魔法の足止めは効きにくい。 */
+  readonly boss?: {
+    /** HPが半分以下になると、この速さで突進する。 */
+    readonly chargeSpeed?: number;
+    /** 出てきてから、歩く刻みと潜る刻みを順に繰り返す。潜っている間は、何も当たらない。 */
+    readonly burrow?: { readonly walk: number; readonly dig: number };
+  };
 }
 
 export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
@@ -35,6 +40,8 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   slime: { speed: 16, damage: 1, gold: KILL_GOLD },
   orc: { speed: 14, damage: 4, gold: KILL_GOLD },
   boar: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { chargeSpeed: 20 } },
+  // 3秒歩き、2秒潜る。
+  mole: { speed: 12, damage: 10, gold: BOSS_GOLD, boss: { burrow: { walk: 180, dig: 120 } } },
 };
 
 export const ARCHER = {
@@ -311,7 +318,7 @@ export function stepBattle(state: BattleState): BattleState {
     marching,
   );
   const pricked = state.tick % THORN.interval !== 0 ? survivors : state.thorns.reduce(
-    (targets, cell) => strike(targets, cell, THORN.radius, THORN.damage, state.path),
+    (targets, cell) => strike(state, targets, cell, THORN.radius, THORN.damage),
     survivors,
   );
   const { towers, enemies, shots } = fire(state, pricked);
@@ -352,13 +359,29 @@ function missing(before: readonly Enemy[], after: readonly Enemy[]): readonly En
 export function enemySpeed(state: BattleState, enemy: Enemy): number {
   if (isFrozen(state, enemy)) return 0;
   const { speed: walk, boss } = traitsOf(state.wave, enemy);
-  const speed = boss && isCharging(state.wave, enemy) ? boss.chargeSpeed : walk;
+  const speed = isCharging(state.wave, enemy) ? boss!.chargeSpeed! : walk;
   return isChilled(state, enemy) ? speed / ICE.slowdown : speed;
 }
 
 /** ボスが突進しているか。HPは増えないので、一度始まると最後まで続く。 */
 export function isCharging(wave: Wave, enemy: Enemy): boolean {
-  return isBoss(wave, enemy) && enemy.hp * 2 <= wave.spawns[enemy.id]!.hp;
+  return traitsOf(wave, enemy).boss?.chargeSpeed !== undefined && enemy.hp * 2 <= wave.spawns[enemy.id]!.hp;
+}
+
+/** 潜っているか。塔、棘、魔法のどれも当たらない。凍っている間は潜れず、その間も潜る時刻は変わらない。 */
+export function isBurrowed(state: BattleState, enemy: Enemy): boolean {
+  return ticksToBurrow(state, enemy) === 0;
+}
+
+/** 実際に潜り始めるまでの刻み数。凍っていれば、溶けるまで待つ。潜っていれば0、潜らない敵は null。 */
+export function ticksToBurrow({ wave, tick }: BattleState, enemy: Enemy): number | null {
+  const burrow = traitsOf(wave, enemy).boss?.burrow;
+  if (!burrow) return null;
+  const { walk, dig } = burrow;
+  const thaw = Math.max(0, (enemy.frozenUntil ?? 0) - tick);
+  // 溶けたときが歩く時間なら、そこから次に潜る時刻まで待つ。
+  const phase = (tick + thaw - wave.spawns[enemy.id]!.tick) % (walk + dig);
+  return thaw + Math.max(0, walk - phase);
 }
 
 export function isBoss(wave: Wave, enemy: Enemy): boolean {
@@ -383,15 +406,16 @@ function traitsOf(wave: Wave, { id }: Enemy): EnemyTraits {
 }
 
 /** 唱えた順に1つずつ処理する。押し戻した敵は、次の魔法には戻った先の位置で当たる。 */
-function applySpell({ stats, tick, path, wave }: BattleState, enemies: readonly Enemy[], { kind, cell }: Cast): readonly Enemy[] {
+function applySpell(state: BattleState, enemies: readonly Enemy[], { kind, cell }: Cast): readonly Enemy[] {
+  const { stats, tick, wave } = state;
   switch (kind) {
     case 'meteor':
-      return strike(enemies, cell, METEOR.radius, stats.meteorDamage, path);
+      return strike(state, enemies, cell, METEOR.radius, stats.meteorDamage);
     case 'blizzard':
-      return affect(enemies, cell, BLIZZARD.radius, path, (enemy) => (
+      return affect(state, enemies, cell, BLIZZARD.radius, (enemy) => (
         { ...enemy, frozenUntil: tick + 1 + (isBoss(wave, enemy) ? BLIZZARD.bossDuration : BLIZZARD.duration) }));
     case 'tornado':
-      return affect(enemies, cell, TORNADO.radius, path, (enemy) => {
+      return affect(state, enemies, cell, TORNADO.radius, (enemy) => {
         const pushes = enemy.pushes ?? 0;
         const steps = (isBoss(wave, enemy) ? TORNADO.bossSteps : TORNADO.steps)[pushes];
         if (steps === undefined) return enemy;
@@ -401,20 +425,20 @@ function applySpell({ stats, tick, path, wave }: BattleState, enemies: readonly 
 }
 
 /** 範囲内の敵すべてにダメージを与える。 */
-function strike(
-  enemies: readonly Enemy[], target: Cell, radius: number, amount: number, path: readonly Cell[],
-): readonly Enemy[] {
-  return enemies.flatMap((enemy) => {
-    if (!isWithin(positionOnPath(path, enemy.progress), target, radius)) return [enemy];
-    return damage(enemy, amount);
-  });
+function strike(state: BattleState, enemies: readonly Enemy[], target: Cell, radius: number, amount: number): readonly Enemy[] {
+  return enemies.flatMap((enemy) => (isHit(state, enemy, target, radius) ? damage(enemy, amount) : [enemy]));
 }
 
 /** 範囲内の敵すべてに、傷つけない効果を与える。 */
 function affect(
-  enemies: readonly Enemy[], target: Cell, radius: number, path: readonly Cell[], effect: (enemy: Enemy) => Enemy,
+  state: BattleState, enemies: readonly Enemy[], target: Cell, radius: number, effect: (enemy: Enemy) => Enemy,
 ): readonly Enemy[] {
-  return enemies.map((enemy) => (isWithin(positionOnPath(path, enemy.progress), target, radius) ? effect(enemy) : enemy));
+  return enemies.map((enemy) => (isHit(state, enemy, target, radius) ? effect(enemy) : enemy));
+}
+
+/** 攻撃や魔法が当たるか。範囲内にいても、潜っている敵には当たらない。 */
+function isHit(state: BattleState, enemy: Enemy, target: Cell, radius: number): boolean {
+  return isWithin(positionOnPath(state.path, enemy.progress), target, radius) && !isBurrowed(state, enemy);
 }
 
 function damage(enemy: Enemy, amount: number): readonly Enemy[] {
@@ -439,21 +463,21 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
     const cooldown = Math.max(0, tower.cooldown - 1);
     const { kind, cell } = tower;
     const range = { archer: state.stats.archerRange, cannon: CANNON.range, frost: FROST.range }[kind];
-    const target = cooldown === 0 ? findTarget(cell, range, enemies, state.path) : null;
+    const target = cooldown === 0 ? findTarget(state, cell, range, enemies) : null;
     if (!target) return { ...tower, cooldown };
 
     const to = positionOnPath(state.path, target.progress);
     shots.push({ kind, from: cell, to });
     if (kind === 'cannon') {
-      enemies = strike(enemies, to, CANNON.radius, CANNON.damage, state.path);
+      enemies = strike(state, enemies, to, CANNON.radius, CANNON.damage);
       return { ...tower, cooldown: CANNON.interval };
     }
     if (kind === 'frost') {
       // 撃ち直すと残りが元に戻る。前の残りには足さない。
       const chilledUntil = state.tick + 1 + FROST.duration;
       enemies = affect(
-        strike(enemies, to, FROST.radius, FROST.damage, state.path),
-        to, FROST.radius, state.path, (enemy) => ({ ...enemy, chilledUntil }),
+        state, strike(state, enemies, to, FROST.radius, FROST.damage),
+        to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil }),
       );
       return { ...tower, cooldown: FROST.interval };
     }
@@ -464,10 +488,10 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
 }
 
 /** 射程内で最も城に近い敵を狙う。並んでいるときは先に出現した敵を選ぶ。 */
-function findTarget(from: Cell, range: number, enemies: readonly Enemy[], path: readonly Cell[]): Enemy | null {
+function findTarget(state: BattleState, from: Cell, range: number, enemies: readonly Enemy[]): Enemy | null {
   let best: Enemy | null = null;
   for (const enemy of enemies) {
-    if (!isWithin(positionOnPath(path, enemy.progress), from, range)) continue;
+    if (!isHit(state, enemy, from, range)) continue;
     if (!best || enemy.progress > best.progress) best = enemy;
   }
   return best;
