@@ -8,6 +8,7 @@ import { stepCount } from '../core/path';
 import { REWARDS, type RewardId } from '../core/rewards';
 import { STAGES } from '../core/stages';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
+import type { ClearRecord } from './savedRecords';
 import { ENEMY_NAME, ENEMY_ORDER, describeEnemies } from './enemyGuide';
 
 export interface Message {
@@ -198,6 +199,15 @@ function nextWave({ stage: { waves }, waveNumber }: GameSession): string {
   const seen = new Set(waves.slice(0, waveNumber - 1).flatMap(({ spawns }) => spawns.map(({ kind }) => kind)));
   const fresh = describeWave(wave, ENEMY_ORDER.filter((kind) => !seen.has(kind)));
   return `${wave.spawns.length}体${fresh ? `（${fresh}）` : ''}`;
+}
+
+/** 決着の画面に出す、残りHPと記録。record は、記録しない確認用のときは null。 */
+export function recordMessage(hp: number, record: ClearRecord | null): string {
+  const result = `温室のHP ${hp}`;
+  if (!record) return `${result}（確認用なので記録しません）`;
+  if (!record.saved) return `${result}（記録を保存できませんでした）`;
+  if (record.previous === null) return `${result}（初めての記録）`;
+  return hp > record.previous ? `${result} 記録更新！（前は${record.previous}）` : `${result}（最高は${record.previous}）`;
 }
 
 export function stageNumber({ stage }: GameSession): number {

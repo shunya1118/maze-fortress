@@ -12,7 +12,8 @@ import { WAVES } from '../src/core/waves';
 import { cellCenter, computeBoardLayout, pointToCell } from '../src/game/boardLayout';
 import { previewMarks } from '../src/game/previewMarks';
 import { TapGesture, type PointerInput } from '../src/game/tapGesture';
-import { previewReason, rejectMessage } from '../src/ui/messages';
+import { previewReason, recordMessage, rejectMessage } from '../src/ui/messages';
+import { SavedRecords } from '../src/ui/savedRecords';
 import { SavedStage } from '../src/ui/savedStage';
 import { at, mustApply, row, seededRandom } from './helpers';
 
@@ -417,6 +418,33 @@ describe('ステージの進み方', () => {
   });
 });
 
+/** 負けない盤面にして、今のステージを終わりまで進める。hp を渡すと、温室のHPをその値にしておく。 */
+function win(session: GameSession, hp?: number): void {
+  const { cols, rows } = session.state.field;
+  while (session.phase !== 'result') {
+    const cells = Array.from({ length: cols * rows }, (_, i) => at(i % cols, Math.floor(i / cols)));
+    // 決着までの速さは確かめたいことではないので、資金を足して塔で囲む。
+    Object.assign(session.state, { gold: 100_000 });
+    // 入口から温室までが近い庭でも守れるように、先に道を折り返す。置けないマスは飛ばされる。
+    for (const { x, y } of cells) {
+      if (y % 2 === 0 && x !== (y % 4 === 0 ? 0 : cols - 1)) session.dispatch({ type: 'build', facility: 'wall', cell: at(x, y) });
+    }
+    for (const cell of cells) {
+      if (!session.state.path.some((step) => step.x === cell.x && step.y === cell.y)) {
+        session.dispatch({ type: 'build', facility: 'archer', cell });
+      }
+    }
+    if (hp === undefined) fight(session);
+    else {
+      session.startBattle();
+      Object.assign(session.battle!, { castleHp: hp });
+      while (session.phase === 'battle') session.tickBattle();
+    }
+    if (session.phase === 'reward') reward(session);
+  }
+  expect(session.cleared).toBe(true);
+}
+
 describe('進んだステージの保存', () => {
   /** 複数のタブが共有する保存先。書き込みの順番も残す。 */
   function memory(initial: string | null = null) {
@@ -431,27 +459,6 @@ describe('進んだステージの保存', () => {
     const session = start(saved.load());
     saved.follow(session);
     return session;
-  }
-  /** 負けない盤面にして、今のステージを終わりまで進める。 */
-  function win(session: GameSession): void {
-    const { cols, rows } = session.state.field;
-    while (session.phase !== 'result') {
-      const cells = Array.from({ length: cols * rows }, (_, i) => at(i % cols, Math.floor(i / cols)));
-      // 決着までの速さは確かめたいことではないので、資金を足して塔で囲む。
-      Object.assign(session.state, { gold: 100_000 });
-      // 入口から温室までが近い庭でも守れるように、先に道を折り返す。置けないマスは飛ばされる。
-      for (const { x, y } of cells) {
-        if (y % 2 === 0 && x !== (y % 4 === 0 ? 0 : cols - 1)) session.dispatch({ type: 'build', facility: 'wall', cell: at(x, y) });
-      }
-      for (const cell of cells) {
-        if (!session.state.path.some((step) => step.x === cell.x && step.y === cell.y)) {
-          session.dispatch({ type: 'build', facility: 'archer', cell });
-        }
-      }
-      fight(session);
-      if (session.phase === 'reward') reward(session);
-    }
-    expect(session.cleared).toBe(true);
   }
   const winAndGo = (session: GameSession) => { win(session); session.advanceStage(); };
 
@@ -600,5 +607,158 @@ describe('進んだステージの保存', () => {
     const session = open({ store: () => { throw new Error('使えない'); } });
     winAndGo(session);
     expect(session.stage.id).toBe('open');
+  });
+});
+
+describe('庭ごとの記録', () => {
+  const key = (id: StageId) => `maze-fortress.best.${id}`;
+  /** 複数のタブが共有する保存先。 */
+  function memory(initial: Record<string, string> = {}) {
+    const values = new Map(Object.entries(initial));
+    const store = {
+      getItem: (name: string) => values.get(name) ?? null,
+      setItem: (name: string, value: string) => { values.set(name, value); },
+    };
+    return { values, store, open: () => store };
+  }
+  /** 温室のHPを hp にしてクリアする。 */
+  function clearWith(session: GameSession, hp: number): void {
+    win(session, hp);
+    expect(session.castleHp).toBe(hp);
+  }
+  function follow(open: () => Pick<Storage, 'getItem' | 'setItem'>, id: StageId = 'small') {
+    const records = new SavedRecords(open);
+    const session = start(stageOf(id));
+    records.follow(session);
+    return { records, session };
+  }
+
+  it('クリアしたときの残りHPを残し、最高を超えたときだけ更新する', () => {
+    const shared = memory();
+    const { records, session } = follow(shared.open);
+    expect([records.best('small'), records.latest]).toEqual([null, null]);
+    const results = [12, 9, 12, 15].map((hp) => {
+      clearWith(session, hp);
+      const { latest } = records;
+      session.retry();
+      expect(records.latest).toBeNull();
+      return [latest, shared.values.get(key('small'))];
+    });
+    expect(results).toEqual([
+      [{ hp: 12, previous: null, saved: true }, '12'],
+      [{ hp: 9, previous: 12, saved: true }, '12'],
+      [{ hp: 12, previous: 12, saved: true }, '12'],
+      [{ hp: 15, previous: 12, saved: true }, '15'],
+    ]);
+    expect(new SavedRecords(shared.open).best('small')).toBe(15);
+  });
+
+  it('庭ごとに分けて残し、次の庭へ進むと前の結果は消える', () => {
+    const shared = memory();
+    const { records, session } = follow(shared.open);
+    clearWith(session, 12);
+    session.advanceStage();
+    expect(records.latest).toBeNull();
+    clearWith(session, 7);
+    expect(records.latest).toEqual({ hp: 7, previous: null, saved: true });
+    expect([...shared.values]).toEqual([[key('small'), '12'], [key('open'), '7']]);
+  });
+
+  it('途中のWaveを守っただけのときと、負けたときは残さない', () => {
+    const shared = memory();
+    const { records, session } = follow(shared.open);
+    rebuild(session, WINNING.small[0]!);
+    fight(session);
+    expect(session.phase).toBe('reward');
+    expect(shared.values.size).toBe(0);
+    const lost = follow(shared.open);
+    while (lost.session.phase !== 'result') {
+      fight(lost.session);
+      if (lost.session.phase === 'reward') reward(lost.session);
+    }
+    expect([lost.session.cleared, lost.records.latest, records.latest, shared.values.size]).toEqual([false, null, null, 0]);
+  });
+
+  it('決着後にほかの通知が来ても、同じクリアを2回数えない', () => {
+    const { records, session } = follow(memory().open);
+    clearWith(session, 12);
+    session.toggleSpeed();
+    expect(records.latest).toEqual({ hp: 12, previous: null, saved: true });
+  });
+
+  it('別のタブで伸びた記録を下げず、比べる相手にも使う', () => {
+    const shared = memory();
+    const [a, b] = [follow(shared.open), follow(shared.open)];
+    clearWith(a.session, 16);
+    clearWith(b.session, 11);
+    expect(b.records.latest).toEqual({ hp: 11, previous: 16, saved: true });
+    expect([shared.values.get(key('small')), b.records.best('small')]).toEqual(['16', 16]);
+  });
+
+  it('壊れた記録はその庭だけ「なし」とみなし、次のクリアで直す', () => {
+    for (const broken of ['', '0', '21', '-3', '1.5', '012', 'abc', '9'.repeat(400)]) {
+      const shared = memory({ [key('small')]: broken, [key('open')]: '20' });
+      const { records, session } = follow(shared.open);
+      expect([records.best('small'), records.best('open')], broken).toEqual([null, 20]);
+      clearWith(session, 3);
+      expect(shared.values.get(key('small')), broken).toBe('3');
+    }
+  });
+
+  it('読めないときは今の記録を上書きせず、読めるようになったら比べ直す', () => {
+    const shared = memory({ [key('small')]: '18' });
+    const { records, session } = follow(shared.open);
+    const { getItem } = shared.store;
+    shared.store.getItem = () => { throw new Error('読めない'); };
+    clearWith(session, 5);
+    expect([records.latest?.saved, records.best('small'), shared.values.get(key('small'))]).toEqual([false, 5, '18']);
+    shared.store.getItem = getItem;
+    expect(records.best('small')).toBe(18);
+  });
+
+  it('レビューP2-1: 最初の1回だけ読めなくても、読み直した記録と比べる', () => {
+    for (const [hp, message, value] of [[5, '温室のHP 5（最高は18）', '18'], [20, '温室のHP 20 記録更新！（前は18）', '20']] as const) {
+      const shared = memory({ [key('small')]: '18' });
+      const { records, session } = follow(shared.open);
+      const { getItem, setItem } = shared.store;
+      let reads = 0;
+      let writes = 0;
+      shared.store.getItem = (name) => {
+        if (reads++ === 0) throw new Error('1回だけ読めない');
+        return getItem(name);
+      };
+      shared.store.setItem = (name, next) => { writes++; setItem(name, next); };
+      clearWith(session, hp);
+      expect(recordMessage(hp, records.latest)).toBe(message);
+      expect([shared.values.get(key('small')), writes]).toEqual([value, hp > 18 ? 1 : 0]);
+    }
+  });
+
+  it('書けなかった記録も開いている間は残り、次のクリアで高い方を書く', () => {
+    const shared = memory();
+    const { records, session } = follow(shared.open);
+    const { setItem } = shared.store;
+    shared.store.setItem = () => { throw new Error('書けない'); };
+    clearWith(session, 17);
+    expect([records.latest?.saved, records.best('small'), shared.values.size]).toEqual([false, 17, 0]);
+    shared.store.setItem = setItem;
+    session.retry();
+    clearWith(session, 4);
+    expect(shared.values.get(key('small'))).toBe('17');
+  });
+
+  it('保存を使えない端末でも遊べる', () => {
+    const { records, session } = follow(() => { throw new Error('使えない'); });
+    clearWith(session, 10);
+    expect([records.best('small'), records.latest?.saved]).toEqual([10, false]);
+  });
+
+  it('決着の画面で、初めて、更新、届かない、保存できない、記録しないを区別する', () => {
+    expect(recordMessage(12, { hp: 12, previous: null, saved: true })).toBe('温室のHP 12（初めての記録）');
+    expect(recordMessage(15, { hp: 15, previous: 12, saved: true })).toBe('温室のHP 15 記録更新！（前は12）');
+    expect(recordMessage(12, { hp: 12, previous: 12, saved: true })).toBe('温室のHP 12（最高は12）');
+    expect(recordMessage(9, { hp: 9, previous: 12, saved: true })).toBe('温室のHP 9（最高は12）');
+    expect(recordMessage(9, { hp: 9, previous: null, saved: false })).toBe('温室のHP 9（記録を保存できませんでした）');
+    expect(recordMessage(9, null)).toBe('温室のHP 9（確認用なので記録しません）');
   });
 });

@@ -172,6 +172,10 @@ body {
   font-weight: normal;
 }
 
+.record {
+  font-size: 15px;
+}
+
 .hint {
   display: flex;
   flex: 1;
@@ -293,6 +297,44 @@ body {
   color: #fff;
   background: #246b34;
   border-radius: 4px;
+}
+
+.sheet-note {
+  width: 100%;
+  max-width: 420px;
+  margin: 4px auto 0;
+  color: var(--parchment);
+  font-size: 12px;
+}
+
+.record-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 4px 12px;
+  font-size: 15px;
+  background: linear-gradient(#fdf5dc, var(--parchment));
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+}
+
+.record-row small {
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.record-name small {
+  padding: 1px 5px;
+  margin-left: 8px;
+  color: #fff;
+  background: #246b34;
+  border-radius: 4px;
+}
+
+.record-none {
+  font-size: 13px;
 }
 
 #board canvas {
@@ -472,6 +514,32 @@ button.long {
   font-size: 12px;
 }
 
+/* 上部の数値と同じ見た目のまま、押せるようにする。 */
+button.stat,
+button.stat:disabled {
+  min-width: auto;
+  height: auto;
+  color: inherit;
+  font-weight: normal;
+  background: none;
+  border: 0;
+  border-left: 1px solid #d9c48f;
+  border-radius: 0;
+}
+
+button.stat small {
+  display: inline;
+}
+
+/* 押すと一覧が開くことを示す。開けない間は出さない。 */
+button.stat:enabled .stat-label::after {
+  content: ' ▸';
+}
+
+button.stat:focus-visible {
+  outline-color: var(--green);
+}
+
 button.primary {
   color: #fff;
   background: linear-gradient(#c4573c, #9c3524);
@@ -540,6 +608,39 @@ button:disabled {
   border-color: #56756d;
 }
 
+/* 防衛中と決着後に、4桁の資金と100MPが並んでも上部に収める。飾りの雫は省く。 */
+@media (max-width: 400px) {
+  .stat-value {
+    font-size: 20px;
+  }
+
+  /* 数値のときと高さをそろえる（20px×1.2）。 */
+  .none {
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  .drop {
+    display: none;
+  }
+}
+
+@media (max-width: 374px) {
+  .stat {
+    padding: 0 2px;
+  }
+
+  .stat-value {
+    gap: 2px;
+    font-size: 19px;
+  }
+
+  /* 数値のときと高さをそろえる（19px×1.2）。 */
+  .none {
+    line-height: 22.8px;
+  }
+}
+
 /* 報酬の名前と次の敵の数を1行に収める。 */
 @media (max-width: 389px) {
   .message {
@@ -583,19 +684,8 @@ button:disabled {
     font-size: 18px;
   }
 
-  .stat-value {
-    font-size: 19px;
-  }
-
-  /* 数値のときと高さをそろえる（19px×1.2）。 */
-  .none {
-    font-size: 16px;
-    line-height: 22.8px;
-  }
-
-  /* 100MPまで収めるため、飾りの雫を省く。 */
-  .drop {
-    display: none;
+  .hud {
+    padding-inline: 4px;
   }
 }
 
@@ -610,11 +700,12 @@ button:disabled {
     flex-shrink: 0;
   }
 
-  .stat {
-    padding: 0 2px;
-  }
-
   .stat-label {
     font-size: 10px;
+  }
+
+  /* 決着後は100MPまで並ぶので、印を省いて幅に収める。押せるのは変わらない。 */
+  #app[data-phase='result'] button.stat .stat-label::after {
+    content: none;
   }
 }

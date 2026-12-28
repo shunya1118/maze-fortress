@@ -6,12 +6,14 @@ import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import {
-  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, spellCost, stageMessage, stageNumber, toolMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, toolMessage, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon, spellIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
+import { mountRecordSheet } from './recordSheet';
+import type { SavedRecords } from './savedRecords';
 
 /** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
 const PASSING_MS = 2000;
@@ -34,7 +36,7 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 }
 
 /** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。 */
-export function mountPanel(session: GameSession, cover: BoardCover): void {
+export function mountPanel(session: GameSession, cover: BoardCover, records: SavedRecords): void {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
   const button = (id: string) => element(id, HTMLButtonElement);
@@ -76,6 +78,8 @@ export function mountPanel(session: GameSession, cover: BoardCover): void {
     text('wave').textContent = String(session.waveNumber);
     text('wave-total').textContent = `/${session.stage.waves.length}`;
     text('stage-name').textContent = `ステージ${stageNumber(session)}`;
+    text('stages').setAttribute('aria-label',
+      `ステージ${stageNumber(session)}、Wave ${session.waveNumber}/${session.stage.waves.length}。庭ごとの記録を見る`);
     text('gold').textContent = String(state.gold + session.earnedGold);
     text('steps').textContent = String(steps);
     text('delta').textContent = change === null ? 'なし' : formatDelta(change);
@@ -130,6 +134,7 @@ export function mountPanel(session: GameSession, cover: BoardCover): void {
     forward.hidden = !session.cleared;
     forward.textContent = session.nextStage ? '次のステージへ' : 'ステージ1から';
     button('continue').classList.toggle('primary', !session.cleared);
+    text('record').textContent = session.cleared ? recordMessage(session.castleHp, records.latest) : '';
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };
 
@@ -201,6 +206,9 @@ export function mountPanel(session: GameSession, cover: BoardCover): void {
   mountEnemySheet(session, {
     opener: button('enemies'), sheet: text('enemy-sheet'), list: text('enemy-list'),
     close: button('enemy-close'), title: text('enemy-title'),
+  }, cover);
+  mountRecordSheet(session, records, {
+    opener: button('stages'), sheet: text('record-sheet'), list: text('record-list'), close: button('record-close'),
   }, cover);
 
   render();
