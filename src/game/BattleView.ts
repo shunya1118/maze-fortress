@@ -1,13 +1,13 @@
 import type * as Phaser from 'phaser';
 import {
-  BLIZZARD, CANNON, ENEMIES, FROST, METEOR, SPELLS, UNITS_PER_CELL, enemySpeed, isChilled, isFrozen, positionOnPath,
+  BLIZZARD, CANNON, ENEMIES, FROST, METEOR, SPELLS, TORNADO, UNITS_PER_CELL, enemySpeed, isChilled, isFrozen, positionOnPath,
   type BattleState, type Cast, type Enemy, type EnemyKind, type Shot, type SpellKind,
 } from '../core/battle';
 import type { Cell } from '../core/grid';
 import type { BattleUpdate } from '../core/session';
 import { ENEMY_LOOKS, drawEnemy, type EnemyLook } from './boardArt';
 import { cellCenter, type BoardLayout } from './boardLayout';
-import { drawOrder, facesLeft } from './enemyView';
+import { PushBack, drawOrder, facesLeft } from './enemyView';
 
 const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
 /** 敵の絵の名前。 */
@@ -16,11 +16,14 @@ const enemyKey = (kind: EnemyKind, look: EnemyLook) => `${kind}-${look}`;
 export const SPELL_COLOR: Readonly<Record<SpellKind, { fill: number; line: number }>> = {
   meteor: { fill: 0xf08a3c, line: 0xb3401e },
   blizzard: { fill: 0x9fdcff, line: 0x2a6fb5 },
+  tornado: { fill: 0xc4f0d8, line: 0x1f7a55 },
 };
 const ARROW_FLIGHT_MS = 180;
 const BLAST_MS = 420;
 /** 広がる大きさ。効果の範囲と同じにする。 */
-const BLAST_RADIUS = { meteor: METEOR.radius, blizzard: BLIZZARD.radius, cannon: CANNON.radius, frost: FROST.radius } as const;
+const BLAST_RADIUS = {
+  meteor: METEOR.radius, blizzard: BLIZZARD.radius, tornado: TORNADO.radius, cannon: CANNON.radius, frost: FROST.radius,
+} as const;
 
 interface FlyingArrow {
   readonly shot: Shot;
@@ -38,6 +41,7 @@ export class BattleView {
   readonly #scene: Phaser.Scene;
   readonly #effects: Phaser.GameObjects.Graphics;
   readonly #sprites = new Map<number, Phaser.GameObjects.Image>();
+  readonly #pushBack = new PushBack();
   #arrows: FlyingArrow[] = [];
   #blasts: Blast[] = [];
 
@@ -70,13 +74,20 @@ export class BattleView {
 
   clear(): void {
     this.#removeSprites();
+    this.#pushBack.clear();
     this.#arrows = [];
     this.#blasts = [];
     this.#effects.clear();
   }
 
-  /** fraction は次の刻みまでの進み具合。刻みの間も敵を滑らかに動かす。 */
-  draw(layout: BoardLayout, battle: BattleState, fraction: number, elapsedMs: number, bob: boolean): void {
+  /**
+   * fraction は次の刻みまでの進み具合。刻みの間も敵を滑らかに動かす。
+   * slide が false なら、押し戻された敵を滑らせずに、計算と同じ位置へすぐに出す。
+   */
+  draw(
+    layout: BoardLayout, battle: BattleState, fraction: number, elapsedMs: number, bob: boolean,
+    { slide }: { readonly slide: boolean },
+  ): void {
     this.#effects.clear();
     const alive = new Set(battle.enemies.map(({ id }) => id));
     for (const [id, sprite] of this.#sprites) {
@@ -84,6 +95,7 @@ export class BattleView {
       sprite.destroy();
       this.#sprites.delete(id);
     }
+    this.#pushBack.update(battle.enemies, slide ? elapsedMs : Infinity);
     // HPバーは同じ面に描き重ねるので、奥の敵から描いて、手前の敵のバーを残す。
     const order = drawOrder(battle.enemies);
     for (let rank = order.length - 1; rank >= 0; rank--) {
@@ -126,6 +138,11 @@ export class BattleView {
       this.#drawFlake(x, y, radius * 0.85, s * 0.1, 0x2a6fb5, alpha);
       return;
     }
+    if (kind === 'tornado') {
+      this.#effects.fillStyle(0xe2f7ea, 0.6 * alpha).fillCircle(x, y, radius);
+      this.#drawSwirl(x, y, radius, s * 0.12, moving ? t * Math.PI * 2 : 0, alpha);
+      return;
+    }
     if (kind === 'frost') {
       this.#effects.fillStyle(0xbfe6ff, 0.4 * alpha).fillCircle(x, y, radius);
       this.#drawFlake(x, y, radius * 0.9, s * 0.06, 0x3f86d8, 0.9 * alpha);
@@ -142,6 +159,15 @@ export class BattleView {
     this.#effects.lineStyle(s * 0.12, 0x9c2f16, alpha).strokeCircle(x, y, radius);
   }
 
+  /** 半径の違う3つの弧で渦を描く。 */
+  #drawSwirl(x: number, y: number, radius: number, width: number, turn: number, alpha: number): void {
+    this.#effects.lineStyle(width, 0x1f7a55, alpha);
+    for (let n = 1; n <= 3; n++) {
+      const start = turn * (4 - n) + n * 2;
+      this.#effects.beginPath().arc(x, y, (radius * n) / 3, start, start + Math.PI * 1.4).strokePath();
+    }
+  }
+
   /** 6本の線で雪の結晶を描く。 */
   #drawFlake(x: number, y: number, radius: number, width: number, color: number, alpha: number): void {
     this.#effects.lineStyle(width, color, alpha);
@@ -156,7 +182,7 @@ export class BattleView {
     const { path } = battle;
     const { kind, hp: maxHp } = battle.wave.spawns[enemy.id]!;
     const s = layout.cellSize;
-    const progress = enemy.progress + enemySpeed(battle, enemy) * fraction;
+    const progress = enemy.progress + enemySpeed(battle, enemy) * fraction + this.#pushBack.offset(enemy.id);
     const { x, y } = cellCenter(layout, positionOnPath(path, progress));
     const phase = (progress / UNITS_PER_CELL) * Math.PI * 4 + enemy.id;
     const lift = bob ? Math.abs(Math.sin(phase)) * s * 0.08 : 0;

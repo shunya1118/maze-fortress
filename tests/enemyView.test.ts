@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UNITS_PER_CELL } from '../src/core/battle';
 import { createGame } from '../src/core/game';
-import { drawOrder, facesLeft } from '../src/game/enemyView';
+import { PUSH_BACK_MS, PushBack, drawOrder, facesLeft } from '../src/game/enemyView';
 import { buildAll, row } from './helpers';
 
 describe('敵の重なり（P2）', () => {
@@ -33,5 +33,39 @@ describe('敵の向き（P2）', () => {
     expect([at(22.5), at(28.9)]).toEqual([true, true]);
     expect(at(29.5)).toBe(false);
     expect(at(99)).toBe(false);
+  });
+});
+
+describe('押し戻しの見た目（M4）', () => {
+  const enemy = (progress: number, id = 0) => ({ id, hp: 1, progress });
+
+  it('押し戻された敵だけが、元の場所から戻った先まで滑る', () => {
+    const view = new PushBack();
+    view.update([enemy(9000), enemy(100, 1)], 16);
+    expect([view.offset(0), view.offset(1)]).toEqual([0, 0]);
+    view.update([enemy(3000), enemy(120, 1)], 0);
+    expect([view.offset(0), view.offset(1)]).toEqual([6000, 0]);
+    view.update([enemy(3000)], PUSH_BACK_MS / 2);
+    expect(view.offset(0)).toBe(3000);
+    view.update([enemy(3000)], PUSH_BACK_MS);
+    expect(view.offset(0)).toBe(0);
+  });
+
+  it('滑っている途中でまた押し戻されると、見えている場所から続ける', () => {
+    const view = new PushBack();
+    view.update([enemy(12000)], 0);
+    view.update([enemy(6000)], PUSH_BACK_MS / 2);
+    view.update([enemy(0)], 0);
+    expect(view.offset(0)).toBe(9000);
+  });
+
+  it('動きを減らす設定では滑らせず、やり直した後の同じ番号の敵にも影響しない', () => {
+    const view = new PushBack();
+    view.update([enemy(9000)], Infinity);
+    view.update([enemy(3000)], Infinity);
+    expect(view.offset(0)).toBe(0);
+    view.clear();
+    view.update([enemy(0)], 0);
+    expect(view.offset(0)).toBe(0);
   });
 });

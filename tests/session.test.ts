@@ -736,3 +736,38 @@ describe('ブリザードの操作（M4）', () => {
     expect(session.battle?.enemies.some(({ frozenUntil }) => frozenUntil === 121 + 180)).toBe(true);
   });
 });
+
+describe('トルネードの操作（M4）', () => {
+  it('3つの魔法を順に持ち替え、最後に選んだものだけを使う', () => {
+    const session = new GameSession(createGame());
+    session.startBattle();
+    const messages: string[] = [];
+    session.subscribe((event) => messages.push(describeEvent(session, event).text));
+    session.toggleAim('meteor');
+    session.toggleAim('blizzard');
+    session.toggleAim('tornado');
+    session.tapCell(at(4, 3));
+    expect([session.aiming, session.mana]).toEqual([null, 10]);
+    session.toggleAim('tornado');
+    expect(messages.slice(2)).toEqual([
+      'トルネードで押し戻すマスをタップ（ボタンでやめる）', 'トルネードを使いました', 'MPが足りません（トルネードは40MP）',
+    ]);
+  });
+
+  it('同じ刻みに唱えれば、等速と2倍速で結果が一致する', () => {
+    const play = (fast: boolean) => {
+      const session = new GameSession(createGame());
+      session.startBattle();
+      if (fast) session.toggleSpeed();
+      for (let n = 0; session.phase === 'battle'; n++) {
+        if (session.battle!.tick === 600) {
+          session.toggleAim('tornado');
+          session.tapCell(at(4, 9));
+        }
+        session.advance(fast ? 50 / 6 : 50 / 3);
+      }
+      return session.battle;
+    };
+    expect(play(true)).toEqual(play(false));
+  });
+});

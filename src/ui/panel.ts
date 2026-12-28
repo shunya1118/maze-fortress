@@ -36,6 +36,7 @@ export function mountPanel(session: GameSession): void {
   const spells: readonly (readonly [SpellKind, HTMLButtonElement])[] = [
     ['meteor', button('spell-meteor')],
     ['blizzard', button('spell-blizzard')],
+    ['tornado', button('spell-tornado')],
   ];
   const toolButtons = {
     wall: button('tool-wall'),
@@ -97,7 +98,7 @@ export function mountPanel(session: GameSession): void {
     button('pause').textContent = session.paused ? '再開' : '停止';
     button('pause').classList.toggle('primary', session.paused);
     restart.disabled = !session.paused;
-    restart.querySelector('small')!.textContent = session.paused ? 'Wave 1へ' : '停止中に';
+    restart.querySelector('small')!.textContent = session.paused ? 'W1へ' : '停止中に';
     const fast = session.speed === 2;
     speed.setAttribute('aria-pressed', String(fast));
     speed.querySelector('small')!.textContent = fast ? 'オン' : 'オフ';

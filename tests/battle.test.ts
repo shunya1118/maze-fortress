@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castSpell, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type Wave,
+  ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, TORNADO, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
+  castSpell, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type SpellKind, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -269,6 +269,83 @@ describe('ブリザード', () => {
     expect(castSpell({ ...state, mana: BLIZZARD.cost }, 'blizzard', at(4, 5)).ok).toBe(true);
     expect(castSpell(state, 'blizzard', at(-1, 5))).toEqual({ ok: false, reason: 'outside' });
     expect(castSpell({ ...state, outcome: 'defeat' }, 'blizzard', at(4, 5))).toEqual({ ok: false, reason: 'not-fighting' });
+  });
+});
+
+describe('トルネード', () => {
+  const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
+  const ready = (enemies: BattleState['enemies'], start = createGame()): BattleState => ({
+    ...battleOf(start), spawned: COUNT, enemies, mana: MAX_MANA,
+  });
+  const cast = (state: BattleState, cell: Cell, kind: SpellKind = 'tornado'): BattleState => {
+    const result = castSpell(state, kind, cell);
+    if (!result.ok) throw new Error(result.reason);
+    return result.state;
+  };
+  const cells = ({ enemies }: BattleState) => enemies.map(({ progress }) => progress / UNITS_PER_CELL);
+  const step = GOBLIN.speed / UNITS_PER_CELL;
+
+  it('40MPを使い、範囲内の敵だけを傷つけずに5マス戻す。境界の1.5マスを含む', () => {
+    const casted = cast(ready([enemy(0, 11.6), enemy(1, 11.5 - step), enemy(2, 8.5 - step), enemy(3, 8.4 - step)]), at(4, 10));
+    expect(casted.mana).toBe(MAX_MANA - 40 * MANA_UNITS);
+    const hit = stepBattle(casted);
+    [11.6 + step, 6.5, 3.5, 8.4].forEach((cell, i) => expect(cells(hit)[i]).toBeCloseTo(cell));
+    expect(hit.enemies.map(({ hp }) => hp)).toEqual([HP, HP, HP, HP]);
+    expect(hit).toMatchObject({ kills: 0, leaks: 0, pendingSpells: [], blasts: [{ kind: 'tornado', cell: at(4, 10) }] });
+  });
+
+  it('入口より手前へは戻さず、次の刻みからまた進む', () => {
+    let state = stepBattle(cast(ready([enemy(0, 3), enemy(1, 4)]), at(4, 3)));
+    expect(cells(state)).toEqual([0, 0]);
+    state = stepBattle(state);
+    expect(state.enemies.map(({ progress }) => progress)).toEqual([GOBLIN.speed, GOBLIN.speed]);
+  });
+
+  it('曲がり角では、直線距離ではなく道に沿って戻す', () => {
+    const start = maze();
+    const from = 14;
+    const state = stepBattle(cast(ready([enemy(0, from)], start), start.path[from]!));
+    expect(positionOnPath(state.path, state.enemies[0]!.progress - GOBLIN.speed)).toEqual(start.path[from - TORNADO.steps]);
+  });
+
+  it('到達した敵は戻せず、着く1刻み前の敵は戻せる', () => {
+    const goal = 15 * UNITS_PER_CELL;
+    const state = stepBattle(cast(ready([
+      { id: 0, hp: HP, progress: goal - GOBLIN.speed }, { id: 1, hp: HP, progress: goal - GOBLIN.speed - 1 },
+    ]), at(4, 15)));
+    expect(state).toMatchObject({ leaks: 1, castleHp: CASTLE_MAX_HP - 2, enemies: [{ id: 1, progress: 10 * UNITS_PER_CELL - 1 }] });
+  });
+
+  it('凍結と減速の残りは変わらず、戻った先でも止まり続ける', () => {
+    let state = stepBattle(cast(ready([{ ...enemy(0, 10), chilledUntil: 500 }]), at(4, 10), 'blizzard'));
+    state = stepBattle(cast(state, at(4, 10)));
+    expect(state.enemies[0]).toMatchObject({ frozenUntil: 181, chilledUntil: 500 });
+    const { progress } = state.enemies[0]!;
+    while (state.tick < 181) state = stepBattle(state);
+    expect(state.enemies[0]!.progress).toBe(progress);
+    expect(stepBattle(state).enemies[0]!.progress).toBe(progress + GOBLIN.speed / 2);
+  });
+
+  it('同じ刻みの魔法は唱えた順に働く', () => {
+    const state = ready([enemy(0, 10)]);
+    const hpAfter = (first: SpellKind, second: SpellKind) =>
+      stepBattle(cast(cast(state, at(4, 10), first), at(4, 10), second)).enemies[0]!.hp;
+    expect(hpAfter('meteor', 'tornado')).toBe(HP - METEOR.damage);
+    // 先に押し戻すと、メテオの範囲から外れる。
+    expect(hpAfter('tornado', 'meteor')).toBe(HP);
+  });
+
+  it('塔は、押し戻された後の位置で狙う', () => {
+    const start = withArchers(createGame(), [at(5, 10)]);
+    expect(stepBattle(cast(ready([enemy(0, 10)], start), at(4, 10))).shots).toEqual([]);
+    expect(stepBattle(ready([enemy(0, 10)], start)).shots).toHaveLength(1);
+  });
+
+  it('MP不足と盤外は拒否する', () => {
+    const state = ready([]);
+    expect(castSpell({ ...state, mana: TORNADO.cost - 1 }, 'tornado', at(4, 5))).toEqual({ ok: false, reason: 'insufficient-mana' });
+    expect(castSpell({ ...state, mana: TORNADO.cost }, 'tornado', at(4, 5)).ok).toBe(true);
+    expect(castSpell(state, 'tornado', at(4, 16))).toEqual({ ok: false, reason: 'outside' });
   });
 });
 

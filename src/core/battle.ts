@@ -92,7 +92,15 @@ export const BLIZZARD = {
   duration: 180,
 } as const;
 
-export const SPELLS = { meteor: METEOR, blizzard: BLIZZARD } as const;
+/** トルネード。傷つけずに、範囲内の敵を道に沿って押し戻す。 */
+export const TORNADO = {
+  cost: 40 * MANA_UNITS,
+  radius: 1.5,
+  /** 押し戻す歩数。入口より手前へは戻らない。 */
+  steps: 5,
+} as const;
+
+export const SPELLS = { meteor: METEOR, blizzard: BLIZZARD, tornado: TORNADO } as const;
 export type SpellKind = keyof typeof SPELLS;
 
 /** 唱えた魔法と、狙ったマス。 */
@@ -261,9 +269,7 @@ export function stepBattle(state: BattleState): BattleState {
   const castleHp = arrived.reduce((hp, enemy) => Math.max(0, hp - traitsOf(wave, enemy).damage), state.castleHp);
 
   const survivors = state.pendingSpells.reduce<readonly Enemy[]>(
-    (targets, { kind, cell }) => (kind === 'meteor'
-      ? strike(targets, cell, METEOR.radius, state.stats.meteorDamage, state.path)
-      : mark(targets, cell, BLIZZARD.radius, { frozenUntil: state.tick + 1 + BLIZZARD.duration }, state.path)),
+    (targets, cast) => applySpell(state, targets, cast),
     marching,
   );
   const pricked = state.tick % THORN.interval !== 0 ? survivors : state.thorns.reduce(
@@ -317,6 +323,20 @@ export function isChilled({ ices, path, tick }: BattleState, { progress, chilled
 
 function traitsOf(wave: Wave, { id }: Enemy): EnemyTraits {
   return ENEMIES[wave.spawns[id]!.kind];
+}
+
+/** 唱えた順に1つずつ処理する。押し戻した敵は、次の魔法には戻った先の位置で当たる。 */
+function applySpell({ stats, tick, path }: BattleState, enemies: readonly Enemy[], { kind, cell }: Cast): readonly Enemy[] {
+  switch (kind) {
+    case 'meteor':
+      return strike(enemies, cell, METEOR.radius, stats.meteorDamage, path);
+    case 'blizzard':
+      return mark(enemies, cell, BLIZZARD.radius, { frozenUntil: tick + 1 + BLIZZARD.duration }, path);
+    case 'tornado':
+      return enemies.map((enemy) => (isWithin(positionOnPath(path, enemy.progress), cell, TORNADO.radius)
+        ? { ...enemy, progress: Math.max(0, enemy.progress - TORNADO.steps * UNITS_PER_CELL) }
+        : enemy));
+  }
 }
 
 /** 範囲内の敵すべてにダメージを与える。 */

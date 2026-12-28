@@ -102,18 +102,20 @@ export function describeReward(id: RewardId, stats: BattleStats): { name: string
   };
 }
 
-export const SPELL_NAME: Readonly<Record<SpellKind, string>> = { meteor: 'メテオ', blizzard: 'ブリザード' };
+export const SPELL_NAME: Readonly<Record<SpellKind, string>> = { meteor: 'メテオ', blizzard: 'ブリザード', tornado: 'トルネード' };
 
 export const spellCost = (kind: SpellKind): number => SPELLS[kind].cost / MANA_UNITS;
 
 const AIM_MESSAGE: Readonly<Record<SpellKind, string>> = {
   meteor: 'メテオを落とすマスをタップ（ボタンでやめる）',
   blizzard: 'ブリザードで止めるマスをタップ（ボタンでやめる）',
+  tornado: 'トルネードで押し戻すマスをタップ（ボタンでやめる）',
 };
 
 const CAST_MESSAGE: Readonly<Record<SpellKind, string>> = {
   meteor: 'メテオを落としました',
   blizzard: 'ブリザードを使いました',
+  tornado: 'トルネードを使いました',
 };
 
 /** 戦闘中と決着後の、今の状況を伝える文。 */

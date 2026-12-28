@@ -295,8 +295,39 @@ button.primary {
 }
 
 button.cold {
-  flex: 1.35;
   background: linear-gradient(#3f7fc0, #24568f);
+}
+
+button.wind {
+  background: linear-gradient(#3f8f6b, #22634a);
+}
+
+/* 戦闘中は6つのボタンを1行に収める。幅は名前の長さに合わせて分ける。 */
+.controls[data-phase='battle'] {
+  gap: 4px;
+}
+
+.controls[data-phase='battle'] button {
+  padding: 0;
+}
+
+#restart {
+  flex: 1.1;
+  font-size: 11px;
+}
+
+#restart small {
+  font-size: 10px;
+}
+
+#spell-meteor {
+  flex: 1.15;
+}
+
+#spell-blizzard,
+#spell-tornado {
+  flex: 1.6;
+  font-size: 12px;
 }
 
 .tools button {
@@ -331,7 +362,8 @@ button.cold {
 }
 
 button[aria-pressed='true'],
-button.cold[aria-pressed='true'] {
+button.cold[aria-pressed='true'],
+button.wind[aria-pressed='true'] {
   color: var(--ink);
   background: linear-gradient(#fff3c9, #e9c873);
 }
@@ -341,7 +373,8 @@ button[aria-pressed='true'] small::before {
 }
 
 button.short,
-button.cold.short {
+button.cold.short,
+button.wind.short {
   color: #c9b9a8;
   background: #4a2f28;
 }
@@ -366,6 +399,14 @@ button:disabled {
   .message {
     font-size: 12px;
   }
+
+  #restart {
+    font-size: 10px;
+  }
+
+  .controls[data-phase='battle'] button[aria-pressed='true'] small::before {
+    content: '✓';
+  }
 }
 
 /* 6つのボタンを1行に収める。 */
@@ -386,8 +427,23 @@ button:disabled {
     font-size: 9px;
   }
 
-  button.cold {
-    font-size: 11px;
+  #speed,
+  #spell-meteor {
+    font-size: 12px;
+  }
+
+  .controls[data-phase='battle'] small {
+    font-size: 9.5px;
+  }
+
+  #restart,
+  #restart small {
+    font-size: 9px;
+  }
+
+  #spell-blizzard,
+  #spell-tornado {
+    font-size: 10.5px;
   }
 
   .tools button small {
