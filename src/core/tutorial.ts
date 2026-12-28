@@ -1,6 +1,6 @@
 import { INITIAL_MANA, MAX_MANA, SPELLS, isBurrowed, isWithin, positionOnPath, type BattleState } from './battle';
 import { isTower } from './facility';
-import { applyAction, canAfford, createGame, type Action, type GameState } from './game';
+import { applyAction, createGame, type Action, type GameState } from './game';
 import type { Cell } from './grid';
 import { stepCount } from './path';
 import type { GameSession } from './session';
@@ -62,9 +62,9 @@ function buildGuide({ state, tool }: GameSession): Guide {
     }
   }
   const built = [...state.facilities.values()].filter(isTower).length;
-  if (built < TOWERS.length && canAfford(state, 'archer')) {
-    return place('tower', 'archer', TOWERS.filter((cell) => applyAction(state, { type: 'build', facility: 'archer', cell }).ok));
-  }
+  // 資金が足りるかはマスで変わる（生け垣の建て替えなら、その分が返る）ので、示すマスごとに確かめる。
+  const open = TOWERS.filter((cell) => applyAction(state, { type: 'build', facility: 'archer', cell }).ok);
+  if (built < TOWERS.length && open.length > 0) return place('tower', 'archer', open);
   return { step: 'start', button: 'start', cells: [] };
 }
 
@@ -74,11 +74,14 @@ function lengthens(state: GameState, action: Action): boolean {
 }
 
 function battleGuide(session: GameSession, battle: BattleState): Guide {
+  const resume: Guide = { step: 'paused', button: 'pause', cells: [] };
+  // 停止中は新しい敵が出てこないので、狙う相手がいなければ先に再開してもらう。
+  if (session.paused && battle.enemies.length === 0) return resume;
   if (session.aiming) return { step: 'aim', button: null, cells: crowdedCells(battle, SPELLS[session.aiming].radius) };
   // Wave 1は決まったMPで始まるので、回復した分より少なければ、もう魔法を使っている。
   const used = battle.mana < Math.min(MAX_MANA, INITIAL_MANA + battle.manaRegen * battle.tick);
   if (!used && session.canCast('meteor')) return { step: 'spell', button: 'meteor', cells: [] };
-  return session.paused ? { step: 'paused', button: 'pause', cells: [] } : { step: 'watch', button: null, cells: [] };
+  return session.paused ? resume : { step: 'watch', button: null, cells: [] };
 }
 
 /** 魔法がいちばん多くの敵に当たる、敵のいるマス。敵がいなければ空。 */

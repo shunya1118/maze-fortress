@@ -132,6 +132,47 @@ describe('案内と違う操作をしたとき', () => {
     expect(nextGuide(filled)).toEqual({ step: 'tower', button: null, cells: [at(5, 5)] });
   });
 
+  it('レビューP2-1: 示すマスに塔を建てられなければ、出撃へ進む。建て替えで足りるなら、そのマスを示す', () => {
+    const fill = (session: GameSession) => {
+      for (const y of [1, 2, 3, 4]) session.traceCells(row(y, 0, 6));
+      session.traceCells(row(7, 1, 7));
+    };
+    const session = begin();
+    fill(session);
+    expect([session.state.gold, session.state.path.length - 1]).toEqual([25, 25]);
+    for (const tool of ['wall', 'archer'] as const) {
+      session.setTool(tool);
+      expect(nextGuide(session), tool).toEqual({ step: 'start', button: 'start', cells: [] });
+    }
+    const rebuild = begin();
+    for (const y of [1, 2, 4]) rebuild.traceCells(row(y, 0, 6));
+    rebuild.traceCells(row(7, 1, 7));
+    rebuild.traceCells(row(5, 0, 6));
+    expect(rebuild.state.gold).toBe(25);
+    rebuild.setTool('archer');
+    expect(nextGuide(rebuild)).toEqual({ step: 'tower', button: null, cells: [at(2, 5), at(5, 5)] });
+  });
+
+  it('レビューP2-2: 敵がいない間に停止したら、狙う前でも狙っている間でも再開を示す', () => {
+    const session = begin();
+    session.setTool('archer');
+    for (const x of [2, 4, 1, 5, 0, 6]) session.tapCell(at(x, 0));
+    session.startBattle();
+    for (let i = 0; i < 49; i++) session.tickBattle();
+    expect([session.battle!.kills, session.battle!.enemies.length]).toEqual([2, 0]);
+    session.togglePause();
+    expect(nextGuide(session)).toMatchObject({ step: 'paused', button: 'pause' });
+    session.toggleAim('meteor');
+    expect(nextGuide(session)).toMatchObject({ step: 'paused', button: 'pause' });
+    session.togglePause();
+    while (session.battle!.enemies.length === 0) session.tickBattle();
+    expect(nextGuide(session)).toMatchObject({ step: 'aim', button: null });
+    expect(nextGuide(session).cells).toHaveLength(1);
+    // 敵がいれば、停止中も狙える。
+    session.togglePause();
+    expect(nextGuide(session)).toMatchObject({ step: 'aim', button: null });
+  });
+
   it('でたらめに操作しても、示したボタンとマスは必ず操作できる', () => {
     let seed = 7;
     const random = (limit: number) => (seed = (seed * 16807) % 2147483647) % limit;
@@ -146,9 +187,9 @@ describe('案内と違う操作をしたとき', () => {
         if (now === 'line' || now === 'back') expect(session.preview(...cells).ok).toBe(true);
         else for (const cell of cells) expect(session.preview(cell).ok).toBe(true);
       }
-      // 示されたとおりに続ければ、必ず出撃までたどり着く。塔の場所がないときの案内は、マスを示さないので除く。
-      for (let i = 0; i < 20 && step(session) !== 'start' && (nextGuide(session).button || nextGuide(session).cells.length); i++) follow(session);
-      if (nextGuide(session).cells.length === 0) expect(['start', 'tower']).toContain(step(session));
+      // 示されたとおりに続ければ、必ず出撃までたどり着く。
+      for (let i = 0; i < 20 && step(session) !== 'start'; i++) follow(session);
+      expect(step(session)).toBe('start');
       session.startBattle();
       expect(session.phase).toBe('battle');
     }

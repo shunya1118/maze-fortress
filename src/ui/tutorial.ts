@@ -87,7 +87,7 @@ export class Tutorial {
 }
 
 /** 320pxの幅でも2行に収まる長さにする。 */
-export function guideMessage({ step, button, cells }: Guide): string {
+export function guideMessage({ step, button }: Guide): string {
   switch (step) {
     case 'wall':
       return button ? '「生け垣」を選ぼう' : '敵は矢印の道で温室へ来ます。光るマスをタップして生け垣を置こう';
@@ -96,14 +96,14 @@ export function guideMessage({ step, button, cells }: Guide): string {
     case 'back':
       return button ? '「生け垣」を選ぼう' : 'もう1列、今度は右から左へなぞって、道を折り返させよう';
     case 'tower':
-      if (button) return '次は敵を倒す塔。「どんぐり」を選ぼう';
-      return cells.length ? '光るマスに塔を置こう。前を何度も通る道ほど、たくさん攻撃できます' : '道のそばの空いたマスに、塔を置こう';
+      return button ? '次は敵を倒す塔。「どんぐり」を選ぼう' : '光るマスに塔を置こう。前を何度も通る道ほど、たくさん攻撃できます';
     case 'start':
       return '準備完了！「出撃」を押すと敵が来ます。防衛中は配置を変えられません';
     case 'spell':
       return '塔は自動で攻撃します。魔法で援護しよう。「スイカ落とし」を押そう';
     case 'aim':
-      return cells.length ? '光るマスをタップ。周りの敵にも当たります' : '敵のいるマスをタップしよう';
+      // 敵の出入りだけでは文を出し直さないので、敵がいないときにも合う文にする。
+      return '敵が来ると光るマスをタップ。周りの敵にも当たります';
     case 'watch':
       return 'あとは見守ろう。倒した敵の分だけ、次に使える資金が増えます';
     case 'paused':
