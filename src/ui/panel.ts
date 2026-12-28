@@ -6,9 +6,12 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { WAVES } from '../core/waves';
 import {
-  FACILITY_NAME, describeEvent, describeReward, formatDelta, nextFacility, priceLabel, spellCost, toolMessage, type Message,
+  FACILITY_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, nextFacility, priceLabel, spellCost, toolMessage, type Message,
 } from './messages';
 import { PhaseGuard } from './phaseGuard';
+
+/** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
+const PASSING_MS = 2000;
 
 /** 狭いボタンに収まる名前。 */
 const SHORT_NAME: Readonly<Record<FacilityKind, string>> = {
@@ -135,7 +138,9 @@ export function mountPanel(session: GameSession): void {
     }));
   };
 
+  let passing = 0;
   const show = ({ text: content, rejected }: Message) => {
+    window.clearTimeout(passing);
     message.textContent = content;
     message.classList.toggle('rejected', rejected);
   };
@@ -178,7 +183,11 @@ export function mountPanel(session: GameSession): void {
     render();
     if (app.dataset.phase !== phase) guard.phaseChanged(performance.now());
     // MPの数値だけの変化では、読んでいる文を消さない。
-    if (event.type !== 'mana') show(describeEvent(session, event));
+    if (event.type === 'mana') return;
+    show(describeEvent(session, event));
+    if (isPassing(session, event)) {
+      passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), PASSING_MS);
+    }
   });
 
   text('wave-total').textContent = `/${WAVES.length}`;

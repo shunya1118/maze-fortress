@@ -397,15 +397,15 @@ function drawMagic(ctx: Context, layout: BoardLayout, cell: Cell): void {
   }
 }
 
-const DRAW_ENEMY = { goblin: drawGoblin, wolf: drawWolf, slime: drawSlime, orc: drawOrc } as const;
+const DRAW_ENEMY = { goblin: drawGoblin, wolf: drawWolf, slime: drawSlime, orc: drawOrc, boar: drawBoar } as const;
 
 /** normal：ふだん、chilled：遅くなっている、frozen：止まっている。 */
 export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
 export type EnemyLook = (typeof ENEMY_LOOKS)[number];
 
-/** 1マス分の領域に敵を描く。遅い敵は全体を水色にし、止まった敵は足元も凍らせる。 */
-export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, look: EnemyLook): void {
-  DRAW_ENEMY[kind](ctx, s);
+/** s四方の領域に敵を描く。遅い敵は全体を水色にし、止まった敵は足元も凍らせる。 */
+export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, look: EnemyLook, charging = false): void {
+  DRAW_ENEMY[kind](ctx, s, charging);
   if (look === 'normal') return;
   // 描いた部分だけに色を重ねる。
   ctx.save();
@@ -430,6 +430,40 @@ function polygon(ctx: Context, s: number, color: string, points: readonly (reado
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();
+}
+
+/** 鎧と赤いマントのイノシシ。突進中は鎧が外れ、赤くなって目が光る。 */
+function drawBoar(ctx: Context, s: number, charging: boolean): void {
+  const shape = (color: string, points: readonly (readonly [number, number])[]) => polygon(ctx, s, color, points);
+  const dark = charging ? '#6e2a1c' : '#4a3020';
+  const fur = charging ? '#b0472e' : '#7d5638';
+  ctx.fillStyle = 'rgba(60, 40, 20, 0.35)';
+  ctx.fillRect(0.12 * s, 0.86 * s, 0.76 * s, 0.05 * s);
+  // マントと脚。
+  shape('#b5282c', [[0.34, 0.3], [0.02, 0.2], [0.1, 0.36], [0, 0.5], [0.2, 0.56], [0.4, 0.5]]);
+  ctx.fillStyle = dark;
+  for (const x of [0.2, 0.34, 0.54, 0.67]) ctx.fillRect(x * s, 0.7 * s, 0.1 * s, 0.18 * s);
+  // 胴と、背中のたてがみ。
+  shape(dark, [[0.14, 0.48], [0.24, 0.26], [0.34, 0.3], [0.42, 0.2], [0.5, 0.27], [0.6, 0.22], [0.72, 0.36], [0.7, 0.5]]);
+  shape(fur, [[0.14, 0.46], [0.3, 0.32], [0.6, 0.3], [0.78, 0.44], [0.76, 0.74], [0.24, 0.76], [0.12, 0.62]]);
+  if (!charging) {
+    shape('#5f6672', [[0.2, 0.42], [0.32, 0.27], [0.6, 0.25], [0.66, 0.6], [0.22, 0.62]]);
+    shape('#a3abb8', [[0.24, 0.42], [0.34, 0.31], [0.57, 0.29], [0.61, 0.55], [0.26, 0.57]]);
+    ctx.fillStyle = '#c9a24b';
+    for (const [x, y] of [[0.3, 0.5], [0.43, 0.49], [0.56, 0.47]] as const) circle(ctx, x * s, y * s, 0.025 * s);
+  }
+  // 耳、顔、鼻、牙。
+  shape(dark, [[0.6, 0.38], [0.6, 0.18], [0.74, 0.34]]);
+  ctx.fillStyle = fur;
+  circle(ctx, 0.74 * s, 0.52 * s, 0.18 * s);
+  shape('#d99a86', [[0.84, 0.46], [0.98, 0.5], [0.98, 0.66], [0.82, 0.68]]);
+  ctx.fillStyle = '#4a1f18';
+  for (const y of [0.55, 0.61]) circle(ctx, 0.94 * s, y * s, 0.018 * s);
+  shape('#fff6dc', [[0.76, 0.68], [0.9, 0.7], [0.94, 0.48], [0.86, 0.62]]);
+  ctx.fillStyle = charging ? '#fff2a0' : '#ffffff';
+  circle(ctx, 0.76 * s, 0.46 * s, 0.045 * s);
+  ctx.fillStyle = charging ? '#d01818' : '#2a1a10';
+  circle(ctx, 0.775 * s, 0.465 * s, 0.025 * s);
 }
 
 /** 兜をかぶった大きなオーク。1マスいっぱいに描き、ゴブリンと見分ける。 */

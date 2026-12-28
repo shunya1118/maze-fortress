@@ -1,14 +1,14 @@
 import {
-  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, stepBattle,
+  CASTLE_MAX_HP, INITIAL_MANA, MAGIC, MANA_UNITS, SPELLS, castSpell, createBattle, isCharging, stepBattle,
   type BattleState, type BattleStats, type Cast, type CastResult, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
-import { addCount, isSpecialWall, type FacilityKind } from './facility';
+import { addCount, isSpecialWall, ownedCount, type FacilityKind } from './facility';
 import { applyAction, startBuilding, type Action, type ActionResult, type GameState } from './game';
 import type { Cell } from './grid';
 import { nextSeed } from './random';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from './rewards';
-import { CLEAR_GOLD, KILL_GOLD, WAVES } from './waves';
+import { CLEAR_GOLD, WAVES } from './waves';
 
 /** 盤面をタップしたときの操作。施設の種類なら建設、remove なら撤去。 */
 export type Tool = FacilityKind | 'remove';
@@ -29,7 +29,7 @@ export type SessionEvent =
   /** 出撃、次のWaveの建設、最初からのやり直し。盤面ごと表示を切り替える。 */
   | { readonly type: 'scene'; readonly change: 'start' | 'retry' }
   | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
-  /** 撃破・到達・決着。 */
+  /** 撃破・到達・決着・ボスの突進。 */
   | { readonly type: 'battle' }
   /** 停止・倍速・魔法の選択。 */
   | { readonly type: 'control' }
@@ -56,7 +56,7 @@ export interface BattleUpdate {
 
 const NEW_RUN: Progress = { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA, stats: BASE_STATS };
 
-/** 3Waveの進行と操作を持ち、盤面表示と操作パネルの両方に変化を知らせる。 */
+/** 全Waveの進行と操作を持ち、盤面表示と操作パネルの両方に変化を知らせる。 */
 export class GameSession {
   #state: GameState;
   #tool: Tool = 'wall';
@@ -119,7 +119,10 @@ export class GameSession {
 
   /** 報酬の候補。報酬選びの間だけ中身がある。 */
   get offers(): readonly RewardId[] {
-    return this.phase === 'reward' ? rewardOffers(this.#seed, this.#progress.waveIndex) : [];
+    if (this.phase !== 'reward') return [];
+    // 効く数の上限まで持っている魔力の壁は、もらっても役に立たないので出さない。
+    const full = ownedCount(this.#state.facilities, this.#state.stock, 'magic') >= MAGIC.limit;
+    return rewardOffers(this.#seed, this.#progress.waveIndex, full ? ['magic'] : []);
   }
 
   get castleHp(): number {
@@ -135,7 +138,13 @@ export class GameSession {
   get earnedGold(): number {
     if (!this.#battle) return 0;
     const clear = this.#battle.outcome === 'victory' ? CLEAR_GOLD : 0;
-    return this.#battle.kills * KILL_GOLD + clear;
+    return this.#battle.bounty + clear;
+  }
+
+  /** ボスが突進しているか。 */
+  get charging(): boolean {
+    const battle = this.#battle;
+    return battle !== null && battle.enemies.some((enemy) => isCharging(battle.wave, enemy));
   }
 
   get paused(): boolean {
@@ -273,11 +282,12 @@ export class GameSession {
   /** 戦闘を1刻み進める。 */
   tickBattle(): void {
     const before = this.#battle;
+    const { charging } = this;
     if (!before || before.outcome !== 'fighting' || this.#paused || this.suspended) return;
     const after = stepBattle(before);
     this.#battle = after;
     if (after.outcome !== 'fighting') this.#aiming = null;
-    if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome) {
+    if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome || charging !== this.charging) {
       this.#emit({ type: 'battle' });
     } else if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) {
       this.#emit({ type: 'mana' });

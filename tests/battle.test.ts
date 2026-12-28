@@ -305,7 +305,7 @@ describe('トルネード', () => {
     const start = maze();
     const from = 14;
     const state = stepBattle(cast(ready([enemy(0, from)], start), start.path[from]!));
-    expect(positionOnPath(state.path, state.enemies[0]!.progress - GOBLIN.speed)).toEqual(start.path[from - TORNADO.steps]);
+    expect(positionOnPath(state.path, state.enemies[0]!.progress - GOBLIN.speed)).toEqual(start.path[from - TORNADO.steps[0]]);
   });
 
   it('到達した敵は戻せず、着く1刻み前の敵は戻せる', () => {
@@ -346,6 +346,92 @@ describe('トルネード', () => {
     expect(castSpell({ ...state, mana: TORNADO.cost - 1 }, 'tornado', at(4, 5))).toEqual({ ok: false, reason: 'insufficient-mana' });
     expect(castSpell({ ...state, mana: TORNADO.cost }, 'tornado', at(4, 5)).ok).toBe(true);
     expect(castSpell(state, 'tornado', at(4, 16))).toEqual({ ok: false, reason: 'outside' });
+  });
+});
+
+describe('ボス（鎧イノシシ）', () => {
+  const BOSS_HP = 1000;
+  const wave = createWave(
+    { kind: 'boar', count: 1, hp: BOSS_HP, interval: 30 }, { kind: 'goblin', count: 1, hp: HP, interval: 30 },
+  );
+  const boss = (cells: number, hp = BOSS_HP) => ({ id: 0, hp, progress: cells * UNITS_PER_CELL });
+  const goblin = (cells: number) => ({ id: 1, hp: HP, progress: cells * UNITS_PER_CELL });
+  const ready = (enemies: BattleState['enemies'], start = createGame()): BattleState => ({
+    ...createBattle(start.facilities, start.path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA }),
+    spawned: 2, enemies,
+  });
+  const cast = (state: BattleState, kind: SpellKind, cell: Cell): BattleState => {
+    const result = castSpell({ ...state, mana: MAX_MANA }, kind, cell);
+    if (!result.ok) throw new Error(result.reason);
+    return result.state;
+  };
+  const moved = (state: BattleState) => stepBattle(state).enemies[0]!.progress - state.enemies[0]!.progress;
+
+  it('毎秒0.5マスで歩き、HPがちょうど半分になると毎秒1マスで突進する。氷ではどちらも半分になる', () => {
+    expect([501, 500, 1].map((hp) => moved(ready([boss(5, hp)])) * TICKS_PER_SECOND / UNITS_PER_CELL)).toEqual([0.5, 1, 1]);
+    const icy = (hp: number) => moved({ ...ready([boss(5, hp)]), ices: [at(3, 5)] });
+    expect([icy(501), icy(500)]).toEqual([5, 10]);
+  });
+
+  it('ボス以外は、HPが減っても速さが変わらない', () => {
+    expect(moved(ready([{ ...goblin(5), hp: 1 }]))).toBe(GOBLIN.speed);
+  });
+
+  it('城に着くと10ダメージ。倒すと50G、ほかの敵は5G', () => {
+    const near = 15 - 1 / UNITS_PER_CELL;
+    expect(stepBattle(ready([boss(near)]))).toMatchObject({ leaks: 1, castleHp: 10, bounty: 0 });
+    const hit = stepBattle(cast(ready([boss(5, 30), { ...goblin(5), hp: 30 }]), 'meteor', at(4, 5)));
+    expect(hit).toMatchObject({ kills: 2, bounty: 55, outcome: 'victory' });
+  });
+
+  it('ブリザードは1.5秒だけ止まる。一緒に受けたほかの敵は3秒のまま', () => {
+    const state = stepBattle(cast(ready([boss(5), goblin(5)]), 'blizzard', at(4, 5)));
+    expect(state.enemies.map(({ frozenUntil }) => frozenUntil)).toEqual([1 + 90, 1 + 180]);
+  });
+
+  it('トルネードは2歩、1歩と弱まり、3回目は効かない。ほかの敵は5歩、3歩、1歩で、4回目は効かない', () => {
+    const pushes = (make: (cells: number) => BattleState['enemies'][number], count: number) => {
+      let state = ready([make(12)]);
+      return Array.from({ length: count }, () => {
+        const before = state.enemies[0]!.progress;
+        const cell = state.path[Math.round(before / UNITS_PER_CELL)]!;
+        state = stepBattle(cast(state, 'tornado', cell));
+        // 効かないときも1刻み進むので、−0にならないように足す。
+        return Math.round((before - state.enemies[0]!.progress) / UNITS_PER_CELL) + 0;
+      });
+    };
+    expect(pushes(boss, 4)).toEqual([2, 1, 0, 0]);
+    expect(pushes(goblin, 5)).toEqual([5, 3, 1, 0, 0]);
+  });
+});
+
+describe('足止めの上限', () => {
+  it('魔力の壁は4個まで効く', () => {
+    const regen = (count: number) => createBattle(
+      new Map(row(0, 0, count - 1).map((cell) => [cellIndex(cell), 'magic' as const])), createGame().path,
+      { stats: BASE_STATS, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0 },
+    ).manaRegen;
+    expect([0, 1, 4, 5, 8].map(regen)).toEqual([2, 3, 6, 6, 6]);
+  });
+
+  it.each(['orc', 'boar'] as const)('魔力の壁4個で魔法を使い続けても、%s は城に着く', (kind) => {
+    const start = createGame();
+    const wave = createWave({ kind, count: 1, hp: 5000, interval: 30 });
+    const facilities = new Map(row(0, 0, 3).map((cell) => [cellIndex(cell), 'magic' as const]));
+    let state = createBattle(facilities, start.path, { stats: BASE_STATS, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA });
+    // トルネードが効くうちは優先し、その後は、止まっていないときにブリザードを使う。
+    while (state.outcome === 'fighting' && state.tick < 10_000) {
+      const enemy = state.enemies[0];
+      if (enemy) {
+        const cell = state.path[Math.round(enemy.progress / UNITS_PER_CELL)]!;
+        const pushable = (enemy.pushes ?? 0) < (kind === 'boar' ? 2 : 3);
+        const spell = pushable && enemy.progress > 6 * UNITS_PER_CELL ? 'tornado' : 'blizzard';
+        const result = state.tick >= (enemy.frozenUntil ?? 0) ? castSpell(state, spell, cell) : null;
+        if (result?.ok) state = result.state;
+      }
+      state = stepBattle(state);
+    }
+    expect(state).toMatchObject({ outcome: 'victory', leaks: 1 });
   });
 });
 

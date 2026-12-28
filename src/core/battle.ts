@@ -12,20 +12,29 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'boar';
+
+/** 敵を1体倒すと得られる資金。 */
+export const KILL_GOLD = 5;
+export const BOSS_GOLD = 50;
 
 export interface EnemyTraits {
   /** 1刻みで進む距離。20なら毎秒1マス。氷で半分にしても整数になる値にする。 */
   readonly speed: number;
   /** 城に着いたときに与えるダメージ。 */
   readonly damage: number;
+  /** 倒すと得られる資金。 */
+  readonly gold: number;
+  /** ボスだけが持つ。HPが半分以下になると、この速さで突進する。魔法の足止めは効きにくい。 */
+  readonly boss?: { readonly chargeSpeed: number };
 }
 
 export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
-  goblin: { speed: 20, damage: 2 },
-  wolf: { speed: 32, damage: 2 },
-  slime: { speed: 16, damage: 1 },
-  orc: { speed: 14, damage: 4 },
+  goblin: { speed: 20, damage: 2, gold: KILL_GOLD },
+  wolf: { speed: 32, damage: 2, gold: KILL_GOLD },
+  slime: { speed: 16, damage: 1, gold: KILL_GOLD },
+  orc: { speed: 14, damage: 4, gold: KILL_GOLD },
+  boar: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { chargeSpeed: 20 } },
 };
 
 export const ARCHER = {
@@ -90,14 +99,16 @@ export const BLIZZARD = {
   radius: 1.5,
   /** 止まっている刻み数。180なら3秒。 */
   duration: 180,
+  bossDuration: 90,
 } as const;
 
 /** トルネード。傷つけずに、範囲内の敵を道に沿って押し戻す。 */
 export const TORNADO = {
   cost: 40 * MANA_UNITS,
   radius: 1.5,
-  /** 押し戻す歩数。入口より手前へは戻らない。 */
-  steps: 5,
+  /** 押し戻す歩数。同じ敵に使うたびに次の値になり、使い切ると効かない。入口より手前へは戻らない。 */
+  steps: [5, 3, 1],
+  bossSteps: [2, 1],
 } as const;
 
 export const SPELLS = { meteor: METEOR, blizzard: BLIZZARD, tornado: TORNADO } as const;
@@ -119,6 +130,8 @@ export interface Enemy {
   readonly chilledUntil?: number;
   /** ブリザードを受けた敵だけが持つ。戦闘の刻みがこの値になるまで動かない。 */
   readonly frozenUntil?: number;
+  /** トルネードで押し戻された回数。押し戻された敵だけが持つ。 */
+  readonly pushes?: number;
 }
 
 export interface Tower {
@@ -156,6 +169,8 @@ export const ICE = {
 export const MAGIC = {
   /** 1つにつき1刻みに増える回復。1なら毎秒1MP。 */
   regen: 1,
+  /** 効く数の上限。増やし続けると、魔法だけで敵を止め続けられるため。 */
+  limit: 4,
 } as const;
 
 /** 報酬で伸びる能力。 */
@@ -183,6 +198,8 @@ export interface BattleState extends BattleSetup {
   readonly tick: number;
   readonly spawned: number;
   readonly kills: number;
+  /** 倒した敵から得た資金の合計。 */
+  readonly bounty: number;
   readonly leaks: number;
   readonly outcome: BattleOutcome;
   /** この刻みで放たれた矢、砲弾、氷。表示にだけ使う。 */
@@ -209,11 +226,12 @@ export function createBattle(
     towers: placed.flatMap(({ kind, cell }) => (isTower(kind) ? [{ kind, cell, cooldown: 0 }] : [])),
     thorns: cellsOf('thorn'),
     ices: cellsOf('ice'),
-    manaRegen: MANA_REGEN + cellsOf('magic').length * MAGIC.regen,
+    manaRegen: MANA_REGEN + Math.min(cellsOf('magic').length, MAGIC.limit) * MAGIC.regen,
     enemies: [],
     tick: 0,
     spawned: 0,
     kills: 0,
+    bounty: 0,
     leaks: 0,
     castleHp,
     outcome: 'fighting',
@@ -277,7 +295,8 @@ export function stepBattle(state: BattleState): BattleState {
     survivors,
   );
   const { towers, enemies, shots } = fire(state, pricked);
-  const kills = state.kills + marching.length - enemies.length;
+  const alive = new Set(enemies.map(({ id }) => id));
+  const killed = marching.filter(({ id }) => !alive.has(id));
 
   return {
     stats: state.stats,
@@ -291,7 +310,8 @@ export function stepBattle(state: BattleState): BattleState {
     enemies,
     tick: state.tick + 1,
     spawned,
-    kills,
+    kills: state.kills + killed.length,
+    bounty: killed.reduce((gold, enemy) => gold + traitsOf(wave, enemy).gold, state.bounty),
     leaks: state.leaks + arrived.length,
     castleHp,
     outcome: judge(castleHp, spawned === wave.spawns.length && enemies.length === 0),
@@ -304,8 +324,18 @@ export function stepBattle(state: BattleState): BattleState {
 /** 次の刻みで進む距離。動く前の状態で、止まっているか、遅くなっているかを決める。 */
 export function enemySpeed(state: BattleState, enemy: Enemy): number {
   if (isFrozen(state, enemy)) return 0;
-  const { speed } = traitsOf(state.wave, enemy);
+  const { speed: walk, boss } = traitsOf(state.wave, enemy);
+  const speed = boss && isCharging(state.wave, enemy) ? boss.chargeSpeed : walk;
   return isChilled(state, enemy) ? speed / ICE.slowdown : speed;
+}
+
+/** ボスが突進しているか。HPは増えないので、一度始まると最後まで続く。 */
+export function isCharging(wave: Wave, enemy: Enemy): boolean {
+  return isBoss(wave, enemy) && enemy.hp * 2 <= wave.spawns[enemy.id]!.hp;
+}
+
+export function isBoss(wave: Wave, enemy: Enemy): boolean {
+  return traitsOf(wave, enemy).boss !== undefined;
 }
 
 /** ブリザードで止まっているか。 */
@@ -326,16 +356,20 @@ function traitsOf(wave: Wave, { id }: Enemy): EnemyTraits {
 }
 
 /** 唱えた順に1つずつ処理する。押し戻した敵は、次の魔法には戻った先の位置で当たる。 */
-function applySpell({ stats, tick, path }: BattleState, enemies: readonly Enemy[], { kind, cell }: Cast): readonly Enemy[] {
+function applySpell({ stats, tick, path, wave }: BattleState, enemies: readonly Enemy[], { kind, cell }: Cast): readonly Enemy[] {
   switch (kind) {
     case 'meteor':
       return strike(enemies, cell, METEOR.radius, stats.meteorDamage, path);
     case 'blizzard':
-      return mark(enemies, cell, BLIZZARD.radius, { frozenUntil: tick + 1 + BLIZZARD.duration }, path);
+      return affect(enemies, cell, BLIZZARD.radius, path, (enemy) => (
+        { ...enemy, frozenUntil: tick + 1 + (isBoss(wave, enemy) ? BLIZZARD.bossDuration : BLIZZARD.duration) }));
     case 'tornado':
-      return enemies.map((enemy) => (isWithin(positionOnPath(path, enemy.progress), cell, TORNADO.radius)
-        ? { ...enemy, progress: Math.max(0, enemy.progress - TORNADO.steps * UNITS_PER_CELL) }
-        : enemy));
+      return affect(enemies, cell, TORNADO.radius, path, (enemy) => {
+        const pushes = enemy.pushes ?? 0;
+        const steps = (isBoss(wave, enemy) ? TORNADO.bossSteps : TORNADO.steps)[pushes];
+        if (steps === undefined) return enemy;
+        return { ...enemy, pushes: pushes + 1, progress: Math.max(0, enemy.progress - steps * UNITS_PER_CELL) };
+      });
   }
 }
 
@@ -349,13 +383,11 @@ function strike(
   });
 }
 
-/** 範囲内の敵すべてに、効果が切れる刻みを書き込む。前の残りには足さない。 */
-function mark(
-  enemies: readonly Enemy[], target: Cell, radius: number,
-  effect: Pick<Enemy, 'chilledUntil' | 'frozenUntil'>, path: readonly Cell[],
+/** 範囲内の敵すべてに、傷つけない効果を与える。 */
+function affect(
+  enemies: readonly Enemy[], target: Cell, radius: number, path: readonly Cell[], effect: (enemy: Enemy) => Enemy,
 ): readonly Enemy[] {
-  return enemies.map((enemy) =>
-    isWithin(positionOnPath(path, enemy.progress), target, radius) ? { ...enemy, ...effect } : enemy);
+  return enemies.map((enemy) => (isWithin(positionOnPath(path, enemy.progress), target, radius) ? effect(enemy) : enemy));
 }
 
 function damage(enemy: Enemy, amount: number): readonly Enemy[] {
@@ -390,9 +422,11 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
       return { ...tower, cooldown: CANNON.interval };
     }
     if (kind === 'frost') {
-      enemies = mark(
+      // 撃ち直すと残りが元に戻る。前の残りには足さない。
+      const chilledUntil = state.tick + 1 + FROST.duration;
+      enemies = affect(
         strike(enemies, to, FROST.radius, FROST.damage, state.path),
-        to, FROST.radius, { chilledUntil: state.tick + 1 + FROST.duration }, state.path,
+        to, FROST.radius, state.path, (enemy) => ({ ...enemy, chilledUntil }),
       );
       return { ...tower, cooldown: FROST.interval };
     }

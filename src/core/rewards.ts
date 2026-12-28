@@ -31,10 +31,10 @@ export const BASE_STATS: BattleStats = {
 
 /**
  * Waveを守り切ったときに出す候補。互いに異なる3つを選ぶ。
- * シードとWaveだけで決まり、戦い方や操作の回数では変わらない。
+ * シードとWaveと、上限に達して除いた報酬だけで決まり、戦い方や操作の回数では変わらない。
  */
-export function rewardOffers(seed: number, waveIndex: number): readonly RewardId[] {
+export function rewardOffers(seed: number, waveIndex: number, excluded: readonly RewardId[] = []): readonly RewardId[] {
   const random = seededRandom(seed + (waveIndex + 1) * 7919);
-  const pool = Object.keys(REWARDS) as RewardId[];
+  const pool = (Object.keys(REWARDS) as RewardId[]).filter((id) => !excluded.includes(id));
   return Array.from({ length: REWARD_CHOICES }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]!);
 }

@@ -87,7 +87,9 @@ export class BoardScene extends Phaser.Scene {
     const moving = !this.#reducedMotion.matches;
     // 停止中は滑りが終わらない。見えている敵に魔法が当たるように、狙うときは計算の位置で見せる。
     const slide = moving && !(session.paused && session.aiming);
-    this.#battleView.draw(this.#layout, session.battle, session.fraction, update.elapsedMs, moving, { slide });
+    this.#battleView.draw(this.#layout, session.battle, session.fraction, update.elapsedMs, moving, {
+      slide, aiming: session.aiming !== null,
+    });
   }
 
   #onDown(pointer: Phaser.Input.Pointer): void {

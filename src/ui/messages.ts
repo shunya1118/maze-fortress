@@ -1,4 +1,4 @@
-import { MANA_UNITS, SPELLS, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
+import { ENEMIES, MANA_UNITS, SPELLS, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
   FACILITY_COST, TOWERS, isSpecialWall, isTower, ownedSpecialWalls, type FacilityKind,
 } from '../core/facility';
@@ -128,8 +128,10 @@ function battleMessage(session: GameSession): string {
       ? `全Waveを防衛：${summary}、城のHP ${battle.castleHp}`
       : `Wave ${waveNumber}を防衛：${summary}、+${session.earnedGold}G`;
   }
+  if (session.aiming && session.charging) return `${CHARGE_MESSAGE} ${SPELL_NAME[session.aiming]}のマスをタップ`;
   if (session.aiming) return AIM_MESSAGE[session.aiming];
-  return session.paused ? '停止中（配置は変えられません）' : '防衛中';
+  if (session.paused) return '停止中（配置は変えられません）';
+  return session.charging ? CHARGE_MESSAGE : '防衛中';
 }
 
 function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' | 'not-fighting'): string {
@@ -143,7 +145,11 @@ function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' 
   }
 }
 
-const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = { goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム', orc: 'オーク' };
+const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
+  boar: '鎧イノシシ', goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム', orc: 'オーク',
+};
+
+const CHARGE_MESSAGE = `${ENEMY_NAME.boar}が突進中！`;
 
 const countOf = ({ spawns }: Wave, target: EnemyKind) => spawns.filter(({ kind }) => kind === target).length;
 
@@ -151,7 +157,7 @@ const countOf = ({ spawns }: Wave, target: EnemyKind) => spawns.filter(({ kind }
 function describeWave(wave: Wave, kinds = Object.keys(ENEMY_NAME) as EnemyKind[]): string {
   return kinds
     .filter((kind) => countOf(wave, kind) > 0)
-    .map((kind) => `${ENEMY_NAME[kind]}${countOf(wave, kind)}`)
+    .map((kind) => (ENEMIES[kind].boss ? `ボス ${ENEMY_NAME[kind]}` : `${ENEMY_NAME[kind]}${countOf(wave, kind)}`))
     .join('・');
 }
 
@@ -185,11 +191,25 @@ export function describeEvent(session: GameSession, event: SessionEvent): Messag
   return { text: describeSuccess(session, event), rejected: false };
 }
 
+/** 直前の操作によらない、今の状況を伝える文。 */
+export function currentMessage(session: GameSession): string {
+  return session.battle ? battleMessage(session) : toolMessage(session.state, session.tool);
+}
+
+/** 防衛中の魔法の結果と拒否の理由か。少したったら、今の状況を伝える文に戻す。 */
+export function isPassing(session: GameSession, event: SessionEvent): boolean {
+  if (session.phase !== 'battle' || session.paused) return false;
+  return event.type === 'cast' || (event.type === 'action' && !event.result.ok);
+}
+
 function describeSuccess(session: GameSession, event: SessionEvent): string {
   if (event.type === 'tool') return toolMessage(session.state, session.tool);
   if (event.type === 'scene') return sceneMessage(session, event);
-  if (event.type === 'cast') return session.paused ? `再開すると${SPELL_NAME[event.kind]}の効果が出ます` : CAST_MESSAGE[event.kind];
-  if (event.type !== 'action') return session.battle ? battleMessage(session) : toolMessage(session.state, session.tool);
+  if (event.type === 'cast') {
+    if (session.paused) return `再開すると${SPELL_NAME[event.kind]}の効果が出ます`;
+    return session.charging ? `${CAST_MESSAGE[event.kind]}。${CHARGE_MESSAGE}` : CAST_MESSAGE[event.kind];
+  }
+  if (event.type !== 'action') return currentMessage(session);
 
   const { action, before, after } = event;
   if (action.type === 'reset') return session.waveNumber === 1 ? '最初の状態に戻しました' : 'このWaveの建設を始めた状態に戻しました';

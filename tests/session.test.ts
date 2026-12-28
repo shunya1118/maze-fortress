@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
 import { GameSession } from '../src/core/session';
-import { describeEvent, formatDelta, nextFacility, toolMessage } from '../src/ui/messages';
-import { MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
+import { currentMessage, describeEvent, formatDelta, isPassing, nextFacility, toolMessage } from '../src/ui/messages';
+import { BOSS_GOLD, KILL_GOLD, MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
 import { NO_FACILITIES } from '../src/core/facility';
 import { cellIndex, type Cell } from '../src/core/grid';
 import { SEED_LIMIT, nextSeed } from '../src/core/random';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from '../src/core/rewards';
-import { CLEAR_GOLD, KILL_GOLD } from '../src/core/waves';
+import { CLEAR_GOLD } from '../src/core/waves';
 import { at, buildAll, row } from './helpers';
 
 describe('GameSession', () => {
@@ -107,12 +107,17 @@ const MAZES: readonly Readonly<Record<number, string>>[] = [
   { 7: '###A#A#A#', 9: ' ####A####' },
   { 7: '#A#A#A#AA', 9: ' #A#A#A#A#' },
   { 7: '#A#A#A#AA', 9: ' #A#A#A#A#', 11: '#A#A#A###' },
+  { 7: 'AAAAAAAAA', 9: ' #AAAAAAA#', 11: '#A#AAA###' },
+  { 5: ' #########', 7: 'AAAAAAAAA', 9: ' AAAAAAAAA', 11: '#AAAAAA##' },
 ];
 
 /** 報酬を受け取って次のWaveへ進む。指定がなければ最初の候補を選ぶ。 */
 function next(session: GameSession, id: RewardId | undefined = session.offers[0]): void {
   if (id) session.chooseReward(id);
 }
+
+/** 弓塔の強化があれば選ぶ。最後のWaveまで守り切るため。 */
+const sturdy = ({ offers }: GameSession): RewardId | undefined => offers.find((id) => id.startsWith('archer')) ?? offers[0];
 
 /** Wave 1と2の候補に、指定した報酬がそれぞれ含まれるシードを探す。 */
 function seedOffering(first: RewardId, second: RewardId): number {
@@ -157,8 +162,8 @@ describe('出撃', () => {
   });
 });
 
-describe('3Waveの進行（M3）', () => {
-  it('迷路とメテオと報酬で3Waveを守り切り、資金・HP・MPを持ち越す', () => {
+describe('最後のWaveまでの進行（M3、M4）', () => {
+  it('迷路とメテオと報酬で全Waveを守り切り、資金・HP・MPを持ち越す', () => {
     const rewards = ['archer-range', 'archer-damage'] as const;
     const session = new GameSession(createGame(), seedOffering(...rewards));
     MAZES.forEach((maze, i) => {
@@ -169,12 +174,13 @@ describe('3Waveの進行（M3）', () => {
       finish(session, densest);
       const battle = session.battle!;
       expect(battle.outcome).toBe('victory');
-      expect(session.earnedGold).toBe(battle.kills * KILL_GOLD + CLEAR_GOLD);
+      const bosses = i === MAZES.length - 1 ? 1 : 0;
+      expect(session.earnedGold).toBe((battle.kills - bosses) * KILL_GOLD + bosses * BOSS_GOLD + CLEAR_GOLD);
       const { earnedGold } = session;
       next(session, rewards[i]);
       if (i === MAZES.length - 1) {
         // 最終Waveの後に次はない。
-        expect([session.phase, session.waveNumber]).toEqual(['result', 3]);
+        expect([session.phase, session.waveNumber]).toEqual(['result', 5]);
         return;
       }
       expect(session.phase).toBe('build');
@@ -187,7 +193,7 @@ describe('3Waveの進行（M3）', () => {
     });
   });
 
-  it('メテオを使わないのに強化をメテオに回すと、迷路があっても最後のWaveで敗れる', () => {
+  it('メテオを使わないのに強化をメテオに回すと、迷路があってもWave 3で敗れる', () => {
     const session = new GameSession(createGame(), seedOffering('meteor-damage', 'meteor-damage'));
     for (const maze of [
       MAZES[0]!,
@@ -355,13 +361,14 @@ describe('報酬3択（M4）', () => {
 
   it('同じシードと操作なら、最後まで同じ結果になる', () => {
     const play = () => {
-      const session = new GameSession(createGame(), 1234);
+      const session = new GameSession(createGame(), seedOffering('archer-range', 'archer-damage'));
       for (const maze of MAZES) {
         draw(session, maze);
         session.startBattle();
         finish(session, densest);
-        next(session);
+        next(session, sturdy(session));
       }
+      expect([session.waveNumber, session.battle?.outcome]).toEqual([5, 'victory']);
       return [session.battle, session.state, session.stats];
     };
     expect(play()).toEqual(play());
@@ -769,5 +776,97 @@ describe('トルネードの操作（M4）', () => {
       return session.battle;
     };
     expect(play(true)).toEqual(play(false));
+  });
+});
+
+describe('ボスのWave（M4）', () => {
+  /** Wave 4までを守り切り、ボスの前の建設まで進める。 */
+  const reachBoss = () => {
+    const session = new GameSession(createGame(), seedOffering('archer-range', 'archer-damage'));
+    const messages: string[] = [];
+    session.subscribe((event) => messages.push(describeEvent(session, event).text));
+    for (const maze of MAZES.slice(0, 4)) {
+      draw(session, maze);
+      session.startBattle();
+      finish(session, densest);
+      next(session, sturdy(session));
+    }
+    expect([session.phase, session.waveNumber]).toEqual(['build', 5]);
+    return { session, messages };
+  };
+
+  /** 突進が始まるまで進める。始まらなければ失敗にする。 */
+  const tickUntilCharge = (session: GameSession) => {
+    for (let n = 0; n < 10_000 && session.phase === 'battle' && !session.charging; n++) session.tickBattle();
+    expect(session.charging).toBe(true);
+  };
+  const charging = () => {
+    const { session, messages } = reachBoss();
+    draw(session, MAZES[4]!);
+    session.startBattle();
+    return { session, messages };
+  };
+
+  it('P2: 目標を選んでいる間に突進が始まっても伝え、唱えた後の案内にも残す', () => {
+    const { session, messages } = charging();
+    session.toggleAim('blizzard');
+    tickUntilCharge(session);
+    expect(messages.at(-1)).toBe('鎧イノシシが突進中！ ブリザードのマスをタップ');
+    session.tapCell(at(0, 0));
+    expect(messages.at(-1)).toBe('ブリザードを使いました。鎧イノシシが突進中！');
+    expect(currentMessage(session)).toBe('鎧イノシシが突進中！');
+  });
+
+  it('P2: 魔法の結果と拒否の理由は、少したつと今の状況に戻す。停止中の予告は残す', () => {
+    const { session } = charging();
+    tickUntilCharge(session);
+    const passing: boolean[] = [];
+    session.subscribe((event) => { if (event.type !== 'mana') passing.push(isPassing(session, event)); });
+    session.toggleAim('blizzard');
+    session.tapCell(at(-1, 0));
+    session.tapCell(at(0, 0));
+    session.tapCell(at(0, 0));
+    session.togglePause();
+    session.toggleAim('blizzard');
+    session.tapCell(at(0, 0));
+    // 選択、盤外の拒否、詠唱、配置の拒否、停止、選択、停止中の詠唱。
+    expect(passing).toEqual([false, true, true, true, false, false, false]);
+  });
+
+  it('ボスが来ることを、報酬の後と出撃時に伝える', () => {
+    const { session, messages } = reachBoss();
+    expect(messages.at(-1)).toMatch(/！ 次は19体（ボス 鎧イノシシ）$/);
+    session.startBattle();
+    expect(messages.at(-1)).toBe('Wave 5：ボス 鎧イノシシ・ゴブリン8・スライム10');
+  });
+
+  it('突進が始まった刻みに知らせ、突進中は案内に出し続ける', () => {
+    const { session, messages } = reachBoss();
+    draw(session, MAZES[4]!);
+    session.startBattle();
+    tickUntilCharge(session);
+    const text = '鎧イノシシが突進中！';
+    expect(messages.at(-1)).toBe(text);
+    session.togglePause();
+    expect(messages.at(-1)).toBe('停止中（配置は変えられません）');
+    session.togglePause();
+    expect(messages.at(-1)).toBe(text);
+  });
+
+  it('魔力の壁を、手持ちと盤面を合わせて4個持つと、報酬の候補に出なくなる', () => {
+    const seed = seedOffering('magic', 'magic');
+    const offers = (magic: number) => {
+      const session = new GameSession(startBuilding({ ...createGame(), stock: { ...NO_FACILITIES, magic } }), seed);
+      session.dispatch({ type: 'build', facility: 'magic', cell: at(0, 0) });
+      draw(session, MAZES[0]!);
+      session.startBattle();
+      finish(session);
+      expect(session.phase).toBe('reward');
+      return session.offers;
+    };
+    expect(offers(3)).toEqual(rewardOffers(seed, 0));
+    expect(offers(3)).toContain('magic');
+    expect(offers(4)).not.toContain('magic');
+    expect(new Set(offers(4)).size).toBe(3);
   });
 });

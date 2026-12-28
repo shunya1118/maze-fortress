@@ -35,6 +35,11 @@ export function isTower(kind: string): kind is TowerKind {
   return (TOWERS as readonly string[]).includes(kind);
 }
 
+/** 手持ちと盤面を合わせた数。 */
+export function ownedCount(facilities: Facilities, stock: FacilityCounts, kind: FacilityKind): number {
+  return stock[kind] + [...facilities.values()].filter((placed) => placed === kind).length;
+}
+
 /** 手持ちか盤面にある特殊壁の種類。 */
 export function ownedSpecialWalls(facilities: Facilities, stock: FacilityCounts): readonly SpecialWall[] {
   const placed = new Set(facilities.values());
