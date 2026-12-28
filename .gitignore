@@ -2,3 +2,17 @@ node_modules/
 dist/
 .DS_Store
 *.log
+
+# 手元だけで使う作業の記録。ファイルは残し、Gitには入れない。
+.claude/
+docs/reviews/
+docs/*-plan.md
+
+# 画像は、READMEと仕様で使うものだけを入れる。
+docs/screenshots/*
+!docs/screenshots/m4-paper-boss-390x844.jpg
+!docs/screenshots/m4-paper-enemy-guide-390x844.jpg
+!docs/screenshots/m4-stage-rocks-390x844.jpg
+!docs/screenshots/m4-boss-mole-390x844.jpg
+docs/art-samples/*
+!docs/art-samples/ab-paper-garden.jpg
