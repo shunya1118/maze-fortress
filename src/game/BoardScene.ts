@@ -10,6 +10,7 @@ import { BattleView, SPELL_COLOR } from './BattleView';
 import { BoardPainter } from './boardArt';
 import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, sameLayout, type BoardLayout, type Point } from './boardLayout';
 import { previewMarks } from './previewMarks';
+import { ShownOffset } from './shownOffset';
 import { STAGE_THEME } from './stageTheme';
 import { besideColumn, tagRow } from './tagPosition';
 import { TapGesture, type PointerInput } from './tapGesture';
@@ -39,6 +40,7 @@ export class BoardScene extends Phaser.Scene {
   #tag!: Phaser.GameObjects.Text;
   #battleView!: BattleView;
   readonly #gesture = new TapGesture();
+  readonly #offset = new ShownOffset();
   #hovered: readonly Cell[] | null = null;
   #popup: Phaser.GameObjects.Text | null = null;
 
@@ -89,7 +91,7 @@ export class BoardScene extends Phaser.Scene {
     const session = this.#session;
     if (session.suspended) return;
     const update = session.advance(delta);
-    this.#battleView.addEffects(update);
+    this.#battleView.addEffects(update, session.state.path);
     if (!session.battle) return;
     const moving = !this.#reducedMotion.matches;
     // 停止中は滑りが終わらない。見えている敵に魔法が当たるように、狙うときは計算の位置で見せる。
@@ -97,9 +99,14 @@ export class BoardScene extends Phaser.Scene {
     this.#battleView.draw(this.#layout, session.battle, session.fraction, update.elapsedMs, moving, {
       slide, aiming: session.aiming !== null,
     });
+    // 停止中と、魔法を狙っている間は揺らさない。
+    const { x, y } = update.elapsedMs > 0 && !session.aiming ? this.#battleView.shake : { x: 0, y: 0 };
+    this.cameras.main.setScroll(x, y);
   }
 
   #onDown(pointer: Phaser.Input.Pointer): void {
+    const { scrollX, scrollY } = this.cameras.main;
+    this.#offset.press(pointer.id, { x: scrollX, y: scrollY });
     this.#gesture.down(this.#toInput(pointer));
     this.#syncPreview();
   }
@@ -111,6 +118,7 @@ export class BoardScene extends Phaser.Scene {
 
   #onUp(pointer: Phaser.Input.Pointer): void {
     const cells = this.#gesture.up(this.#toInput(pointer));
+    this.#offset.release(pointer.id);
     this.#syncPreview();
     const { phase } = this.#session;
     if (!cells) return;
@@ -124,6 +132,7 @@ export class BoardScene extends Phaser.Scene {
 
   #cancelPointer(): void {
     this.#gesture.cancel();
+    this.#offset.clear();
     this.#syncPreview();
   }
 
@@ -154,9 +163,11 @@ export class BoardScene extends Phaser.Scene {
 
   #toInput(pointer: Phaser.Input.Pointer): PointerInput {
     const { id, button, wasTouch, wasCanceled } = pointer;
+    const { scrollX, scrollY } = this.cameras.main;
+    const point = this.#offset.toBoard(id, pointer, { x: scrollX, y: scrollY });
     return {
       field: this.#layout.field, id, button, wasTouch, wasCanceled, time: performance.now(),
-      cell: pointToCell(this.#layout, pointer), position: pointToGrid(this.#layout, pointer),
+      cell: pointToCell(this.#layout, point), position: pointToGrid(this.#layout, point),
       frame: this.#frame(),
       inView: this.#isBoardVisibleAt(pointer),
       // なぞるのは建設だけ。魔法を、押したマスと違う場所や盤外で離して使わないようにする。
@@ -224,6 +235,7 @@ export class BoardScene extends Phaser.Scene {
     this.#cancelPointer();
     this.#clearPopup();
     this.#battleView.clear();
+    this.cameras.main.setScroll(0, 0);
     this.#arrows.clear();
   }
 
@@ -243,7 +255,10 @@ export class BoardScene extends Phaser.Scene {
     this.#texture().setSize(width, height);
     this.#board.setTexture(TEXTURE_KEY).setDisplaySize(width, height);
     this.#battleView.relayout(this.#layout);
-    this.#painter.relayout(this.#layout, STAGE_THEME[this.#session.stage.id]);
+    const theme = STAGE_THEME[this.#session.stage.id];
+    this.#painter.relayout(this.#layout, theme);
+    // 揺れたときに、盤面の端から見える色。
+    this.cameras.main.setBackgroundColor(theme.outside);
     this.#redrawBoard();
     this.#drawPreview();
   }

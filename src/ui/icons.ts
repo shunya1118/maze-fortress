@@ -1,7 +1,8 @@
-import type { EnemyKind } from '../core/battle';
+import type { EnemyKind, SpellKind } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
 import { drawEnemyIcon } from '../game/enemyArt';
 import { drawFacility } from '../game/facilityArt';
+import { drawSpellIcon } from '../game/spellArt';
 
 /** 盤面と同じ絵を、ボタンや説明に出す。size は画面上の大きさ。 */
 function icon(size: number, draw: (ctx: CanvasRenderingContext2D, pixels: number) => void): HTMLCanvasElement {
@@ -36,3 +37,6 @@ export const removeIcon = (size: number) => icon(size, (ctx, s) => {
 
 export const enemyIcon = (kind: EnemyKind, size: number) =>
   icon(size, (ctx, pixels) => drawEnemyIcon(ctx, pixels, kind));
+
+export const spellIcon = (kind: SpellKind, size: number) =>
+  icon(size, (ctx, pixels) => drawSpellIcon(ctx, pixels, kind));

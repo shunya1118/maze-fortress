@@ -358,7 +358,8 @@ body {
   height: 100%;
 }
 
-.tools button {
+.tools button,
+.spells button {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -368,7 +369,8 @@ body {
   line-height: 1.05;
 }
 
-.tools button small {
+.tools button small,
+.spells button small {
   font-size: 10px;
 }
 
@@ -387,11 +389,13 @@ body {
 }
 
 .tools canvas,
+.spells canvas,
 .enemy-count canvas {
   display: block;
 }
 
-.tools .short canvas {
+.tools .short canvas,
+.spells .short canvas {
   opacity: 0.45;
 }
 

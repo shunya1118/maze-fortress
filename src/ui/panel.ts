@@ -6,10 +6,10 @@ import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import {
-  FACILITY_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, spellCost, stageMessage, stageNumber, toolMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, spellCost, stageMessage, stageNumber, toolMessage, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
-import { facilityIcon, removeIcon } from './icons';
+import { facilityIcon, removeIcon, spellIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
 
@@ -166,6 +166,8 @@ export function mountPanel(session: GameSession, cover: BoardCover): void {
   speed.addEventListener('click', () => session.toggleSpeed());
   restart.addEventListener('click', () => session.retry());
   for (const [kind, node] of spells) {
+    node.prepend(spellIcon(kind, 21));
+    node.querySelector('span')!.textContent = SPELL_NAME[kind];
     node.querySelector('small')!.textContent = `${spellCost(kind)}MP`;
     node.addEventListener('click', () => session.toggleAim(kind));
   }

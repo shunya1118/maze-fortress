@@ -516,7 +516,7 @@ describe('停止と倍速（M3）', () => {
     session.togglePause();
     const { battle, fraction } = session;
     for (let n = 0; n < 100; n++) {
-      expect(session.advance(1000)).toEqual({ shots: [], blasts: [], elapsedMs: 0 });
+      expect(session.advance(1000)).toEqual({ shots: [], blasts: [], fallen: [], elapsedMs: 0 });
       session.tickBattle();
     }
     expect(session.battle).toBe(battle);
@@ -630,7 +630,7 @@ describe('停止と画面の非表示が重なったとき（M3 P2-1）', () => 
     session.suspend();
     expect(session.advance(1000)).toMatchObject({ elapsedMs: 0 });
     session.resume();
-    expect(session.advance(8000)).toEqual({ shots: [], blasts: [], elapsedMs: 0 });
+    expect(session.advance(8000)).toEqual({ shots: [], blasts: [], fallen: [], elapsedMs: 0 });
     expect(session.battle?.tick).toBe(6);
     session.toggleSpeed();
     expect(session.advance(FRAME).elapsedMs).toBeCloseTo(FRAME * 2, 6);
@@ -680,7 +680,7 @@ describe('メテオの操作（M3）', () => {
     session.subscribe((event) => messages.push(describeEvent(session, event).text));
     session.toggleAim('meteor');
     expect(session.aiming).toBeNull();
-    expect(messages).toEqual(['MPが足りません（メテオは50MP）']);
+    expect(messages).toEqual(['MPが足りません（スイカ落としは50MP）']);
   });
 
   it('決着すると、目標選びも終わる', () => {
@@ -725,7 +725,7 @@ describe('ブリザードの操作（M4）', () => {
     session.toggleAim('blizzard');
     expect(session.aiming).toBeNull();
     expect(messages).toEqual([
-      'ブリザードで止めるマスをタップ（ボタンでやめる）', 'MPが足りません（メテオは50MP）', '防衛中',
+      '霜おろしで止めるマスをタップ（ボタンでやめる）', 'MPが足りません（スイカ落としは50MP）', '防衛中',
     ]);
   });
 
@@ -756,7 +756,7 @@ describe('トルネードの操作（M4）', () => {
     expect([session.aiming, session.mana]).toEqual([null, 10]);
     session.toggleAim('tornado');
     expect(messages.slice(2)).toEqual([
-      'トルネードで押し戻すマスをタップ（ボタンでやめる）', 'トルネードを使いました', 'MPが足りません（トルネードは40MP）',
+      'つむじ風で押し戻すマスをタップ（ボタンでやめる）', 'つむじ風を使いました', 'MPが足りません（つむじ風は40MP）',
     ]);
   });
 
@@ -810,9 +810,9 @@ describe('ボスのWave（M4）', () => {
     const { session, messages } = charging();
     session.toggleAim('blizzard');
     tickUntilCharge(session);
-    expect(messages.at(-1)).toBe('鍋イノシシが突進中！ ブリザードのマスをタップ');
+    expect(messages.at(-1)).toBe('鍋イノシシが突進中！ 霜おろしのマスをタップ');
     session.tapCell(at(0, 0));
-    expect(messages.at(-1)).toBe('ブリザードを使いました。鍋イノシシが突進中！');
+    expect(messages.at(-1)).toBe('霜おろしを使いました。鍋イノシシが突進中！');
     expect(currentMessage(session)).toBe('鍋イノシシが突進中！');
   });
 

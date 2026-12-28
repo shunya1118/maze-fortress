@@ -1,13 +1,16 @@
 import type * as Phaser from 'phaser';
 import {
-  BLIZZARD, CANNON, ENEMIES, FROST, METEOR, SPELLS, TORNADO, UNITS_PER_CELL, enemySpeed, isBoss, isCharging, isChilled, isFrozen, positionOnPath,
-  type BattleState, type Cast, type Enemy, type EnemyKind, type Shot, type SpellKind,
+  CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isCharging, isChilled, isFrozen, positionOnPath,
+  type BattleState, type Cast, type Defeat, type Enemy, type EnemyKind, type Shot, type SpellKind,
 } from '../core/battle';
 import type { Cell } from '../core/grid';
 import type { BattleUpdate } from '../core/session';
-import { cellCenter, type BoardLayout } from './boardLayout';
+import { cellCenter, type BoardLayout, type Point } from './boardLayout';
 import { ENEMY_LOOKS, ENEMY_SCALE, drawEnemy, enemySize, type EnemyLook } from './enemyArt';
+import { UNIT } from './paper';
 import { BAR, PushBack, drawOrder, facesLeft, gait, shownBars } from './enemyView';
+import { SPELL_PIECES, drawSpellPiece, type SpellPiece } from './spellArt';
+import { SPELL_MS, fallMs, spellFrame, windTrail } from './spellEffect';
 
 const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
 /** 敵の絵の名前。 */
@@ -20,19 +23,30 @@ const ENEMY_ART = ENEMY_KINDS.flatMap((kind) =>
 const FOOT = 0.44;
 /** 魔法の範囲を示す色。目標選びと、停止中に唱えた後の表示で同じにする。 */
 export const SPELL_COLOR: Readonly<Record<SpellKind, { fill: number; line: number }>> = {
-  meteor: { fill: 0xf08a3c, line: 0xb3401e },
+  meteor: { fill: 0xf4808f, line: 0xb02a45 },
   blizzard: { fill: 0x9fdcff, line: 0x2a6fb5 },
   tornado: { fill: 0xc4f0d8, line: 0x1f7a55 },
 };
 export const BOSS_MARK_COLOR = 0xe0001b;
 /** 魔法を狙い終えてからや、氷が溶けてから、元の歩き方に戻るまでの時間。 */
 const HOP_BACK_MS = 250;
-const ARROW_FLIGHT_MS = 180;
+export const ARROW_FLIGHT_MS = 180;
 const BLAST_MS = 420;
 /** 広がる大きさ。効果の範囲と同じにする。 */
-const BLAST_RADIUS = {
-  meteor: METEOR.radius, blizzard: BLIZZARD.radius, tornado: TORNADO.radius, cannon: CANNON.radius, frost: FROST.radius,
-} as const;
+const BLAST_RADIUS = { cannon: CANNON.radius, frost: FROST.radius, thaw: 0 } as const;
+const PIECES = Object.keys(SPELL_PIECES) as SpellPiece[];
+const pieceKey = (piece: SpellPiece) => `spell-${piece}`;
+/** 重ねる順。盤面は0、敵は1以下、HPバーなどは2、予告は3。 */
+const UNDER_ENEMIES = 0.5;
+const OVER_EFFECTS = 2.5;
+/** 倒した敵が消えるまでの時間。 */
+const FALLEN_MS = 240;
+/** 見えていた場所よりこのマス数以上手前で倒れたら、押し戻されたとみなす。 */
+const PUSHED = 0.5;
+/** HPバーとボスの印。魔法の部品で隠れないように、その手前に描く。 */
+const OVER_PIECES = 2.6;
+/** 魔法を狙う間の、残っている部品の濃さ。敵が見えるように薄くする。 */
+const AIMING_ALPHA = 0.3;
 
 interface FlyingArrow {
   readonly shot: Shot;
@@ -44,16 +58,54 @@ interface Place extends Cell {
   readonly progress: number;
 }
 
+interface Spell extends Cast {
+  age: number;
+  readonly windAt: (age: number) => Cell;
+}
+
+/** 最後に描いたときの敵。画面の大きさが変わっても同じ場所に描けるように、マスの単位で持つ。 */
+interface Look {
+  readonly key: string;
+  readonly progress: number;
+  /** 判定の中心から持ち上げた高さ。 */
+  readonly rise: number;
+  readonly left: boolean;
+  readonly turn: number;
+  readonly depth: number;
+  readonly frozen: boolean;
+}
+
+/** 倒した敵。age が負の間は、スイカや弾が着くのを待ちながら、倒れた場所へ移る。 */
+interface Fallen {
+  readonly look: Look;
+  readonly path: readonly Cell[];
+  /** 倒れた場所。 */
+  readonly progress: number;
+  /** 着くのを待つ時間。 */
+  readonly wait: number;
+  sprite: Phaser.GameObjects.Image | null;
+  age: number;
+}
+
 interface Blast {
   readonly kind: keyof typeof BLAST_RADIUS;
   readonly cell: Cell;
   age: number;
 }
 
+/** 一度も描いていない敵の、立っている姿。 */
+function firstLook(kind: EnemyKind, path: readonly Cell[], progress: number): Look {
+  return { key: enemyKey(kind, 'normal', false), progress, rise: footRise(kind), left: facesLeft(path, progress), turn: 0, depth: 1, frozen: false };
+}
+
+/** ボスの大きな絵は、足元がほかの敵とそろうように持ち上げる。ほかの敵は、魔法が当たる中心に合わせておく。 */
+const footRise = (kind: EnemyKind) => (ENEMIES[kind].boss ? (ENEMY_SCALE[kind] - ENEMY_SCALE.goblin) * FOOT : 0);
+
 /** 敵、HP、塔の攻撃、魔法の表示。計算結果を読むだけで、戦闘の状態は変えない。 */
 export class BattleView {
   readonly #scene: Phaser.Scene;
   readonly #effects: Phaser.GameObjects.Graphics;
+  readonly #gauges: Phaser.GameObjects.Graphics;
   readonly #sprites = new Map<number, Phaser.GameObjects.Image>();
   readonly #pushBack = new PushBack();
   #cellSize = 0;
@@ -61,11 +113,20 @@ export class BattleView {
   readonly #hops = new Map<number, number>();
   #arrows: FlyingArrow[] = [];
   #blasts: Blast[] = [];
+  #spells: Spell[] = [];
+  #pieces: Phaser.GameObjects.Image[] = [];
+  #fallen: Fallen[] = [];
+  readonly #last = new Map<number, Look>();
+  /** 前に描いてから倒した敵。 */
+  readonly #defeats = new Map<number, Defeat>();
+  #shake: Point = { x: 0, y: 0 };
 
   constructor(scene: Phaser.Scene) {
     this.#scene = scene;
     for (const { key } of ENEMY_ART) scene.textures.createCanvas(key, 1, 1);
+    for (const piece of PIECES) scene.textures.createCanvas(pieceKey(piece), 1, 1);
     this.#effects = scene.add.graphics().setDepth(2);
+    this.#gauges = scene.add.graphics().setDepth(OVER_PIECES);
   }
 
   /** マスの大きさが変わったときだけ、敵の絵を描き直す。 */
@@ -74,18 +135,31 @@ export class BattleView {
     this.#cellSize = layout.cellSize;
     this.#removeSprites();
     for (const { kind, look, charging, key } of ENEMY_ART) {
-      const size = Math.round(layout.cellSize * enemySize(kind));
-      const texture = this.#scene.textures.get(key) as Phaser.Textures.CanvasTexture;
-      texture.setSize(size, size);
-      texture.context.clearRect(0, 0, size, size);
-      drawEnemy(texture.context, size, kind, look, charging);
-      texture.refresh();
+      this.#paint(key, layout.cellSize * enemySize(kind), (ctx, size) => drawEnemy(ctx, size, kind, look, charging));
+    }
+    for (const piece of PIECES) {
+      this.#paint(pieceKey(piece), (layout.cellSize * SPELL_PIECES[piece].box.size) / UNIT, (ctx, size) => drawSpellPiece(ctx, size, piece));
     }
   }
 
-  addEffects({ shots, blasts }: BattleUpdate): void {
+  #paint(key: string, pixels: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void): void {
+    const size = Math.round(pixels);
+    const texture = this.#scene.textures.get(key) as Phaser.Textures.CanvasTexture;
+    texture.setSize(size, size);
+    texture.context.clearRect(0, 0, size, size);
+    draw(texture.context, size);
+    texture.refresh();
+  }
+
+  /** 盤面の揺れ。単位は画素。 */
+  get shake(): Point {
+    return this.#shake;
+  }
+
+  addEffects({ shots, blasts, fallen }: BattleUpdate, path: readonly Cell[]): void {
     for (const shot of shots) this.#arrows.push({ shot, age: 0 });
-    for (const { kind, cell } of blasts) this.#blasts.push({ kind, cell, age: 0 });
+    for (const { kind, cell } of blasts) this.#spells.push({ kind, cell, age: 0, windAt: windTrail(path, cell) });
+    for (const defeat of fallen) this.#defeats.set(defeat.id, defeat);
   }
 
   clear(): void {
@@ -93,8 +167,14 @@ export class BattleView {
     this.#pushBack.clear();
     this.#arrows = [];
     this.#blasts = [];
+    this.#spells = [];
+    this.#shake = { x: 0, y: 0 };
     this.#hops.clear();
+    this.#last.clear();
+    this.#defeats.clear();
+    this.#fallen = [];
     this.#effects.clear();
+    this.#gauges.clear();
   }
 
   /**
@@ -107,12 +187,12 @@ export class BattleView {
     { slide, aiming }: { readonly slide: boolean; readonly aiming: boolean },
   ): void {
     this.#effects.clear();
+    this.#gauges.clear();
     const alive = new Set(battle.enemies.map(({ id }) => id));
-    for (const [id, sprite] of this.#sprites) {
-      if (alive.has(id)) continue;
-      sprite.destroy();
-      this.#sprites.delete(id);
-    }
+    for (const id of this.#last.keys()) if (!alive.has(id)) this.#dropEnemy(battle, id, bob);
+    // 出てすぐ倒した敵は、まだ一度も描いていない。
+    for (const id of this.#defeats.keys()) this.#dropEnemy(battle, id, bob);
+    this.#defeats.clear();
     for (const id of this.#hops.keys()) if (!alive.has(id)) this.#hops.delete(id);
     for (const enemy of battle.enemies) {
       // 狙う間は、見えている中心と判定をそろえる。凍っている敵も動かさない。その後は、時間が進む分だけ跳ねを戻す。
@@ -126,13 +206,16 @@ export class BattleView {
       const progress = enemy.progress + enemySpeed(battle, enemy) * fraction + this.#pushBack.offset(enemy.id);
       return [enemy.id, { progress, ...positionOnPath(battle.path, progress) }];
     }));
+    for (const enemy of battle.enemies) {
+      if (this.#last.get(enemy.id)?.frozen && !isFrozen(battle, enemy)) this.#blasts.push({ kind: 'thaw', cell: places.get(enemy.id)!, age: 0 });
+    }
     const bars = shownBars(order.filter((enemy) => !isBoss(battle.wave, enemy)).map((enemy) => {
       const { kind, hp } = battle.wave.spawns[enemy.id]!;
       return { ...places.get(enemy.id)!, id: enemy.id, kind, hurt: enemy.hp < hp };
     }));
     for (let rank = order.length - 1; rank >= 0; rank--) {
       const enemy = order[rank]!;
-      this.#drawEnemy(layout, battle, enemy, rank, places.get(enemy.id)!, bars.has(enemy.id));
+      this.#drawEnemy(layout, battle, enemy, rank, places.get(enemy.id)!, bars.has(enemy.id), slide && !aiming);
     }
 
     if (aiming) this.#drawBossMarks(layout, battle, fraction);
@@ -151,6 +234,27 @@ export class BattleView {
     for (const cast of battle.pendingSpells) this.#drawTarget(layout, cast);
     this.#blasts = this.#blasts.filter((blast) => (blast.age += elapsedMs) < BLAST_MS);
     for (const blast of this.#blasts) this.#drawBlast(layout, blast, bob);
+    this.#drawFallen(layout, elapsedMs, bob);
+    this.#spells = this.#spells.filter((spell) => (spell.age += elapsedMs) < SPELL_MS[spell.kind]);
+    this.#drawSpells(layout, bob, aiming);
+  }
+
+  /** いなくなった敵の絵を片付ける。倒した敵なら、消える動きに回す。 */
+  #dropEnemy({ path, wave }: BattleState, id: number, moving: boolean): void {
+    const sprite = this.#sprites.get(id) ?? null;
+    const defeat = this.#defeats.get(id);
+    const look = this.#last.get(id);
+    this.#sprites.delete(id);
+    this.#last.delete(id);
+    this.#defeats.delete(id);
+    if (!defeat) {
+      sprite?.destroy();
+      return;
+    }
+    const { progress, crushed } = defeat;
+    const pushed = look !== undefined && look.progress - progress >= PUSHED * UNITS_PER_CELL;
+    const wait = !moving ? 0 : crushed ? fallMs(moving) : pushed ? ARROW_FLIGHT_MS : 0;
+    this.#fallen.push({ look: look ?? firstLook(wave.spawns[id]!.kind, path, progress), path, sprite, progress, wait, age: -wait });
   }
 
   /** 魔法が当たるかを決める、ボスの中心。絵が滑っている間も、計算の位置に出す。 */
@@ -160,9 +264,9 @@ export class BattleView {
       if (!isBoss(battle.wave, enemy)) continue;
       const progress = enemy.progress + enemySpeed(battle, enemy) * fraction;
       const { x, y } = cellCenter(layout, positionOnPath(battle.path, progress));
-      this.#effects.fillStyle(0x2b1a10, 1).fillCircle(x, y, s * 0.17);
-      this.#effects.fillStyle(0xffffff, 1).fillCircle(x, y, s * 0.13);
-      this.#effects.fillStyle(BOSS_MARK_COLOR, 1).fillCircle(x, y, s * 0.07);
+      this.#gauges.fillStyle(0x2b1a10, 1).fillCircle(x, y, s * 0.17);
+      this.#gauges.fillStyle(0xffffff, 1).fillCircle(x, y, s * 0.13);
+      this.#gauges.fillStyle(BOSS_MARK_COLOR, 1).fillCircle(x, y, s * 0.07);
     }
   }
 
@@ -180,20 +284,9 @@ export class BattleView {
     const t = age / BLAST_MS;
     const radius = BLAST_RADIUS[kind] * s * (moving ? Math.min(1, 0.5 + t * 1.5) : 1);
     const alpha = 1 - t;
-    if (kind === 'blizzard') {
-      this.#effects.fillStyle(0xe4f6ff, 0.7 * alpha).fillCircle(x, y, radius);
-      this.#effects.lineStyle(s * 0.12, 0x2a6fb5, alpha).strokeCircle(x, y, radius);
-      this.#drawFlake(x, y, radius * 0.85, s * 0.1, 0x2a6fb5, alpha);
-      return;
-    }
-    if (kind === 'tornado') {
-      this.#effects.fillStyle(0xe2f7ea, 0.6 * alpha).fillCircle(x, y, radius);
-      this.#drawSwirl(x, y, radius, s * 0.12, moving ? t * Math.PI * 2 : 0, alpha);
-      return;
-    }
     if (kind === 'frost') {
       this.#effects.fillStyle(0xbfe6ff, 0.4 * alpha).fillCircle(x, y, radius);
-      // ブリザードの結晶と見分けられるように、霧は丸い粒にする。
+      // 霜おろしの結晶と見分けられるように、霧は丸い粒にする。
       for (let n = 0; n < 6; n++) {
         const angle = (n * Math.PI) / 3;
         this.#effects.fillStyle(0xffffff, 0.75 * alpha)
@@ -202,37 +295,79 @@ export class BattleView {
       this.#effects.lineStyle(s * 0.05, 0x3f86d8, 0.8 * alpha).strokeCircle(x, y, radius);
       return;
     }
-    if (kind === 'cannon') {
-      // 何度も撃つので、敵が隠れないように薄くする。
-      this.#effects.fillStyle(0xfff0c0, 0.35 * alpha).fillCircle(x, y, radius);
-      this.#effects.lineStyle(s * 0.07, 0xe07a26, 0.9 * alpha).strokeCircle(x, y, radius);
+    if (kind === 'thaw') {
+      if (!moving) return;
+      // 割れて飛び散る氷のかけら。
+      for (let n = 0; n < 5; n++) {
+        const angle = (n * Math.PI * 2) / 5 + 0.4;
+        const [cx, cy] = [x + Math.cos(angle) * s * (0.25 + t * 0.5), y + s * (0.15 + t * t * 0.4) + Math.sin(angle) * s * (0.15 + t * 0.35)];
+        const r = s * 0.11 * (1 - t * 0.5);
+        this.#effects.fillStyle(n % 2 ? 0xffffff : 0x9fdcff, alpha)
+          .fillTriangle(cx - r, cy + r, cx + r, cy + r * 0.6, cx + r * 0.2, cy - r);
+      }
       return;
     }
-    this.#effects.fillStyle(0xf26a2e, 0.65 * alpha).fillCircle(x, y, radius);
-    this.#effects.fillStyle(0xffd36b, 0.8 * alpha).fillCircle(x, y, radius * 0.55);
-    this.#effects.lineStyle(s * 0.12, 0x9c2f16, alpha).strokeCircle(x, y, radius);
+    // かぼちゃ。何度も撃つので、敵が隠れないように薄くする。
+    this.#effects.fillStyle(0xfff0c0, 0.35 * alpha).fillCircle(x, y, radius);
+    this.#effects.lineStyle(s * 0.07, 0xe07a26, 0.9 * alpha).strokeCircle(x, y, radius);
   }
 
-  /** 半径の違う3つの弧で渦を描く。 */
-  #drawSwirl(x: number, y: number, radius: number, width: number, turn: number, alpha: number): void {
-    this.#effects.lineStyle(width, 0x1f7a55, alpha);
-    for (let n = 1; n <= 3; n++) {
-      const start = turn * (4 - n) + n * 2;
-      this.#effects.beginPath().arc(x, y, (radius * n) / 3, start, start + Math.PI * 1.4).strokePath();
+  /** 魔法の演出。部品の絵は使い回し、足りないときだけ増やす。 */
+  #drawSpells(layout: BoardLayout, moving: boolean, aiming: boolean): void {
+    const s = layout.cellSize;
+    let used = 0;
+    this.#shake = { x: 0, y: 0 };
+    for (const { kind, cell, age, windAt } of this.#spells) {
+      const center = cellCenter(layout, cell);
+      const { stamps, ring, shade, shake } = spellFrame(kind, age, moving, windAt, center.y / s);
+      this.#shake = { x: this.#shake.x + shake.x * s, y: this.#shake.y + shake.y * s };
+      if (shade > 0) this.#effects.fillStyle(0x2b2a1e, 0.35).fillEllipse(center.x, center.y + s * 0.2, shade * s * 2, shade * s * 1.2);
+      if (ring) {
+        const { fill, line } = SPELL_COLOR[kind];
+        this.#effects.fillStyle(fill, 0.4 * ring.alpha).fillCircle(center.x, center.y, ring.radius * s);
+        this.#effects.lineStyle(s * 0.1, line, ring.alpha).strokeCircle(center.x, center.y, ring.radius * s);
+      }
+      for (const { piece, x, y, scale, turn, alpha, under } of stamps) {
+        const image = this.#pieces[used] ??= this.#scene.add.image(0, 0, pieceKey(piece));
+        used++;
+        if (image.texture.key !== pieceKey(piece)) image.setTexture(pieceKey(piece));
+        image.setPosition(center.x + x * s, center.y + y * s).setScale(scale).setRotation(turn)
+          .setAlpha(aiming && !under ? alpha * AIMING_ALPHA : alpha)
+          .setDepth(under ? UNDER_ENEMIES : OVER_EFFECTS).setVisible(true);
+      }
+    }
+    for (const image of this.#pieces.slice(used)) image.setVisible(false);
+  }
+
+  /** 倒した敵を、少し跳ねさせてから消す。スイカで倒した敵は、着地するまで残す。 */
+  #drawFallen(layout: BoardLayout, elapsedMs: number, moving: boolean): void {
+    const s = layout.cellSize;
+    this.#fallen = this.#fallen.filter((fallen) => {
+      fallen.age += elapsedMs;
+      if (fallen.age < FALLEN_MS) return true;
+      fallen.sprite?.destroy();
+      return false;
+    });
+    for (const fallen of this.#fallen) {
+      const { look, path, wait, age } = fallen;
+      const waiting = age < 0 ? -age / wait : 0;
+      const center = cellCenter(layout, positionOnPath(path, fallen.progress + (look.progress - fallen.progress) * waiting));
+      const [x, y] = [center.x, center.y - look.rise * s];
+      const t = Math.max(0, age / FALLEN_MS);
+      fallen.sprite ??= this.#scene.add.image(0, 0, look.key).setFlipX(look.left).setRotation(look.turn).setDepth(look.depth);
+      const { sprite } = fallen;
+      sprite.setPosition(x, moving ? y - t * s * 0.3 : y).setAlpha(1 - t * t);
+      if (!moving || t === 0) continue;
+      sprite.setScale(t < 0.3 ? 1 + t * 0.6 : (1.18 * (1 - t)) / 0.7);
+      for (let n = 0; n < 5; n++) {
+        const angle = (n * Math.PI * 2) / 5 - Math.PI / 2;
+        const reach = s * (0.2 + t * 0.4);
+        this.#effects.fillStyle(0xfffaf0, 0.9 * (1 - t)).fillCircle(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach, s * 0.07);
+      }
     }
   }
 
-  /** 6本の線で雪の結晶を描く。 */
-  #drawFlake(x: number, y: number, radius: number, width: number, color: number, alpha: number): void {
-    this.#effects.lineStyle(width, color, alpha);
-    for (let n = 0; n < 3; n++) {
-      const dx = Math.cos((n * Math.PI) / 3 + Math.PI / 6) * radius;
-      const dy = Math.sin((n * Math.PI) / 3 + Math.PI / 6) * radius;
-      this.#effects.lineBetween(x - dx, y - dy, x + dx, y + dy);
-    }
-  }
-
-  #drawEnemy(layout: BoardLayout, battle: BattleState, enemy: Enemy, rank: number, place: Place, bar: boolean): void {
+  #drawEnemy(layout: BoardLayout, battle: BattleState, enemy: Enemy, rank: number, place: Place, bar: boolean, blown: boolean): void {
     const { path } = battle;
     const { kind, hp: maxHp } = battle.wave.spawns[enemy.id]!;
     const s = layout.cellSize;
@@ -251,14 +386,16 @@ export class BattleView {
       sprite = this.#scene.add.image(0, 0, key);
       this.#sprites.set(enemy.id, sprite);
     }
-    // ボスの大きな絵は、足元がほかの敵とそろうように持ち上げる。ほかの敵は、魔法が当たる中心に合わせておく。
-    const rise = boss ? (ENEMY_SCALE[kind] - ENEMY_SCALE.goblin) * FOOT * s : 0;
-    sprite.setPosition(x, y - rise - lift * hop * s);
+    // つむじ風で戻る間は、浮いて回る。重いボスは浮くだけにする。
+    const blow = blown ? this.#pushBack.blow(enemy.id) : 0;
+    const rise = footRise(kind) + lift * hop + Math.sin(Math.PI * blow) * (boss ? 0.15 : 0.35);
     // 先頭の敵が隠れないように手前へ描く。追い抜くと前後が入れ替わる。盤面(0)と効果(2)の間に収める。
-    sprite.setDepth(1 - rank / 1000);
+    const depth = 1 - rank / 1000;
     // 絵は右向きに描いてある。
     const left = facesLeft(path, progress);
-    sprite.setFlipX(left).setRotation((left ? -tilt : tilt) * hop);
+    const turn = (left ? -tilt : tilt) * hop + (boss ? 0 : blow * Math.PI * 2);
+    sprite.setPosition(x, y - rise * s).setDepth(depth).setFlipX(left).setRotation(turn);
+    this.#last.set(enemy.id, { key, progress, rise, left, turn, depth, frozen });
     if (sprite.texture.key !== key) sprite.setTexture(key);
 
     // 密集すると顔が隠れるので、HPは傷ついた敵の一部だけに出す。
@@ -266,11 +403,11 @@ export class BattleView {
     const width = s * (boss ? 1.5 : BAR.width);
     const height = s * (boss ? 0.18 : BAR.height);
     const top = boss ? y - s * 0.98 : y + s * (BAR.y - BAR.height / 2);
-    this.#effects.fillStyle(0x3d2b1f, 0.9).fillRect(x - width / 2 - 1, top - 1, width + 2, height + 2);
-    this.#effects.fillStyle(0xe25b45, 1).fillRect(x - width / 2, top, (width * enemy.hp) / maxHp, height);
+    this.#gauges.fillStyle(0x3d2b1f, 0.9).fillRect(x - width / 2 - 1, top - 1, width + 2, height + 2);
+    this.#gauges.fillStyle(0xe25b45, 1).fillRect(x - width / 2, top, (width * enemy.hp) / maxHp, height);
     if (!boss) return;
     // 突進が始まる、半分の位置に印を付ける。
-    this.#effects.fillStyle(0xfff4d2, 1).fillRect(x - 1, top, 2, height);
+    this.#gauges.fillStyle(0xfff4d2, 1).fillRect(x - 1, top, 2, height);
     if (charging && !frozen) this.#drawDust(layout, path, progress);
   }
 
@@ -316,8 +453,15 @@ export class BattleView {
     this.#effects.fillStyle(color, 1).fillCircle(x, y, radius);
   }
 
+  /** 絵を消す。演出の進み具合は残すので、次に描くときに作り直せる。 */
   #removeSprites(): void {
     for (const sprite of this.#sprites.values()) sprite.destroy();
     this.#sprites.clear();
+    for (const fallen of this.#fallen) {
+      fallen.sprite?.destroy();
+      fallen.sprite = null;
+    }
+    for (const image of this.#pieces) image.destroy();
+    this.#pieces = [];
   }
 }

@@ -97,7 +97,7 @@ export function toolMessage(state: GameState, tool: Tool): string {
 const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
   archerDamage: 'どんぐり小屋の攻撃力',
   archerRange: 'どんぐり小屋の射程',
-  meteorDamage: 'メテオの威力',
+  meteorDamage: 'スイカの威力',
 };
 
 const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
@@ -112,7 +112,7 @@ const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
 
 /** 次の敵と並べて1行に収める、短い名前。 */
 const STAT_SHORT: Readonly<Record<keyof BattleStats, string>> = {
-  archerDamage: 'どんぐり攻撃↑', archerRange: 'どんぐり射程↑', meteorDamage: 'メテオ威力↑',
+  archerDamage: 'どんぐり攻撃↑', archerRange: 'どんぐり射程↑', meteorDamage: 'スイカ威力↑',
 };
 
 function rewardLabel(id: RewardId): string {
@@ -133,20 +133,20 @@ export function describeReward(id: RewardId, stats: BattleStats): { name: string
   };
 }
 
-export const SPELL_NAME: Readonly<Record<SpellKind, string>> = { meteor: 'メテオ', blizzard: 'ブリザード', tornado: 'トルネード' };
+export const SPELL_NAME: Readonly<Record<SpellKind, string>> = { meteor: 'スイカ落とし', blizzard: '霜おろし', tornado: 'つむじ風' };
 
 export const spellCost = (kind: SpellKind): number => SPELLS[kind].cost / MANA_UNITS;
 
 const AIM_MESSAGE: Readonly<Record<SpellKind, string>> = {
-  meteor: 'メテオを落とすマスをタップ（ボタンでやめる）',
-  blizzard: 'ブリザードで止めるマスをタップ（ボタンでやめる）',
-  tornado: 'トルネードで押し戻すマスをタップ（ボタンでやめる）',
+  meteor: 'スイカを落とすマスをタップ（ボタンでやめる）',
+  blizzard: '霜おろしで止めるマスをタップ（ボタンでやめる）',
+  tornado: 'つむじ風で押し戻すマスをタップ（ボタンでやめる）',
 };
 
 const CAST_MESSAGE: Readonly<Record<SpellKind, string>> = {
-  meteor: 'メテオを落としました',
-  blizzard: 'ブリザードを使いました',
-  tornado: 'トルネードを使いました',
+  meteor: 'スイカを落としました',
+  blizzard: '霜おろしを使いました',
+  tornado: 'つむじ風を使いました',
 };
 
 /** 戦闘中と決着後の、今の状況を伝える文。 */

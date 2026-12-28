@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, TORNADO, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castSpell, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type SpellKind, type Wave,
+  castSpell, createBattle, positionOnPath, stepBattle, isWithin, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
+import type { Facilities } from '../src/core/facility';
 import { OPEN_FIELD, cellIndex, type Cell } from '../src/core/grid';
 import { BASE_STATS } from '../src/core/rewards';
 import { WAVES, createWave } from '../src/core/waves';
@@ -207,6 +208,43 @@ describe('メテオ', () => {
     for (let n = 0; n < TICKS_PER_SECOND; n++) state = stepBattle(state);
     expect(state.mana).toBe(2 * MANA_UNITS);
     expect(stepBattle({ ...state, mana: MAX_MANA }).mana).toBe(MAX_MANA);
+  });
+});
+
+describe('倒した敵の記録（魔法の演出 P2-4、P2-5）', () => {
+  const setup = (enemies: readonly Enemy[], casts: readonly Cast[], towers: Facilities = new Map()) => {
+    const { path } = createGame();
+    const wave = createWave({ kind: 'goblin', count: 4, hp: 50, interval: 24 });
+    const start = createBattle(towers, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+    return stepBattle({ ...start, tick: 1, spawned: 4, enemies, pendingSpells: casts });
+  };
+  const units = (cells: number) => cells * UNITS_PER_CELL;
+  const tornado: Cast = { kind: 'tornado', cell: at(4, 6) };
+  const meteor: Cast = { kind: 'meteor', cell: at(4, 1) };
+
+  it('押し戻した後にメテオで倒した敵は、戻った先の位置で記録する。順番が逆なら倒さない', () => {
+    const enemy = { id: 0, hp: 20, progress: units(6) };
+    const [fallen, ...rest] = setup([enemy], [tornado, meteor]).fallen;
+    expect(rest).toEqual([]);
+    expect(fallen).toMatchObject({ id: 0, crushed: true });
+    expect(fallen!.progress / UNITS_PER_CELL).toBeCloseTo(1, 1);
+    expect(setup([enemy], [meteor, tornado]).fallen).toEqual([]);
+  });
+
+  it('同じ刻みに着いた敵は含めず、温室の直前で倒した敵は含める。次の刻みには残さない', () => {
+    const goal = createGame().path.length - 1;
+    const next = setup(
+      [{ id: 0, hp: 20, progress: units(goal) - 1 }, { id: 1, hp: 20, progress: units(goal - 0.25) }],
+      [{ kind: 'meteor', cell: at(4, 15) }],
+    );
+    expect(next).toMatchObject({ kills: 1, leaks: 1 });
+    expect(next.fallen.map(({ id }) => id)).toEqual([1]);
+    expect(stepBattle({ ...next, outcome: 'fighting' }).fallen).toEqual([]);
+  });
+
+  it('塔で倒した敵は、メテオで倒したことにしない', () => {
+    const next = setup([{ id: 0, hp: 1, progress: units(6) }], [meteor], new Map([[cellIndex(at(5, 6)), 'archer']]));
+    expect(next.fallen).toMatchObject([{ id: 0, crushed: false }]);
   });
 });
 

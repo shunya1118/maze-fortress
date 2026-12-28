@@ -8,10 +8,10 @@ export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
 export const ENEMY_ORDER = Object.keys(ENEMY_NAME) as readonly EnemyKind[];
 
 const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
-  boar: { feature: 'HPが半分になると突進し、最後まで速いまま', tip: '突進したら、ブリザードで止めて攻撃を当てる' },
+  boar: { feature: 'HPが半分になると突進し、最後まで速いまま', tip: '突進したら、霜おろしで止めて攻撃を当てる' },
   goblin: { feature: '基準になる、ふつうの敵', tip: '道を折り返し、塔の前を何度も通らせる' },
   wolf: { feature: '前の敵を追い抜いて、先に温室へ向かう', tip: '霧吹きの塔やミントの垣で遅くする' },
-  slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: 'かぼちゃ砲やメテオで、まとめて攻撃する' },
+  slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: 'かぼちゃ砲やスイカ落としで、まとめて攻撃する' },
   orc: { feature: 'HPが高く、温室へのダメージも大きい', tip: '道を長くして、塔の攻撃を長く当てる' },
 };
 

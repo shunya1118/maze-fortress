@@ -189,6 +189,15 @@ export interface BattleSetup {
   readonly mana: number;
 }
 
+/** 倒した敵。表示にだけ使う。 */
+export interface Defeat {
+  readonly id: number;
+  /** 倒れた位置。押し戻された後なら、戻った先になる。 */
+  readonly progress: number;
+  /** メテオで倒したか。 */
+  readonly crushed: boolean;
+}
+
 export interface BattleState extends BattleSetup {
   readonly path: readonly Cell[];
   readonly towers: readonly Tower[];
@@ -210,6 +219,8 @@ export interface BattleState extends BattleSetup {
   readonly pendingSpells: readonly Cast[];
   /** この刻みで効果が出た魔法。表示にだけ使う。 */
   readonly blasts: readonly Cast[];
+  /** この刻みで倒した敵。城に着いた敵は含めない。 */
+  readonly fallen: readonly Defeat[];
 }
 
 export function createBattle(
@@ -241,6 +252,7 @@ export function createBattle(
     shots: [],
     pendingSpells: [],
     blasts: [],
+    fallen: [],
   };
 }
 
@@ -289,8 +301,13 @@ export function stepBattle(state: BattleState): BattleState {
   const arrived = moved.filter((enemy) => enemy.progress >= goal);
   const castleHp = arrived.reduce((hp, enemy) => Math.max(0, hp - traitsOf(wave, enemy).damage), state.castleHp);
 
+  const crushed: Enemy[] = [];
   const survivors = state.pendingSpells.reduce<readonly Enemy[]>(
-    (targets, cast) => applySpell(state, targets, cast),
+    (targets, cast) => {
+      const left = applySpell(state, targets, cast);
+      crushed.push(...missing(targets, left));
+      return left;
+    },
     marching,
   );
   const pricked = state.tick % THORN.interval !== 0 ? survivors : state.thorns.reduce(
@@ -298,8 +315,7 @@ export function stepBattle(state: BattleState): BattleState {
     survivors,
   );
   const { towers, enemies, shots } = fire(state, pricked);
-  const alive = new Set(enemies.map(({ id }) => id));
-  const killed = marching.filter(({ id }) => !alive.has(id));
+  const killed = [...crushed, ...missing(survivors, enemies)];
 
   return {
     field: state.field,
@@ -322,7 +338,14 @@ export function stepBattle(state: BattleState): BattleState {
     shots,
     pendingSpells: [],
     blasts: state.pendingSpells,
+    fallen: killed.map(({ id, progress }, index) => ({ id, progress, crushed: index < crushed.length })),
   };
+}
+
+/** before にいて、after にいない敵。 */
+function missing(before: readonly Enemy[], after: readonly Enemy[]): readonly Enemy[] {
+  const alive = new Set(after.map(({ id }) => id));
+  return before.filter(({ id }) => !alive.has(id));
 }
 
 /** 次の刻みで進む距離。動く前の状態で、止まっているか、遅くなっているかを決める。 */

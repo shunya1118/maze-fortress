@@ -98,6 +98,12 @@ export class PushBack {
     return enemy ? enemy.from * (1 - enemy.age / PUSH_BACK_MS) : 0;
   }
 
+  /** 押し戻されて滑っている割合。0から1へ進み、滑っていないときは0。 */
+  blow(id: number): number {
+    const enemy = this.#enemies.get(id);
+    return enemy && enemy.from > 0 && enemy.age < PUSH_BACK_MS ? enemy.age / PUSH_BACK_MS : 0;
+  }
+
   clear(): void {
     this.#enemies.clear();
   }
