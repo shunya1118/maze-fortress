@@ -8,6 +8,7 @@ import { applyAction, createGame, startBuilding, type Action, type ActionResult,
 import type { Cell } from './grid';
 import { nextSeed } from './random';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from './rewards';
+import { saveRun, type Progress, type Run, type SavedRun } from './savedRun';
 import { DEFAULT_STAGE, STAGES, type Stage } from './stages';
 import { CLEAR_GOLD } from './waves';
 
@@ -37,15 +38,6 @@ export type SessionEvent =
   | { readonly type: 'cast'; readonly kind: SpellKind; readonly cell: Cell | null; readonly result: CastResult }
   /** MPの数値だけが変わった。 */
   | { readonly type: 'mana' };
-
-/** Waveの間で持ち越すもの。 */
-interface Progress {
-  readonly waveIndex: number;
-  readonly castleHp: number;
-  readonly mana: number;
-  /** 報酬で伸ばした能力。 */
-  readonly stats: BattleStats;
-}
 
 /** 1回の更新で起きたこと。演出を戦闘の時間に合わせるために使う。 */
 export interface BattleUpdate {
@@ -80,6 +72,28 @@ export class GameSession {
     this.#stage = stage;
     this.#state = state;
     this.#seed = seed;
+  }
+
+  /** 途中の状態から続ける。停止、倍速、選んでいた操作は最初の設定に戻る。 */
+  static resume({ stage, seed, progress, state, firstSortie, won }: Run): GameSession {
+    const session = new GameSession(state, seed, stage);
+    session.#progress = progress;
+    session.#firstSortie = firstSortie;
+    if (won) session.#battle = { ...session.#createBattle(), ...won, outcome: 'victory' };
+    return session;
+  }
+
+  /** 端末に残す、途中の状態。続きのない決着後は null。防衛中は、出撃する前の状態になる。 */
+  get savedRun(): SavedRun | null {
+    if (this.phase === 'result') return null;
+    let won: Run['won'] = null;
+    if (this.#battle && this.phase === 'reward') {
+      const { castleHp, mana, kills, leaks, bounty } = this.#battle;
+      won = { castleHp, mana, kills, leaks, bounty };
+    }
+    return saveRun({
+      stage: this.#stage, seed: this.#seed, progress: this.#progress, state: this.#state, firstSortie: this.#firstSortie, won,
+    });
   }
 
   get state(): GameState {
@@ -223,11 +237,13 @@ export class GameSession {
   startBattle(): void {
     if (this.#battle) return;
     if (this.#progress.waveIndex === 0) this.#firstSortie = this.#state;
+    this.#enter({ type: 'scene', change: 'start' }, this.#progress, this.#state, this.#createBattle());
+  }
+
+  #createBattle(): BattleState {
     const { castleHp, mana, stats } = this.#progress;
-    const { field } = this.#state;
-    this.#enter({ type: 'scene', change: 'start' }, this.#progress, this.#state, createBattle(
-      this.#state.facilities, this.#state.path, { field, stats, wave: this.wave, castleHp, mana },
-    ));
+    const { field, facilities, path } = this.#state;
+    return createBattle(facilities, path, { field, stats, wave: this.wave, castleHp, mana });
   }
 
   /**

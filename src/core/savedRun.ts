@@ -1,0 +1,167 @@
+import { CASTLE_MAX_HP, ENEMIES, MAX_MANA, type BattleStats, type Wave } from './battle';
+import { FACILITY_COST, NO_FACILITIES, type FacilityCounts, type FacilityKind } from './facility';
+import { canPlace, type GameState, type Snapshot } from './game';
+import { cellAt, type Field } from './grid';
+import { findPath } from './path';
+import { SEED_LIMIT } from './random';
+import { BASE_STATS } from './rewards';
+import { STAGES, type Stage } from './stages';
+
+/** 形を変えたら上げる。知らない版の記録は使わず、ステージの最初から始める。 */
+const VERSION = 1;
+
+/** 経路は施設から決まるので残さない。 */
+interface SavedSnapshot {
+  readonly facilities: readonly (readonly [number, FacilityKind])[];
+  readonly gold: number;
+  readonly stock: FacilityCounts;
+  readonly bought: FacilityCounts;
+}
+
+/** 守り切って、報酬を選ぶ前の戦闘の結果。 */
+export interface WonBattle {
+  readonly castleHp: number;
+  readonly mana: number;
+  readonly kills: number;
+  readonly leaks: number;
+  readonly bounty: number;
+}
+
+/** Waveの間で持ち越すもの。 */
+export interface Progress {
+  readonly waveIndex: number;
+  readonly castleHp: number;
+  readonly mana: number;
+  /** 報酬で伸ばした能力。 */
+  readonly stats: BattleStats;
+}
+
+/** 遊んでいる途中の状態。盤面と進行だけで、選んだ操作や倍速は含めない。 */
+export interface Run {
+  readonly stage: Stage;
+  readonly seed: number;
+  readonly progress: Progress;
+  readonly state: GameState;
+  /** Wave 1に出撃したときの盤面。まだ出撃していなければ null。 */
+  readonly firstSortie: GameState | null;
+  /** 報酬選びの間だけ入る。建設中は null。 */
+  readonly won: WonBattle | null;
+}
+
+/** 端末に残す形。そのまま複製できる値だけで作る。「戻す」の履歴は残さない。 */
+export interface SavedRun {
+  readonly version: number;
+  readonly stage: string;
+  readonly seed: number;
+  readonly progress: Progress;
+  readonly board: SavedSnapshot;
+  readonly start: SavedSnapshot;
+  readonly first: { readonly board: SavedSnapshot; readonly start: SavedSnapshot } | null;
+  readonly won: WonBattle | null;
+}
+
+const pack = ({ facilities, gold, stock, bought }: Snapshot): SavedSnapshot => ({ facilities: [...facilities], gold, stock, bought });
+
+export function saveRun({ stage, seed, progress, state, firstSortie, won }: Run): SavedRun {
+  return {
+    version: VERSION, stage: stage.id, seed, progress, won,
+    board: pack(state), start: pack(state.start),
+    first: firstSortie && { board: pack(firstSortie), start: pack(firstSortie.start) },
+  };
+}
+
+/** 残した値から元に戻す。形が違う、今の地形では置けないなど、続きを遊べないときは null。 */
+export function restoreRun(value: unknown): Run | null {
+  try {
+    const saved = value as SavedRun;
+    if (saved.version !== VERSION) return null;
+    const stage = STAGES.find(({ id }) => id === saved.stage);
+    if (!stage) return null;
+    const { waveIndex, castleHp, mana, stats } = saved.progress;
+    check(isCount(saved.seed, SEED_LIMIT - 1));
+    check(isCount(waveIndex, stage.waves.length - 1));
+    checkHealth(castleHp, mana);
+    const won = saved.won && restoreWin(saved.won, stage.waves[waveIndex]!);
+    // 最後のWaveの後に報酬はなく、2つ目のWaveからは必ず出撃した記録がある。
+    check(!won || waveIndex < stage.waves.length - 1);
+    check(saved.first ? true : saved.first === null && waveIndex === 0 && !won);
+    return {
+      stage, seed: saved.seed, won,
+      progress: { waveIndex, castleHp, mana, stats: restoreStats(stats) },
+      state: restoreState(stage.field, saved.board, saved.start),
+      firstSortie: saved.first && restoreState(stage.field, saved.first.board, saved.first.start),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function check(valid: boolean): void {
+  if (!valid) throw new Error('途中の記録が正しくありません');
+}
+
+function isCount(value: unknown, max = Number.MAX_SAFE_INTEGER): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max;
+}
+
+function checkHealth(castleHp: number, mana: number): void {
+  check(isCount(castleHp, CASTLE_MAX_HP) && castleHp > 0);
+  check(isCount(mana, MAX_MANA));
+}
+
+/** 撃破金はそのまま資金に加わるので、そのWaveの敵を倒して得られる額かを確かめる。 */
+function restoreWin({ castleHp, mana, kills, leaks, bounty }: WonBattle, wave: Wave): WonBattle {
+  checkHealth(castleHp, mana);
+  check([kills, leaks, bounty].every((count) => isCount(count)));
+  // 守り切ったなら、出てきた敵はすべて倒したか、温室に着いている。
+  check(kills + leaks === wave.spawns.length);
+  // どの敵を倒したかは残していないので、額の低い順と高い順に倒したときの間に収まるかを見る。
+  const gold = wave.spawns.map(({ kind }) => ENEMIES[kind].gold).sort((a, b) => a - b);
+  const sum = (list: readonly number[]) => list.reduce((total, value) => total + value, 0);
+  check(bounty >= sum(gold.slice(0, kills)) && bounty <= sum(gold.slice(leaks)));
+  return { castleHp, mana, kills, leaks, bounty };
+}
+
+function restoreStats({ archerDamage, archerRange, meteorDamage }: BattleStats): BattleStats {
+  const stats = { archerDamage, archerRange, meteorDamage };
+  check((Object.keys(BASE_STATS) as (keyof BattleStats)[]).every((key) => Number.isFinite(stats[key]) && stats[key] >= BASE_STATS[key]));
+  return stats;
+}
+
+function restoreCounts(saved: FacilityCounts): FacilityCounts {
+  const kinds = Object.keys(NO_FACILITIES) as FacilityKind[];
+  check(kinds.every((kind) => isCount(saved[kind])));
+  return Object.fromEntries(kinds.map((kind) => [kind, saved[kind]])) as FacilityCounts;
+}
+
+function restoreSnapshot(field: Field, { facilities, gold, stock, bought }: SavedSnapshot): Snapshot {
+  check(isCount(gold));
+  for (const [index, kind] of facilities) {
+    check(isCount(index) && canPlace(field, cellAt(index)) && Object.hasOwn(NO_FACILITIES, kind));
+  }
+  const placed = new Map(facilities);
+  check(placed.size === facilities.length);
+  const path = findPath(field, placed);
+  if (!path) throw new Error('温室までの道がありません');
+  return { facilities: placed, gold, path, stock: restoreCounts(stock), bought: restoreCounts(bought) };
+}
+
+function restoreState(field: Field, board: SavedSnapshot, start: SavedSnapshot): GameState {
+  const now = restoreSnapshot(field, board);
+  const before = restoreSnapshot(field, start);
+  checkBalance(now, before);
+  return { field, ...now, start: before, stepDelta: null, history: [] };
+}
+
+/** 建設では、資金と購入額の合計も、支給された数も変わらない。食い違う記録を使うと、撤去で資金や施設が増える。 */
+function checkBalance(now: Snapshot, before: Snapshot): void {
+  const kinds = Object.keys(NO_FACILITIES) as FacilityKind[];
+  const placed = ({ facilities }: Snapshot, kind: FacilityKind) => [...facilities.values()].filter((k) => k === kind).length;
+  const worth = ({ gold, bought }: Snapshot) => kinds.reduce((sum, kind) => sum + bought[kind] * (FACILITY_COST[kind] ?? 0), gold);
+  const supplied = (snapshot: Snapshot, kind: FacilityKind) => snapshot.stock[kind] + placed(snapshot, kind) - snapshot.bought[kind];
+  for (const snapshot of [now, before]) {
+    check(kinds.every((kind) => snapshot.bought[kind] <= (FACILITY_COST[kind] === null ? 0 : placed(snapshot, kind))));
+  }
+  check(worth(now) === worth(before));
+  check(kinds.every((kind) => supplied(now, kind) === supplied(before, kind)));
+}

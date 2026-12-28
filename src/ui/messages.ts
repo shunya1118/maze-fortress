@@ -218,6 +218,16 @@ export function stageMessage(session: GameSession): string {
   return `ステージ${stageNumber(session)} ${session.stage.name}：${session.stage.hint}`;
 }
 
+/** 途中から続けたときの、開いた直後の案内。まだ何もしていなければ、ステージの説明を出す。 */
+export function resumeMessage(session: GameSession): string {
+  const { phase, waveNumber, state } = session;
+  if (waveNumber === 1 && phase === 'build' && state.facilities.size === 0) return stageMessage(session);
+  return `ステージ${stageNumber(session)} Wave ${waveNumber}の${phase === 'reward' ? '報酬選び' : '準備'}から再開しました`;
+}
+
+export const RUN_UNREADABLE = '途中の記録を読めません。今回は途中保存しません';
+export const RUN_UNSAVED = '途中の状態を保存できませんでした';
+
 function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type: 'scene' }>): string {
   const { waveNumber, wave } = session;
   switch (event.change) {

@@ -6,7 +6,7 @@ import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import {
-  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, toolMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageNumber, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon, spellIcon } from './icons';
@@ -35,8 +35,8 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
   return found;
 }
 
-/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。 */
-export function mountPanel(session: GameSession, cover: BoardCover, records: SavedRecords): void {
+/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。後から案内を出す関数を返す。 */
+export function mountPanel(session: GameSession, cover: BoardCover, records: SavedRecords, opening: Message): (message: Message) => void {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
   const button = (id: string) => element(id, HTMLButtonElement);
@@ -212,6 +212,7 @@ export function mountPanel(session: GameSession, cover: BoardCover, records: Sav
   }, cover);
 
   render();
-  show({ text: stageMessage(session), rejected: false });
-  passing = window.setTimeout(() => show({ text: toolMessage(session.state, session.tool), rejected: false }), STAGE_MESSAGE_MS);
+  show(opening);
+  passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), STAGE_MESSAGE_MS);
+  return show;
 }

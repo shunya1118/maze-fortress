@@ -35,6 +35,15 @@ export class SavedStage {
     }
   }
 
+  get lap(): number {
+    return this.#lap;
+  }
+
+  /** 途中の状態から続けるときに、その周を引き継ぐ。記録の書き込みに失敗していても、遊んでいた周を正しく数える。 */
+  resume(lap: number): void {
+    this.#lap = lap;
+  }
+
   /** クリアするたびに、次のステージを残す。決着の画面で閉じても、次に開いたときは次のステージから始まる。 */
   follow(session: GameSession): void {
     let cleared = false;

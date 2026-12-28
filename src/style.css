@@ -35,6 +35,11 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* 途中の状態を読み終えて場面が決まるまで、全場面のボタンが重なって見えないようにする。 */
+#app:not([data-phase]) {
+  visibility: hidden;
+}
+
 .hud {
   display: flex;
   flex: none;

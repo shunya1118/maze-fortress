@@ -219,6 +219,11 @@ function rejectFixedCell(field: Field, cell: Cell): RejectReason | null {
   return null;
 }
 
+/** 施設を置いてよいマスか。すでに施設があるかと、封鎖になるかは見ない。 */
+export function canPlace(field: Field, cell: Cell): boolean {
+  return rejectFixedCell(field, cell) === null && !field.beds.has(cellIndex(cell));
+}
+
 function reject(reason: RejectReason): ActionResult {
   return { ok: false, reason };
 }

@@ -1,0 +1,504 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGame } from '../src/core/game';
+import { restoreRun } from '../src/core/savedRun';
+import { rewardOffers } from '../src/core/rewards';
+import { GameSession } from '../src/core/session';
+import { STAGES, type Stage } from '../src/core/stages';
+import { currentMessage, resumeMessage } from '../src/ui/messages';
+import { SavedRuns, type RunStore, type StoredRun } from '../src/ui/savedRuns';
+import { createQueue, tabTurn, type Turn } from '../src/ui/saveTurn';
+import { SavedStage } from '../src/ui/savedStage';
+import { at, row } from './helpers';
+
+const open = (stage: Stage = STAGES[1]!, seed = 84) => new GameSession(createGame(stage.gold, stage.field), seed, stage);
+/** 端末に残して、開き直す。IndexedDBと同じ方法で複製する。 */
+const reopen = (session: GameSession): GameSession => GameSession.resume(restoreRun(structuredClone(session.savedRun))!);
+/** 遊び方の続きに関わる、画面と計算のすべての値。 */
+const look = (session: GameSession) => ({
+  stage: session.stage.id, seed: session.seed, phase: session.phase, wave: session.waveNumber, hp: session.castleHp, mana: session.mana,
+  earned: session.earnedGold, offers: session.offers, stats: session.stats, message: currentMessage(session),
+  state: { ...session.state, history: [], stepDelta: null },
+});
+/** 敗北しないように温室のHPを固定して、1つのWaveを守り切る。 */
+function defend(session: GameSession, hp = 14): void {
+  session.startBattle();
+  while (session.phase === 'battle') {
+    Object.assign(session.battle!, { castleHp: hp });
+    session.tickBattle();
+  }
+}
+function build(session: GameSession): void {
+  session.setTool('wall');
+  session.traceCells(row(3, 0, 7));
+  session.setTool('archer');
+  for (const x of [2, 4, 6]) session.tapCell(at(x, 5));
+}
+/** 報酬を1つ受け取り、Wave 2の建設を途中まで進めた状態。 */
+function second(): GameSession {
+  const session = open();
+  build(session);
+  defend(session);
+  session.chooseReward(session.offers[0]!);
+  session.setTool('wall');
+  session.tapCell(at(0, 8));
+  return session;
+}
+
+describe('途中の状態の保存と再開', () => {
+  it('建設中は、盤面、資金、手持ち、HP、MP、強化、番号がそのまま戻る', () => {
+    const session = second();
+    const resumed = reopen(session);
+    expect(look(resumed)).toEqual(look(session));
+    expect([resumed.waveNumber, resumed.castleHp, resumed.state.facilities.size]).toEqual([2, session.castleHp, 12]);
+    expect(resumeMessage(resumed)).toBe('ステージ2 Wave 2の準備から再開しました');
+  });
+
+  it('再開した後も、同じ操作なら最後まで同じ結果になる', () => {
+    const [a, b] = [second(), reopen(second())];
+    for (const session of [a, b]) {
+      while (session.phase !== 'result') {
+        defend(session);
+        if (session.phase === 'reward') session.chooseReward(session.offers[1]!);
+      }
+    }
+    expect(look(b)).toEqual(look(a));
+    expect(b.cleared).toBe(true);
+  });
+
+  it('報酬選びの間は、同じ候補から選び直せて、資金と報酬は1回だけ入る', () => {
+    const session = open();
+    build(session);
+    // 選んでいた施設は残さないので、最初の選択にそろえて比べる。
+    session.setTool('wall');
+    defend(session);
+    const resumed = reopen(session);
+    expect(look(resumed)).toEqual(look(session));
+    expect(resumed.phase).toBe('reward');
+    expect(resumeMessage(resumed)).toBe('ステージ2 Wave 1の報酬選びから再開しました');
+    const gold = resumed.state.gold + resumed.earnedGold;
+    const [id] = resumed.offers;
+    for (const s of [session, resumed]) s.chooseReward(id!);
+    resumed.chooseReward(id!);
+    expect(look(resumed)).toEqual(look(session));
+    expect([resumed.state.gold, resumed.waveNumber]).toEqual([gold, 2]);
+    // 受け取った後に開き直しても、もう一度は受け取れない。
+    const again = reopen(resumed);
+    expect([again.phase, again.state.gold]).toEqual(['build', gold]);
+  });
+
+  it('防衛中に閉じると、そのWaveに出撃する前へ戻る', () => {
+    const session = second();
+    const before = look(session);
+    session.startBattle();
+    for (let i = 0; i < 200; i++) session.tickBattle();
+    expect(look(reopen(session))).toEqual(before);
+  });
+
+  it('「リセット」はそのWaveの始まりへ、「最初から」はWave 1の配置へ戻る。「戻す」の履歴は残さない', () => {
+    const session = second();
+    const resumed = reopen(session);
+    expect(resumed.dispatch({ type: 'undo' })).toEqual({ ok: false, reason: 'no-history' });
+    for (const s of [session, resumed]) s.dispatch({ type: 'reset' });
+    expect(look(resumed)).toEqual(look(session));
+    for (const s of [session, resumed]) {
+      s.startBattle();
+      s.togglePause();
+      s.retry();
+    }
+    expect(look(resumed)).toEqual(look(session));
+    expect([resumed.waveNumber, resumed.state.facilities.size]).toEqual([1, 11]);
+    resumed.dispatch({ type: 'reset' });
+    expect(resumed.state).toEqual(createGame());
+  });
+
+  it('決着後は続きがないので、残さない', () => {
+    const session = open();
+    session.startBattle();
+    while (session.phase === 'battle') session.tickBattle();
+    expect([session.phase, session.savedRun]).toEqual(['result', null]);
+  });
+
+  it('壊れた記録、知らない版、今の地形で置けない配置は使わない', () => {
+    const base = structuredClone(second().savedRun!);
+    expect(restoreRun(base)).not.toBeNull();
+    const broken: Record<string, (run: any) => unknown> = {
+      'なし': () => undefined, '文字': () => 'x', '空': () => ({}),
+      '版': (r) => ({ ...r, version: 2 }), 'ステージ': (r) => ({ ...r, stage: 'unknown' }), '番号': (r) => ({ ...r, seed: -1 }),
+      'Wave': (r) => ({ ...r, progress: { ...r.progress, waveIndex: 5 } }), 'HP 0': (r) => ({ ...r, progress: { ...r.progress, castleHp: 0 } }),
+      'HP 21': (r) => ({ ...r, progress: { ...r.progress, castleHp: 21 } }), 'MP': (r) => ({ ...r, progress: { ...r.progress, mana: 1e9 } }),
+      '強化': (r) => ({ ...r, progress: { ...r.progress, stats: { archerDamage: NaN } } }),
+      '資金': (r) => ({ ...r, board: { ...r.board, gold: -5 } }), '手持ち': (r) => ({ ...r, board: { ...r.board, stock: {} } }),
+      '種類': (r) => ({ ...r, board: { ...r.board, facilities: [[30, 'castle']] } }),
+      '盤外': (r) => ({ ...r, board: { ...r.board, facilities: [[160, 'wall']] } }),
+      '入口': (r) => ({ ...r, board: { ...r.board, facilities: [[4, 'wall']] } }),
+      '封鎖': (r) => ({ ...r, start: { ...r.start, facilities: row(3, 0, 9).map(({ x }) => [30 + x, 'wall']) } }),
+      '岩の上': (r) => ({ ...r, stage: 'rocks', board: { ...r.board, facilities: [[42, 'wall']] } }),
+      '花壇の上': (r) => ({ ...r, stage: 'beds', board: { ...r.board, facilities: [[62, 'wall']] } }),
+      '出撃の記録なし': (r) => ({ ...r, first: null }),
+      'レビューP2-4 出撃の記録が未定義': ({ first, ...r }) => r,
+      'レビューP2-4 残高だけ増えた': (r) => ({ ...r, board: { ...r.board, gold: r.board.gold + 5 } }),
+      'レビューP2-4 出撃時の残高だけ増えた': (r) => ({ ...r, first: { ...r.first, board: { ...r.first.board, gold: 999 } } }),
+      '置いた数より多い購入': (r) => ({ ...r, board: { ...r.board, gold: r.board.gold - 60, bought: { ...r.board.bought, cannon: 1 } } }),
+      '手持ちだけ増えた': (r) => ({ ...r, board: { ...r.board, stock: { ...r.board.stock, magic: 2 } } }),
+      '同じマスに2つ': (r) => ({ ...r, board: { ...r.board, facilities: [...r.board.facilities, r.board.facilities[0]] } }),
+      '最後の報酬': (r) => ({ ...r, progress: { ...r.progress, waveIndex: 4 }, won: { castleHp: 9, mana: 0, kills: 1, leaks: 0, bounty: 5 } }),
+    };
+    for (const [name, change] of Object.entries(broken)) expect(restoreRun(change(structuredClone(base))), name).toBeNull();
+  });
+});
+
+describe('報酬選びの記録の検証', () => {
+  it('再レビューP2-3: 撃破数と撃破金がWaveの敵と合わなければ使わない', () => {
+    const session = open();
+    session.setTool('archer');
+    for (const x of [2, 4, 6]) session.tapCell(at(x, 5));
+    defend(session);
+    const saved = structuredClone(session.savedRun!);
+    const won = saved.won!;
+    // 一部だけ倒した記録でないと、撃破金0が正しい値になってしまう。
+    expect(won).toMatchObject({ kills: 4, leaks: 8, bounty: 20 });
+    const change = (next: Partial<typeof won>) => restoreRun({ ...saved, won: { ...won, ...next } });
+    expect(change({})).not.toBeNull();
+    for (const next of [
+      { bounty: 999999 }, { bounty: won.bounty + 1 }, { bounty: 0 }, { kills: won.kills + 1 }, { leaks: won.leaks + 1 },
+      { kills: won.kills - 1, leaks: won.leaks + 1 },
+    ]) expect(change(next), JSON.stringify(next)).toBeNull();
+  });
+
+  it('どの庭のどのWaveでも、全撃破、一部到達、全到達の記録を同じ資金で復元できる', () => {
+    for (const stage of STAGES) {
+      for (const towers of [0, 2, 8]) {
+        const session = open(stage);
+        session.setTool('archer');
+        // 資金に関わらず置けるだけ置く。
+        for (let y = 2; y < 9 && session.state.facilities.size < towers; y++) for (const x of [2, 4, 5]) session.tapCell(at(x, y));
+        while (session.phase !== 'result') {
+          defend(session);
+          if (session.phase !== 'reward') break;
+          const resumed = reopen(session);
+          expect([resumed.phase, resumed.earnedGold], `${stage.id} ${session.waveNumber}`).toEqual(['reward', session.earnedGold]);
+          session.chooseReward(session.offers[0]!);
+        }
+        expect(session.cleared, stage.id).toBe(true);
+      }
+    }
+  });
+});
+
+describe('正常な記録の検証', () => {
+  it('特殊な壁の支給を受け取って置いた後も復元できる', () => {
+    for (const kind of ['thorn', 'ice', 'magic'] as const) {
+      const seed = Array.from({ length: 200 }, (_, i) => i).find((i) => rewardOffers(i, 0).includes(kind))!;
+      const session = open(STAGES[1], seed);
+      build(session);
+      defend(session);
+      session.chooseReward(kind);
+      session.setTool(kind);
+      session.tapCell(at(1, 8));
+      expect([...session.state.facilities.values()], kind).toContain(kind);
+      const resumed = reopen(session);
+      resumed.setTool(session.tool);
+      expect(look(resumed), kind).toEqual(look(session));
+      // 撤去して手持ちに戻しても、数が合う。
+      session.setTool('remove');
+      session.tapCell(at(1, 8));
+      expect(reopen(session).state.stock[kind], kind).toBe(session.state.stock[kind]);
+    }
+  });
+
+  it('支給と購入の壁の混在、建て替え、撤去、リセットをした後も復元できる', () => {
+    const seed = Array.from({ length: 100 }, (_, i) => i).find((i) => rewardOffers(i, 0).includes('wall'))!;
+    const session = open(STAGES[1], seed);
+    const same = () => {
+      const resumed = reopen(session);
+      // 選んでいた施設は残さないので、そろえて比べる。
+      resumed.setTool(session.tool);
+      expect(look(resumed)).toEqual(look(session));
+    };
+    build(session);
+    defend(session);
+    session.chooseReward('wall');
+    same();
+    for (const tool of ['wall', 'thorn', 'ice', 'magic', 'archer', 'cannon'] as const) {
+      session.setTool(tool);
+      session.traceCells(row(8, 0, 5));
+      session.tapCell(at(0, 3));
+      session.tapCell(at(7, 3));
+      same();
+    }
+    session.setTool('remove');
+    session.traceCells(row(8, 0, 9));
+    same();
+    session.traceCells(row(3, 0, 9));
+    same();
+    session.dispatch({ type: 'undo' });
+    same();
+    session.dispatch({ type: 'reset' });
+    same();
+  });
+});
+
+describe('途中の状態の書き込み', () => {
+  /** 書き込みの完了を1つずつ待てる保存先。 */
+  function memory(initial: unknown = undefined) {
+    let value = initial;
+    const log: string[] = [];
+    const started = { count: 0 };
+    let gate: Promise<void> = Promise.resolve();
+    let broken = false;
+    const store: RunStore = {
+      read: async () => { if (broken) throw new Error('読めない'); return value; },
+      write: async (entry) => {
+        started.count++;
+        await gate;
+        if (broken) throw new Error('書けない');
+        log.push('write');
+        value = structuredClone(entry);
+      },
+    };
+    return {
+      store, log, started, value: () => (value as StoredRun | undefined)?.run, break: (on: boolean) => { broken = on; },
+      hold: () => { let release = () => {}; gate = new Promise((resolve) => { release = resolve; }); return release; },
+    };
+  }
+  function follow(session: GameSession, store: RunStore, turn: Turn = createQueue()) {
+    const runs = new SavedRuns(store, turn);
+    const onFailure = vi.fn();
+    runs.follow(session, () => 1, onFailure);
+    return { runs, onFailure };
+  }
+
+  it('建設のたびに残し、選択や拒否では書かず、防衛中は出撃前のまま、負けたら消す', async () => {
+    const shared = memory();
+    const session = open();
+    const { runs } = follow(session, shared.store);
+    const writes = async (act: () => void) => { const n = shared.log.length; act(); await runs.settled(); return shared.log.length - n; };
+    expect(await writes(() => session.setTool('archer'))).toBe(0);
+    expect(await writes(() => session.tapCell(at(4, 0)))).toBe(0);
+    expect(await writes(() => session.tapCell(at(0, 2)))).toBe(1);
+    const before = shared.value();
+    session.startBattle();
+    for (let i = 0; i < 700; i++) session.tickBattle();
+    await runs.settled();
+    expect([session.phase, shared.value()]).toEqual(['battle', before]);
+    while (session.phase === 'battle') session.tickBattle();
+    await runs.settled();
+    expect([session.phase, shared.value()]).toEqual(['result', null]);
+    // やり直したら、また残す。
+    expect(await writes(() => session.retry())).toBe(1);
+    expect(await runs.load()).toMatchObject({ ok: true, saved: { lap: 1, run: { seed: session.seed } } });
+  });
+
+  it('クリアしたら消し、次のステージへ進んだら、その始まりを残す', async () => {
+    const shared = memory();
+    const session = open(STAGES[0]);
+    const { runs } = follow(session, shared.store);
+    while (session.phase !== 'result') {
+      defend(session);
+      if (session.phase === 'reward') session.chooseReward(session.offers[0]!);
+    }
+    await runs.settled();
+    expect(shared.value()).toBeNull();
+    session.advanceStage();
+    await runs.settled();
+    const loaded = await runs.load();
+    expect(loaded.ok && resumeMessage(GameSession.resume(loaded.saved!.run))).toBe('ステージ2 広い庭：何もない広い庭で、自由に迷路を作る');
+  });
+
+  it('書いている間に進んでも、最後は一番新しい状態になる', async () => {
+    const shared = memory();
+    const session = open();
+    const { runs } = follow(session, shared.store);
+    const release = shared.hold();
+    session.tapCell(at(0, 3));
+    await vi.waitFor(() => expect(shared.started.count).toBe(1));
+    for (const x of [1, 2, 3]) session.tapCell(at(x, 3));
+    release();
+    await runs.settled();
+    expect(shared.value()?.board.facilities).toHaveLength(4);
+    expect(shared.log).toHaveLength(2);
+  });
+
+  it('書けないときは1回だけ知らせて遊び続けられ、直ったら次の操作で残す', async () => {
+    const shared = memory();
+    const session = open();
+    const { runs, onFailure } = follow(session, shared.store);
+    shared.break(true);
+    for (const x of [0, 1]) { session.tapCell(at(x, 3)); await runs.settled(); }
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    shared.break(false);
+    session.tapCell(at(2, 3));
+    await runs.settled();
+    expect(shared.value()?.board.facilities).toHaveLength(3);
+  });
+
+  it('記録なし、壊れた記録、読み取りの失敗を区別する', async () => {
+    const run = open().savedRun;
+    for (const value of [undefined, null, 'x', { version: 1 }, { lap: 1, run: null }, { lap: 0, run }, { run }]) {
+      expect(await new SavedRuns(memory(value).store, createQueue()).load()).toEqual({ ok: true, saved: null });
+    }
+    expect(await new SavedRuns(memory({ lap: 3, run }).store, createQueue()).load()).toMatchObject({ ok: true, saved: { lap: 3 } });
+    const failing = memory({ lap: 1, run });
+    failing.break(true);
+    expect(await new SavedRuns(failing.store, createQueue()).load()).toEqual({ ok: false });
+  });
+
+  /** 今のステージを終わりまで守り切る。 */
+  function finish(session: GameSession): void {
+    while (session.phase !== 'result') {
+      defend(session);
+      if (session.phase === 'reward') session.chooseReward(session.offers[0]!);
+    }
+    expect(session.cleared).toBe(true);
+  }
+
+  /** 同じ保存先を使う2つのタブ。順番待ちは共有する。 */
+  function tabs() {
+    const shared = memory();
+    const turn = createQueue();
+    const [a, b] = [open(), open()];
+    return { shared, a, b, ofA: follow(a, shared.store, turn), ofB: follow(b, shared.store, turn) };
+  }
+
+  it('再レビューP1-1: 時計が止まっていても戻っても、保存中に続けた操作の最後が残る', async () => {
+    vi.spyOn(Date, 'now').mockImplementation(() => 100);
+    try {
+      const shared = memory();
+      const session = open();
+      const { runs } = follow(session, shared.store);
+      let release = shared.hold();
+      session.tapCell(at(0, 3));
+      await vi.waitFor(() => expect(shared.started.count).toBe(1));
+      for (const x of [1, 2]) session.tapCell(at(x, 3));
+      const first = release;
+      release = shared.hold();
+      first();
+      await vi.waitFor(() => expect(shared.started.count).toBe(2));
+      vi.mocked(Date.now).mockReturnValue(1);
+      session.tapCell(at(3, 3));
+      release();
+      await runs.settled();
+      expect(shared.value()?.board.facilities).toHaveLength(4);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('再レビューP1-1: 先のタブの保存が遅れても、どちらの順でも、後から操作したタブが残る', async () => {
+    for (const swap of [false, true]) {
+      const { shared, a, b, ofA, ofB } = tabs();
+      const [early, late] = swap ? [b, a] : [a, b];
+      const release = shared.hold();
+      early.tapCell(at(0, 3));
+      await vi.waitFor(() => expect(shared.started.count).toBe(1));
+      late.traceCells([at(0, 3), at(1, 3)]);
+      release();
+      await Promise.all([ofA.runs.settled(), ofB.runs.settled()]);
+      expect(shared.value()?.board.facilities).toHaveLength(2);
+    }
+  });
+
+  it('再レビューP1-1: 建設と決着が別のタブで重なっても、最後の操作が残る', async () => {
+    for (const buildLast of [false, true]) {
+      const { shared, a, b, ofA, ofB } = tabs();
+      a.startBattle();
+      const lose = () => { while (a.phase === 'battle') a.tickBattle(); };
+      const act = () => b.tapCell(at(0, 3));
+      const release = shared.hold();
+      for (const step of buildLast ? [lose, act] : [act, lose]) step();
+      release();
+      await Promise.all([ofA.runs.settled(), ofB.runs.settled()]);
+      expect(shared.value()?.board.facilities.length ?? null).toBe(buildLast ? 1 : null);
+    }
+  });
+
+  it('ほかのタブの順番が終わらないときは知らせ、終わったら残す', async () => {
+    vi.useFakeTimers();
+    try {
+      const shared = memory();
+      const turn = createQueue();
+      let finish = () => {};
+      void turn(() => new Promise((resolve) => { finish = resolve; }));
+      const session = open();
+      const { runs, onFailure } = follow(session, shared.store, turn);
+      session.tapCell(at(0, 3));
+      await vi.advanceTimersByTimeAsync(4900);
+      expect(onFailure).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect([onFailure.mock.calls.length, shared.started.count]).toEqual([1, 0]);
+      finish();
+      await runs.settled();
+      expect(shared.value()?.board.facilities).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ブラウザの順番待ちがあれば決まった名前で使い、なければタブの中で並べる', async () => {
+    const names: string[] = [];
+    const locks = { request: async (name: string, work: () => Promise<void>) => { names.push(name); return work(); } } as unknown as LockManager;
+    const log: number[] = [];
+    await tabTurn(locks)(async () => { log.push(1); });
+    expect([names, log]).toEqual([['maze-fortress.run'], [1]]);
+    const queue = createQueue();
+    const failed = queue(async () => { await Promise.resolve(); log.push(2); throw new Error('失敗'); });
+    const next = queue(async () => { log.push(3); });
+    await expect(failed).rejects.toThrow('失敗');
+    await next;
+    expect(log).toEqual([1, 2, 3]);
+  });
+
+  /** 進んだステージの保存先を持つ端末で、開く、閉じるをくり返す。 */
+  function device(position: string) {
+    const shared = memory();
+    const local = { position, broken: false };
+    const storage = {
+      getItem: () => local.position,
+      setItem: (_: string, next: string) => { if (local.broken) throw new Error('書けない'); local.position = next; },
+    };
+    const start = async () => {
+      const saved = new SavedStage(() => storage);
+      const runs = new SavedRuns(shared.store, createQueue());
+      const loaded = await runs.load();
+      const resumed = loaded.ok ? loaded.saved : null;
+      const stage = saved.load();
+      if (resumed) saved.resume(resumed.lap);
+      const session = resumed ? GameSession.resume(resumed.run) : open(stage);
+      saved.follow(session);
+      runs.follow(session, () => saved.lap, () => {});
+      return { session, runs };
+    };
+    return { local, start };
+  }
+
+  it('レビューP2-3: 進んだステージの書き込みだけが失敗しても、再開した後に正しい周で残す', async () => {
+    const { local, start } = device('2:small');
+    const first = await start();
+    local.broken = true;
+    finish(first.session);
+    first.session.advanceStage();
+    await first.runs.settled();
+    local.broken = false;
+    expect(local.position).toBe('2:small');
+    const { session } = await start();
+    expect(session.stage.id).toBe('open');
+    finish(session);
+    expect(local.position).toBe('2:rocks');
+  });
+
+  it('次の周の記録が残った後に、前の周の最後の庭をやり直して再開しても、記録は飛ばない', async () => {
+    const { local, start } = device('1:center');
+    const first = await start();
+    finish(first.session);
+    expect(local.position).toBe('2:small');
+    first.session.retry();
+    await first.runs.settled();
+    const { session } = await start();
+    expect(session.stage.id).toBe('center');
+    finish(session);
+    expect(local.position).toBe('2:small');
+    session.advanceStage();
+    finish(session);
+    expect(local.position).toBe('2:open');
+  });
+});

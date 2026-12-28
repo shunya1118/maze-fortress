@@ -2,33 +2,51 @@ import './style.css';
 import { createGame } from './core/game';
 import { SEED_LIMIT } from './core/random';
 import { GameSession } from './core/session';
-import { STAGES } from './core/stages';
 import { createBoard } from './game/createBoard';
 import { BoardCover } from './ui/boardCover';
+import { RUN_UNREADABLE, RUN_UNSAVED, resumeMessage, stageMessage } from './ui/messages';
 import { mountPanel } from './ui/panel';
+import { RunDatabase } from './ui/runDatabase';
 import { SavedRecords } from './ui/savedRecords';
+import { SavedRuns } from './ui/savedRuns';
+import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
+import { readStartOptions } from './ui/startOptions';
 
-const container = document.getElementById('board');
-if (!container) throw new Error('盤面の表示先が見つかりません');
+async function start(): Promise<void> {
+  const container = document.getElementById('board');
+  if (!container) throw new Error('盤面の表示先が見つかりません');
 
-/** URLに ?seed=番号 を付けると、同じ並びの報酬で始められる。 */
-function initialSeed(): number {
-  const value = new URLSearchParams(location.search).get('seed');
-  return value !== null && /^\d{1,6}$/.test(value) ? Number(value) : Math.floor(Math.random() * SEED_LIMIT);
+  const options = readStartOptions(location.search);
+  const saved = new SavedStage(() => window.localStorage);
+  const records = new SavedRecords(() => window.localStorage);
+
+  const runs = options.keepsRun ? new SavedRuns(new RunDatabase(), tabTurn()) : null;
+  const loaded = await runs?.load();
+  const resumed = loaded?.ok ? loaded.saved : null;
+  const stage = options.stage ?? saved.load();
+  if (resumed) saved.resume(resumed.lap);
+  const session = resumed
+    ? GameSession.resume(resumed.run)
+    : new GameSession(createGame(stage.gold, stage.field), options.seed ?? Math.floor(Math.random() * SEED_LIMIT), stage);
+
+  const cover = new BoardCover(container);
+  if (options.keepsProgress) {
+    saved.follow(session);
+    // 決着の画面に結果を出すため、パネルより先に記録する。
+    records.follow(session);
+  }
+  const unreadable = loaded?.ok === false;
+  const opening = unreadable ? RUN_UNREADABLE : resumed ? resumeMessage(session) : stageMessage(session);
+  const show = mountPanel(session, cover, records, { text: opening, rejected: unreadable });
+  if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
+  createBoard(container, session, cover);
 }
 
-/** URLに ?stage=名前 を付けると、そのステージから始める。確認用なので、進んだステージも、庭ごとの記録も変えない。 */
-const requested = STAGES.find(({ id }) => id === new URLSearchParams(location.search).get('stage'));
-const saved = new SavedStage(() => window.localStorage);
-const stage = requested ?? saved.load();
-const session = new GameSession(createGame(stage.gold, stage.field), initialSeed(), stage);
-const cover = new BoardCover(container);
-const records = new SavedRecords(() => window.localStorage);
-if (!requested) {
-  saved.follow(session);
-  // 決着の画面に結果を出すため、パネルより先に記録する。
-  records.follow(session);
+void start();
+
+// 開発中は、変更前のファイルが出続けないように使わない。
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  // 使えない端末でも、オンラインならそのまま遊べる。
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
-mountPanel(session, cover, records);
-createBoard(container, session, cover);

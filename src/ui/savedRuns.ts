@@ -1,0 +1,88 @@
+import { restoreRun, type Run, type SavedRun } from '../core/savedRun';
+import type { GameSession } from '../core/session';
+import type { Turn } from './saveTurn';
+
+/** 端末に残す1件。 */
+export interface StoredRun {
+  /** 何周目を遊んでいるか。 */
+  readonly lap: number;
+  /** 決着して続きがなければ null。 */
+  readonly run: SavedRun | null;
+}
+
+/** 途中の状態を1件だけ置く場所。失敗を知らせた書き込みを、後から反映してはいけない。 */
+export interface RunStore {
+  read(): Promise<unknown>;
+  write(entry: StoredRun): Promise<void>;
+}
+
+export type LoadedRun =
+  | { readonly ok: true; readonly saved: { readonly run: Run; readonly lap: number } | null }
+  /** 読み取り自体の失敗。残っているかもしれない記録を消さないよう、続けて保存しない。 */
+  | { readonly ok: false };
+
+/** 順番が来ないまま、これだけ過ぎたら知らせる。1回の書き込みは、つなぎ直しても4秒で終わる。 */
+const WAIT_MS = 5000;
+
+/** 遊んでいる途中の状態を端末に残す。 */
+export class SavedRuns {
+  readonly #store: RunStore;
+  readonly #turn: Turn;
+  /** このタブで最後に残そうとしたもの。 */
+  #latest: StoredRun | null = null;
+  #working: Promise<void> = Promise.resolve();
+  #failed = false;
+
+  constructor(store: RunStore, turn: Turn) {
+    this.#store = store;
+    this.#turn = turn;
+  }
+
+  async load(): Promise<LoadedRun> {
+    try {
+      const { run: saved, lap } = ((await this.#store.read()) ?? {}) as Partial<StoredRun>;
+      const run = restoreRun(saved);
+      return { ok: true, saved: run && Number.isSafeInteger(lap) && lap! > 0 ? { run, lap: lap! } : null };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /** 建設の操作のたびと、場面が変わるたびに残す。防衛中は、出撃前の状態を残したままにする。lap は今の周を返す。 */
+  follow(session: GameSession, lap: () => number, onFailure: () => void): void {
+    session.subscribe((event) => {
+      const changed = event.type === 'scene' || event.type === 'battle' || (event.type === 'action' && event.result.ok);
+      if (!changed || session.phase === 'battle') return;
+      this.#latest = { lap: lap(), run: session.savedRun };
+      this.#working = this.#save(this.#latest, onFailure);
+    });
+  }
+
+  /** 今までの変化を書き終えるまで待つ。 */
+  async settled(): Promise<void> {
+    await this.#working;
+  }
+
+  /** 操作した時に並ぶので、書き込みが遅れても、ほかのタブの後の操作より先に済む。 */
+  async #save(entry: StoredRun, onFailure: () => void): Promise<void> {
+    const fail = () => {
+      // 失敗が続く間、操作のたびに同じ知らせを出さない。
+      if (!this.#failed) onFailure();
+      this.#failed = true;
+    };
+    const waiting = setTimeout(fail, WAIT_MS);
+    try {
+      await this.#turn(async () => {
+        clearTimeout(waiting);
+        // このタブで次の操作をしていたら、そちらの順番で書く。
+        if (entry !== this.#latest) return;
+        await this.#store.write(entry);
+        this.#failed = false;
+      });
+    } catch {
+      fail();
+    } finally {
+      clearTimeout(waiting);
+    }
+  }
+}

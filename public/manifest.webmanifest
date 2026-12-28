@@ -1,0 +1,31 @@
+{
+  "name": "Maze Fortress",
+  "short_name": "Maze Fortress",
+  "description": "壁を置いて敵の進路を変え、自分で作った迷路で温室を守るタワーディフェンス",
+  "lang": "ja",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#143f3a",
+  "theme_color": "#143f3a",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
