@@ -44,7 +44,7 @@ async function start(): Promise<void> {
   if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
   createBoard(container, session, cover);
   // 続きがなければ、遊ぶ庭を選ぶところから始める。URLで指定したときは、すぐに始める。
-  if (options.keepsRun && !resumed) map.open(unreadable ? RUN_UNREADABLE : undefined);
+  if (options.keepsRun && !resumed) map.openAtStart(unreadable ? RUN_UNREADABLE : undefined);
 }
 
 void start();

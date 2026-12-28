@@ -186,9 +186,9 @@ export function mountPanel(
   button('continue').addEventListener('click', () => session.retry());
   button('forward').addEventListener('click', () => session.advanceStage());
 
-  // 各ボタンに届く前に止めるため、パネルと報酬の全体で先に受け取る。
+  // 各ボタンに届く前に止めるため、上部の表示、パネル、報酬の全体で先に受け取る。
   const guard = new PhaseGuard();
-  for (const area of [text('panel'), overlay]) {
+  for (const area of [text('hud'), text('panel'), overlay]) {
     area.addEventListener(
       'click',
       (event) => {

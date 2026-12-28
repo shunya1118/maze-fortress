@@ -13,16 +13,17 @@ export interface StageProgress {
 }
 
 /**
- * 進んだところと庭ごとの記録から、選べる庭を決める。どちらか片方の保存に失敗していても、進んでいる方に合わせる。
- * 今遊んでいる庭は、URLで指定したときも含めて開いておく。
+ * 進んだところと庭ごとの記録から、クリアした庭と選べる庭を決める。どちらか片方の保存に失敗していても、進んでいる方に合わせる。
+ * 今遊んでいる庭は、URLで指定したときも含めて開いておく。開くだけで、それより前の庭をクリア済みにはしない。
  */
 export function stageProgress(reached: Position, best: (id: StageId) => number | null, session: GameSession): readonly StageProgress[] {
-  const next = STAGES.indexOf(reached.stage);
+  const records = STAGES.map(({ id }) => best(id));
+  // 庭は順に開くので、後の庭に記録があれば、それより前もクリアしている。
+  const passed = reached.lap > 1 ? STAGES.length
+    : Math.max(STAGES.indexOf(reached.stage), records.map((hp) => hp !== null).lastIndexOf(true) + 1);
   const current = STAGES.indexOf(session.stage);
-  const rows = STAGES.map((stage, i) => {
-    const hp = best(stage.id);
-    return { stage, best: hp, cleared: reached.lap > 1 || i < next || hp !== null || (i === current && session.cleared) };
-  });
-  const last = Math.max(rows.map(({ cleared }) => cleared).lastIndexOf(true) + 1, current);
-  return rows.map((row, i) => ({ ...row, open: i <= last }));
+  const last = Math.max(passed, session.cleared ? current + 1 : current);
+  return STAGES.map((stage, i) => ({
+    stage, best: records[i]!, cleared: i < passed || (i === current && session.cleared), open: i <= last,
+  }));
 }

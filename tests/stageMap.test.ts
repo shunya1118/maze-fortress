@@ -3,7 +3,7 @@ import { createGame } from '../src/core/game';
 import { GameSession } from '../src/core/session';
 import { STAGES, type StageId } from '../src/core/stages';
 import { SavedStage } from '../src/ui/savedStage';
-import { leaveMessage, progressLabel } from '../src/ui/stageMap';
+import { choiceOf, leaveMessage, progressLabel } from '../src/ui/stageMap';
 import { stageProgress } from '../src/ui/stageProgress';
 import { at } from './helpers';
 
@@ -60,6 +60,23 @@ describe('選べる庭', () => {
     expect(stageProgress(saved.reached, () => null, session).filter(({ open }) => open)).toHaveLength(3);
   });
 
+  it('レビューP2-2: 後の庭の記録だけが残っていても、そこまでをクリア済みとし、次の庭を正しく示す', () => {
+    const labels = (value: string | null, best: Partial<Record<StageId, number>>) => {
+      const rows = stageProgress(memory(value).saved.reached, (id) => best[id] ?? null, begin());
+      return [rows.map(progressLabel), rows.findIndex(({ open, cleared }) => open && !cleared)];
+    };
+    expect(labels('1:open', { rocks: 12 })).toEqual([['クリア済み', 'クリア済み', 'HP 12/20', 'まだクリアなし', '前の庭をクリア', '前の庭をクリア'], 3]);
+    expect(labels(null, { center: 5 })).toEqual([[...Array<string>(5).fill('クリア済み'), 'HP 5/20'], -1]);
+  });
+
+  it('URLで指定した庭は開くだけで、それより前の庭をクリア済みにはしない', () => {
+    for (const session of [begin('rocks'), winning('rocks')]) {
+      const rows = stageProgress(memory(null).saved.reached, () => null, session);
+      expect(rows.map(({ cleared }) => cleared)).toEqual([false, false, session.cleared, false, false, false]);
+      expect(rows.filter(({ open }) => open)).toHaveLength(session.cleared ? 4 : 3);
+    }
+  });
+
   it('クリア済みと最高を分けて出す', () => {
     const rows = stageProgress(memory('1:rocks').saved.reached, (id) => (id === 'small' ? 18 : null), begin());
     expect(rows.map(progressLabel)).toEqual(['HP 18/20', 'クリア済み', 'まだクリアなし', '前の庭をクリア', '前の庭をクリア', '前の庭をクリア']);
@@ -107,6 +124,15 @@ describe('庭を選ぶ', () => {
     session.dispatch({ type: 'undo' });
     expect(session.inProgress).toBe(false);
     expect(winning('small').inProgress).toBe(false);
+  });
+
+  it('建設中に今の庭を選ぶと続きに戻り、起動時なら始める。別の庭は、失うものがあるときだけ確かめる', () => {
+    const session = begin();
+    const [small, open] = [stageOf('small'), stageOf('open')];
+    expect([choiceOf(session, small, true), choiceOf(session, small, false), choiceOf(session, open, false)]).toEqual(['start', 'stay', 'start']);
+    session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
+    expect([choiceOf(session, small, false), choiceOf(session, open, false)]).toEqual(['stay', 'ask']);
+    expect(choiceOf(winning('small'), small, false)).toBe('start');
   });
 
   it('前の庭や最初の庭を選んでも、進んだところは戻らず、周も増えない', () => {

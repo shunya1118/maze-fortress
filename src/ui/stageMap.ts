@@ -9,8 +9,9 @@ import { mountSheet, node } from './sheet';
 import type { StageProgress } from './stageProgress';
 
 export interface StageMap {
-  /** note は、開いたときに伝えること。 */
-  open(note?: string): void;
+  open(): void;
+  /** 起動して、続きがないときに開く。note は伝えること。 */
+  openAtStart(note?: string): void;
 }
 
 const NOTE = '遊ぶ庭を選びます。HPは、クリアしたときの最高です';
@@ -18,6 +19,15 @@ const NOTE = '遊ぶ庭を選びます。HPは、クリアしたときの最高�
 /** 途中の状態を捨てる前に確かめる文。 */
 export function leaveMessage(session: GameSession, next: Stage): string {
   return `「${session.stage.name}」の途中の状態（Wave ${session.waveNumber}）は消えます。「${next.name}」を始めますか？`;
+}
+
+/**
+ * 庭を選んだときの動き。stay：今の庭の続きに戻る、ask：途中の状態が消えることを確かめる、start：すぐに始める。
+ * starting は、起動して自動で開いたマップか。そこで今の庭を選んだときも、始まりを端末に残すために始め直す。
+ */
+export function choiceOf(session: GameSession, stage: Stage, starting: boolean): 'stay' | 'ask' | 'start' {
+  if (stage === session.stage && session.phase === 'build' && !starting) return 'stay';
+  return session.inProgress ? 'ask' : 'start';
 }
 
 /** カードの2行目。 */
@@ -61,6 +71,7 @@ export function mountStageMap(
   // 開いた直後や確認を出した直後の連打が、別の庭や「始める」に当たるのを防ぐ。
   const guard = new PhaseGuard();
   let chosen: Stage | null = null;
+  let starting = false;
 
   const ask = (stage: Stage | null) => {
     const asked = chosen !== null;
@@ -79,11 +90,17 @@ export function mountStageMap(
   const choose = (stage: Stage) => {
     // 開いている間に決着や別のタブで変わることがあるので、押したときにもう一度確かめる。
     if (!progress().some((row) => row.stage === stage && row.open)) return;
-    if (stage === session.stage && session.phase === 'build') {
-      self.setOpen(false);
-      onStay();
-    } else if (session.inProgress) ask(stage);
-    else session.selectStage(stage);
+    switch (choiceOf(session, stage, starting)) {
+      case 'stay':
+        self.setOpen(false);
+        onStay();
+        return;
+      case 'ask':
+        ask(stage);
+        return;
+      case 'start':
+        session.selectStage(stage);
+    }
   };
 
   const render = () => {
@@ -126,6 +143,7 @@ export function mountStageMap(
     for (const part of behind) part.toggleAttribute('inert', open);
     if (!open) {
       chosen = null;
+      starting = false;
       onClose();
       return;
     }
@@ -160,8 +178,10 @@ export function mountStageMap(
   update();
 
   return {
-    open: (message) => {
+    open: () => self.setOpen(true),
+    openAtStart: (message) => {
       self.setOpen(true);
+      starting = true;
       // 起動してすぐに開いたとき、「閉じる」が選ばれているように見せない。
       map.focus({ preventScroll: true });
       if (!message) return;
