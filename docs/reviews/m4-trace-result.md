@@ -40,8 +40,8 @@
 
 ## 比較範囲と検証結果
 
-- [依頼書](m4-trace-request.md)、README、ゲーム仕様、マイルストーン、30Wave案の手順2を確認。比較元とHEADはともに `c89c923`。`git status --short`、`git diff`、`git diff --cached`、`git diff c89c923 HEAD`、`git diff c89c923` を確認。ステージ済み・コミット間の差分は空。追跡済み14ファイルの未コミット差分と、未追跡の依頼書・[画面写真](../screenshots/m4-trace-390x844.jpg)が対象。写真の右端の✕、迂回する青い点、9マス・−45G・+10歩は初期盤面からの計算と一致した。
-- Node.js 20.20.2、npm 10.8.2。導入済み依存を含めた一時コピーで `npm run typecheck`、`npm test`（9ファイル・273件）、`npm run build` が個別に成功。`git diff --check c89c923` も問題なし。
+- [依頼書](m4-trace-request.md)、README、ゲーム仕様、マイルストーン、30Wave案の手順2を確認。比較元とHEADはともに `c229e51`。`git status --short`、`git diff`、`git diff --cached`、`git diff c229e51 HEAD`、`git diff c229e51` を確認。ステージ済み・コミット間の差分は空。追跡済み14ファイルの未コミット差分と、未追跡の依頼書・[画面写真](../screenshots/m4-trace-390x844.jpg)が対象。写真の右端の✕、迂回する青い点、9マス・−45G・+10歩は初期盤面からの計算と一致した。
+- Node.js 20.20.2、npm 10.8.2。導入済み依存を含めた一時コピーで `npm run typecheck`、`npm test`（9ファイル・273件）、`npm run build` が個別に成功。`git diff --check c229e51` も問題なし。
 - **会計と経路**　200G・支給石壁2個から5個を並べて185G、弓塔5基へ建て替えて50G・手持ち石壁2個、まとめて撤去して200G。順に戻すと各段階の残高と手持ちを復元した。別途、固定乱数で建設・撤去3,160回に「戻す」「リセット」を交ぜた。成功1,462回、建て替え106マス。予告と確定、単独操作の積み重ね、資金と購入分の総額、支給数、失敗時の状態保持、履歴を照合した。城側から独立に探索した最短距離、経路の両端・連続性・施設との非交差にも問題はなかった。
 - **入力**　macOSの非永続WKWebViewで390×844・3倍、375×667・2倍、320×568・1倍を模擬。合成マウス・タッチ、ボタン操作、セッションの直接操作を併用。四隅と中央の二重タップ、2本目の指、タッチキャンセル、フォーカス喪失、盤面幅の変更、途中のモード変更・戻す・リセット・出撃で余分な確定はなかった。報酬連打後、直後から押し続けて550ms後に離した列は無効で、押し直した列は有効。入力単体でもマウス・タッチとも499ms開始は無効、500ms開始は有効だった。
 - **戦闘と報酬**　シード2で一列建設と弓塔への建て替え後に出撃。停止中は進まず、等速・2倍速とも1,764刻みで同じ結果になった。石壁報酬を続けて選んでもWave 2開始時は85G・石壁15個。再建設後にリセットしてこの状態に戻り、やり直しではWave 1出撃時の履歴を復元した。
@@ -81,8 +81,8 @@
 
 ### 比較範囲と検証結果
 
-- 比較元とHEADはともに `c89c923`。状態、作業ツリーとステージの差分、比較元からHEADおよび作業ツリーへの差分を確認。ステージ済み・コミット間の差分は空。追跡済み14ファイルと、未追跡の依頼書・初回結果・[画面写真](../screenshots/m4-trace-390x844.jpg)・[previewMarks.ts](../../src/game/previewMarks.ts)・[previewMarks.test.ts](../../tests/previewMarks.test.ts)を確認した。初回の一時コピーと照合し、`src/core/` に追加変更はなかった。
-- 新しい一時コピーでNode.js 20.20.2、npm 10.8.2を使い、`npm run typecheck`、`npm test`（10ファイル、291件）、`npm run build` が個別に成功。`git diff --check c89c923` も問題なし。初回と同じ3,160回の建設・撤去を再検証し、会計、予告と確定、履歴、経路の最短性と連続性に不整合はなかった。
+- 比較元とHEADはともに `c229e51`。状態、作業ツリーとステージの差分、比較元からHEADおよび作業ツリーへの差分を確認。ステージ済み・コミット間の差分は空。追跡済み14ファイルと、未追跡の依頼書・初回結果・[画面写真](../screenshots/m4-trace-390x844.jpg)・[previewMarks.ts](../../src/game/previewMarks.ts)・[previewMarks.test.ts](../../tests/previewMarks.test.ts)を確認した。初回の一時コピーと照合し、`src/core/` に追加変更はなかった。
+- 新しい一時コピーでNode.js 20.20.2、npm 10.8.2を使い、`npm run typecheck`、`npm test`（10ファイル、291件）、`npm run build` が個別に成功。`git diff --check c229e51` も問題なし。初回と同じ3,160回の建設・撤去を再検証し、会計、予告と確定、履歴、経路の最短性と連続性に不整合はなかった。
 - macOSの非永続WKWebViewで320×568、375×667、390×844、390×790、375×760、360×740 CSS pxを検証。倍率は1〜3倍。合成タッチ・マウスとセッションの直接操作を併用した。二重タップ、2本目の指、フォーカス喪失、表示幅変更、途中のボタン操作、停止と倍速、報酬連打と受け取り後0.5秒の保護でも追加の回帰は見つからなかった。
 
 **未確認**　iPhone Safari・Android実機、OSの端のジェスチャー、実際の画面回転、境界のイベントが実機で発生する頻度。**10Wave版へ進む前に、P2-1の境界とP2-4の表示を修正し、再確認することを勧める。**
@@ -111,8 +111,8 @@
 
 ### 比較範囲と検証結果
 
-- 比較元とHEADはともに `c89c923`。`git status --short`、`git diff`、`git diff --cached`、`git diff c89c923 HEAD`、`git diff c89c923` を確認。ステージ済み・コミット間の差分は空。追跡済み14ファイルの未コミット差分に加え、未追跡の依頼書、既存の結果、[画面写真](../screenshots/m4-trace-390x844.jpg)、[previewMarks.ts](../../src/game/previewMarks.ts)・[同テスト](../../tests/previewMarks.test.ts)、[tagPosition.ts](../../src/game/tagPosition.ts)・[同テスト](../../tests/tagPosition.test.ts)を確認した。前回の一時コピーから `src/core/` の変更はなかった。
-- Node.js 20.20.2、npm 10.8.2。新しい一時コピーで `npm run typecheck`、`npm test`（11ファイル、295件）、`npm run build` が個別に成功。`git diff --check c89c923` も問題なし。固定乱数で建設・撤去3,160回を再検証し、会計、失敗時の状態保持、履歴、経路の最短性と連続性に不整合はなかった。
+- 比較元とHEADはともに `c229e51`。`git status --short`、`git diff`、`git diff --cached`、`git diff c229e51 HEAD`、`git diff c229e51` を確認。ステージ済み・コミット間の差分は空。追跡済み14ファイルの未コミット差分に加え、未追跡の依頼書、既存の結果、[画面写真](../screenshots/m4-trace-390x844.jpg)、[previewMarks.ts](../../src/game/previewMarks.ts)・[同テスト](../../tests/previewMarks.test.ts)、[tagPosition.ts](../../src/game/tagPosition.ts)・[同テスト](../../tests/tagPosition.test.ts)を確認した。前回の一時コピーから `src/core/` の変更はなかった。
+- Node.js 20.20.2、npm 10.8.2。新しい一時コピーで `npm run typecheck`、`npm test`（11ファイル、295件）、`npm run build` が個別に成功。`git diff --check c229e51` も問題なし。固定乱数で建設・撤去3,160回を再検証し、会計、失敗時の状態保持、履歴、経路の最短性と連続性に不整合はなかった。
 - macOSの非永続WKWebViewで合成タッチ・マウスとセッションの直接操作を併用。P2-2の魔法3種の盤外キャンセルとP2-3の✕表示は解消を維持。複数の指、二重タップ、フォーカス喪失、表示幅変更、途中のボタン操作、停止・倍速、報酬連打と受け取り直後の保護でも回帰は見つからなかった。
 
 **未確認**　iPhone Safari・Android実機での画面端の座標、OSの戻るジェスチャーとの競合、実際の画面回転、指で隠れる予告の読みやすさ。これらは実機での確認項目として残し、M4の次項目へ進める。

@@ -1,6 +1,6 @@
 # M5（途中保存、オフライン、配信用ビルド）レビュー依頼（Claude Code → Codex）
 
-比較元は `4368fdd`、変更は未コミット。条件は [milestones.md](../milestones.md) のM5、決まったルールは [game.md](../game.md) の「M5のルール」。公開と、公開用の自動処理（GitHub Actions）は含めていない。
+比較元は `d39ffae`、変更は未コミット。条件は [milestones.md](../milestones.md) のM5、決まったルールは [game.md](../game.md) の「M5のルール」。公開と、公開用の自動処理（GitHub Actions）は含めていない。
 
 ## 変更
 

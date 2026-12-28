@@ -57,8 +57,8 @@
 
 ## 検証結果と残るリスク
 
-- **比較範囲**　`git status --short`、`git diff`、`git diff --cached`、`git diff 5c6111c HEAD` を確認。HEADは比較元と同じでステージ済み差分なし。`git diff 5c6111c` の15ファイルと、未追跡の `src/game/spellArt.ts`、`src/game/spellEffect.ts`、`tests/spellEffect.test.ts` をレビューした。操作パネルの配色、塔の建設時とWave防衛成功時の反応は対象外。
-- **自動検証**　一時コピーで `npm run typecheck`、`npm test`（16ファイル・391件）、`npm run build` が成功。ビルドに1600 kB超のチャンク警告あり。`git diff --check 5c6111c` も問題なし。
+- **比較範囲**　`git status --short`、`git diff`、`git diff --cached`、`git diff da4d3c6 HEAD` を確認。HEADは比較元と同じでステージ済み差分なし。`git diff da4d3c6` の15ファイルと、未追跡の `src/game/spellArt.ts`、`src/game/spellEffect.ts`、`tests/spellEffect.test.ts` をレビューした。操作パネルの配色、塔の建設時とWave防衛成功時の反応は対象外。
+- **自動検証**　一時コピーで `npm run typecheck`、`npm test`（16ファイル・391件）、`npm run build` が成功。ビルドに1600 kB超のチャンク警告あり。`git diff --check da4d3c6` も問題なし。
 - **画面と操作**　WKWebViewのWebGLで、端末ピクセル比2・3を模擬。「動きを減らす」はメディアクエリの応答を切り替えた。停止中の部品の静止、揺れの解除、2倍速、塔による撃破、やり直し、次Waveへの切り替えを確認。決着と同時に唱えたスイカは報酬画面の背後で演出を終え、約2.4秒で消えた。先に報酬を選んだ場合も建設画面に持ち越さない。2発同時の揺れで盤面の端に黒や白の隙間は見られなかった。
 - **文言**　画面用のコードとHTMLに旧名の残りなし。320×568で3つの絵・名前・MP、照準案内、ボス突進中の案内と「次の敵」の対策文に横のはみ出しなし。
 - **負荷と判定**　広い庭のWave 4、390×844、敵39体にスイカ落としと霜おろしを重ね、手動で90フレーム進めた。敵と部品の合計57枚を確認。1回の更新・描画呼び出しは95パーセンタイルで1ms、最大3〜4ms。非表示ウィンドウでは更新間隔が制限されるため、実際の表示FPSやiPhone実機のSafariでの滑らかさは未確認。**次段階へ進行可。iPhoneでの負荷と連続タップの確認は残る。**
@@ -99,5 +99,5 @@
 
 - **戦闘計算**　前回の一時コピーと今回の実装で、5種類のWaveと施設配置、魔法の順を変えた60戦を比較した。計99,629刻み、撃破916体、勝利34戦・敗北26戦。複数魔法と塔の発射が重なる109刻みを含め、各刻みの敵HP・位置、発射先、撃破数、獲得資金、温室HP、勝敗など、追加の `fallen` を除く全状態が一致した。別途、到達・つむじ風・スイカ・塔の攻撃が重なる100ケースでも一致し、到達した敵の混入や撃破の二重計上はなかった。
 - **操作・切り替え**　揺れの最中に押してからやり直し、施設を撤去して同じ画面座標を指すと、マウス予告とタップはともに揺れのない (4,5) に一致。4マスのなぞりと次の単独タップも各1操作。やり直し直後と報酬選択後の建設画面では、敵と魔法の絵は0枚。次Waveの最初は新しい敵1体だけだった。
-- **比較範囲**　`git status --short`、`git diff`、`git diff --cached`、`git diff 5c6111c HEAD` を確認。HEADは比較元と同じでステージ済み差分なし。`git diff 5c6111c` の18ファイルと、未追跡の `src/game/spellArt.ts`、`src/game/spellEffect.ts`、`src/game/shownOffset.ts`、`tests/spellEffect.test.ts`、`tests/shownOffset.test.ts` が対象。パネル配色と建設・Wave防衛成功時の反応は対象外。
-- **検証環境**　一時コピーで型検査、テスト（17ファイル・405件）、本番ビルド成功。1600 kB超のチャンク警告あり。`git diff --check 5c6111c` も問題なし。macOSのWKWebView（WebGL）で入力と画面倍率、動き軽減の設定を模擬し、ゲームの進行をスクリプトで制御した。39体に魔法2種類を重ねた90コマで更新・描画呼び出しは最大3ms。iPhone実機のSafariでの実際の表示FPS、複数指のイベント順序は未確認。**次段階へ進行可。**
+- **比較範囲**　`git status --short`、`git diff`、`git diff --cached`、`git diff da4d3c6 HEAD` を確認。HEADは比較元と同じでステージ済み差分なし。`git diff da4d3c6` の18ファイルと、未追跡の `src/game/spellArt.ts`、`src/game/spellEffect.ts`、`src/game/shownOffset.ts`、`tests/spellEffect.test.ts`、`tests/shownOffset.test.ts` が対象。パネル配色と建設・Wave防衛成功時の反応は対象外。
+- **検証環境**　一時コピーで型検査、テスト（17ファイル・405件）、本番ビルド成功。1600 kB超のチャンク警告あり。`git diff --check da4d3c6` も問題なし。macOSのWKWebView（WebGL）で入力と画面倍率、動き軽減の設定を模擬し、ゲームの進行をスクリプトで制御した。39体に魔法2種類を重ねた90コマで更新・描画呼び出しは最大3ms。iPhone実機のSafariでの実際の表示FPS、複数指のイベント順序は未確認。**次段階へ進行可。**

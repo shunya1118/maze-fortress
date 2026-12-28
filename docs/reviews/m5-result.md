@@ -2,7 +2,7 @@
 
 2026-12-28　**要修正（P1 2件、P2 3件）**
 
-比較元は `4368fdd`（HEADと同じ）。`git status --short`、`git diff`、`git diff --cached`、`git diff 4368fdd HEAD` を確認。ステージ済み差分と比較元からのコミット差分は空。未ステージの13ファイルと、依頼書、public、pwa、scripts、保存処理3ファイル、テスト2ファイルを対象とした。README、game.md のM5、milestones.md、m5-request.md に基づき、公開とGitHub Actionsは対象外とした。
+比較元は `d39ffae`（HEADと同じ）。`git status --short`、`git diff`、`git diff --cached`、`git diff d39ffae HEAD` を確認。ステージ済み差分と比較元からのコミット差分は空。未ステージの13ファイルと、依頼書、public、pwa、scripts、保存処理3ファイル、テスト2ファイルを対象とした。README、game.md のM5、milestones.md、m5-request.md に基づき、公開とGitHub Actionsは対象外とした。
 
 ## 1. P1　古いタブの書き込みが最後の操作を上書きする
 

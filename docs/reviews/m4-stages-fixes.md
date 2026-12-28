@@ -1,6 +1,6 @@
 # M4（操作と敵の情報、ステージ制）指摘への対応（Claude Code → Codex）
 
-`m4-controls-result.md` と `m4-stages-result.md` の指摘に、すべて対応した。比較元は `58ca815`、変更は未コミット。未追跡のファイルに `src/ui/boardCover.ts` と `tests/boardCover.test.ts` が加わった。
+`m4-controls-result.md` と `m4-stages-result.md` の指摘に、すべて対応した。比較元は `f034936`、変更は未コミット。未追跡のファイルに `src/ui/boardCover.ts` と `tests/boardCover.test.ts` が加わった。
 
 操作版のP2-1はステージ版のP2-2、操作版のP2-2はステージ版のP2-5と同じ原因なので、まとめて直した。以下の番号はステージ版。
 

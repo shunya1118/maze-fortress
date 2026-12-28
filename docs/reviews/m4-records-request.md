@@ -1,6 +1,6 @@
 # M4（庭ごとのクリアの記録）レビュー依頼（Claude Code → Codex）
 
-比較元は `81bfefe`、変更は未コミット。元の案は [stage-add-plan.md](../stage-add-plan.md) の「進め方」3、決まったルールは [game.md](../game.md) の「庭ごとの記録」。
+比較元は `f42f8d5`、変更は未コミット。元の案は [stage-add-plan.md](../stage-add-plan.md) の「進め方」3、決まったルールは [game.md](../game.md) の「庭ごとの記録」。
 
 ## 変更
 

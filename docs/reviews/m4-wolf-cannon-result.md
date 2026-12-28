@@ -50,8 +50,8 @@
 
 ### 比較範囲と検証結果
 
-- [依頼書](m4-wolf-cannon-request.md)、[README](../../README.md)、[ゲーム仕様](../game.md)、[受け入れ条件](../milestones.md)を確認した。比較元とHEADはともに `1a34e7d`。`git status --short`、`git diff`、`git diff --cached`、`git diff 1a34e7d HEAD`、`git diff 1a34e7d` を確認した。ステージ済み差分とコミット間差分は空。対象は追跡済み16ファイルの未コミット変更と、未追跡の依頼書・画面写真。今後の塔・敵・魔法、ボス、30Wave、まとめて建設は対象外。
-- Node.js 20.20.2、npm 10.8.2。スクリプトを確認し、導入済み依存を含む一時コピーで `npm run typecheck`、`npm test`（7ファイル、180件）、`npm run build` がそれぞれ成功。`git diff --check 1a34e7d` も問題なし。
+- [依頼書](m4-wolf-cannon-request.md)、[README](../../README.md)、[ゲーム仕様](../game.md)、[受け入れ条件](../milestones.md)を確認した。比較元とHEADはともに `b32b225`。`git status --short`、`git diff`、`git diff --cached`、`git diff b32b225 HEAD`、`git diff b32b225` を確認した。ステージ済み差分とコミット間差分は空。対象は追跡済み16ファイルの未コミット変更と、未追跡の依頼書・画面写真。今後の塔・敵・魔法、ボス、30Wave、まとめて建設は対象外。
+- Node.js 20.20.2、npm 10.8.2。スクリプトを確認し、導入済み依存を含む一時コピーで `npm run typecheck`、`npm test`（7ファイル、180件）、`npm run build` がそれぞれ成功。`git diff --check b32b225` も問題なし。
 - **戦闘順と範囲**　同じ刻みに1体が城に到達し、砲撃で残り2体を撃破する状態を検証した。到達1・撃破2で、開始時の城HPが2なら敗北、4ならHP 2で勝利。折り返しの往路 (8,6) と復路 (8,8) は2マス離れ、対岸への巻き込みはなかった。直角の境界では上記P1を再現した。
 - **速度と報酬**　報酬の組み合わせ全49通りでWave 2に砲塔1基、Wave 3に2基を配置。等速・2倍速のそれぞれで、固定間隔と不均一な間隔の計4条件を比較した。12刻みごとに6体以上を狙える場合にメテオを使い、各Wave終了時の戦闘状態、所持金、手持ち、購入数、報酬候補が一致した。停止中の状態保持、出現数と撃破・到達・生存数の合計、報酬の再選択で二重付与されないこと、リトライ時の復元も確認した。
 - **建設**　砲塔を含む建設・撤去・戻す・リセットを計19,600回試した。成功6,284回、拒否13,316回。資金、在庫、失敗時の状態保持に異常なし。経路は城側から独立に求めた最短距離と一致し、両端、盤内、連続性、施設との非交差を確認した。最後の隙間を砲塔で塞ぐ操作は予告・確定ともに拒否された。
@@ -120,8 +120,8 @@ macOSの非永続WKWebViewに一時ビルドを読み込み、320×568（1倍）
 
 ### 比較範囲・検証結果・進行判断
 
-- [再レビュー依頼](m4-wolf-cannon-request.md)、README、ゲーム仕様、受け入れ条件を再確認。比較元とHEADはともに `1a34e7d`。`git status --short`、`git diff`、`git diff --cached`、`git diff 1a34e7d HEAD`、`git diff 1a34e7d` を確認した。ステージ済み差分・コミット間差分は空。追跡済み16ファイルの未コミット変更と、未追跡の依頼書、初回結果、[画面写真](../screenshots/m4-wolf-cannon-390x844.jpg)、[enemyView.ts](../../src/game/enemyView.ts)、[enemyView.test.ts](../../tests/enemyView.test.ts)を確認した。修正前後の比較には初回レビュー時の一時コピーを使用した。
-- Node.js 20.20.2、npm 10.8.2。今回の一時コピーで `npm run typecheck`、`npm test`（8ファイル・189件）、`npm run build` が個別に成功。`git diff --check 1a34e7d` も問題なし。
+- [再レビュー依頼](m4-wolf-cannon-request.md)、README、ゲーム仕様、受け入れ条件を再確認。比較元とHEADはともに `b32b225`。`git status --short`、`git diff`、`git diff --cached`、`git diff b32b225 HEAD`、`git diff b32b225` を確認した。ステージ済み差分・コミット間差分は空。追跡済み16ファイルの未コミット変更と、未追跡の依頼書、初回結果、[画面写真](../screenshots/m4-wolf-cannon-390x844.jpg)、[enemyView.ts](../../src/game/enemyView.ts)、[enemyView.test.ts](../../tests/enemyView.test.ts)を確認した。修正前後の比較には初回レビュー時の一時コピーを使用した。
+- Node.js 20.20.2、npm 10.8.2。今回の一時コピーで `npm run typecheck`、`npm test`（8ファイル・189件）、`npm run build` が個別に成功。`git diff --check b32b225` も問題なし。
 - 報酬全49通りで、等速・2倍速と固定・不均一な描画間隔を組み合わせた4条件の各Wave終了状態が一致した。停止、報酬の二重取得防止、リトライに回帰なし。建設・撤去・戻す・リセット計19,600回で、経路の最短性・連続性、資金、在庫、拒否時の状態保持に異常なし。
 - macOSの非永続WKWebViewで320×568（1倍）、375×667（2倍）、390×844（3倍）を再検証。合成入力と戦闘の直接更新を用いた。四隅・中央の入力、二重タップ、塔と特殊壁の切り替え、表示と建設結果の一致を確認した。**iPhone・Android実機での操作感と視認性、人が遊んだ際の難易度は未確認。**
 

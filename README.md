@@ -81,7 +81,7 @@ TypeScriptで盤面、経路探索、戦闘のルールを実装します。ゲ�
 | 開発・ビルド | npm、Vite、TypeScript |
 | 保存・配信 | 進んだステージと庭ごとの記録はlocalStorage、途中の状態はIndexedDBに保存し、GitHub PagesからPWAとして配信 |
 
-iPhoneのSafariからURLを開いて遊べる形を目指します。ホーム画面への追加と、初回読み込み後のオフラインプレイにも対応しています。`dist/` は相対パスで作るので、GitHub Pagesのようなサブパスにもそのまま置けます。オフライン起動は `npm run dev` では働かず、本番ビルドをHTTPSかlocalhostで開いたときだけ有効です。
+iPhoneのSafariからURLを開いて遊べる形を目指します。ホーム画面への追加と、初回読み込み後のオフラインプレイにも対応しています。`dist/` は相対パスで作るので、GitHub Pagesのようなサブパスにもそのまま置けます。オフライン起動は `npm run dev` では働かず、本番ビルドをHTTPSかlocalhostで開いたときだけ有効です。公開の手順は [docs/publishing.md](docs/publishing.md) にあります。
 
 ## 設計資料
 

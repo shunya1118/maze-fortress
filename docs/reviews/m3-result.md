@@ -71,8 +71,8 @@ macOSの画面外のWKWebViewで一時コピーの本番ビルドを計測した
 
 ### 比較範囲・検証結果・未確認事項
 
-- [README](../../README.md)、[ゲーム仕様](../game.md#L32-L51)、[受け入れ条件](../milestones.md#L31-L33)、[M3レビュー依頼](m3-request.md)を確認した。比較元とHEADはともに `e22803a8b225b517f70ee43c5e4057c1041cc314`。`git status --short`、`git diff`、`git diff --cached`、`git diff e22803a HEAD`、`git diff e22803a` を確認。ステージ済み差分とコミット間差分は空。追跡済み13ファイルの変更と、未追跡の依頼書、[画面画像](../screenshots/m3-390x844.jpg)、[waves.ts](../../src/core/waves.ts) を個別に確認した。
-- macOS、Node.js 20.20.2、npm 10.8.2。導入済み依存を含む一時コピーで `npm run typecheck`、`npm test`（7ファイル・120件）、`npm run build` がすべて成功。`git diff --check e22803a` も問題なし。
+- [README](../../README.md)、[ゲーム仕様](../game.md#L32-L51)、[受け入れ条件](../milestones.md#L31-L33)、[M3レビュー依頼](m3-request.md)を確認した。比較元とHEADはともに `0fd5f72787f67ac3ffd2b6ebde10524b7c36b866`。`git status --short`、`git diff`、`git diff --cached`、`git diff 0fd5f72 HEAD`、`git diff 0fd5f72` を確認。ステージ済み差分とコミット間差分は空。追跡済み13ファイルの変更と、未追跡の依頼書、[画面画像](../screenshots/m3-390x844.jpg)、[waves.ts](../../src/core/waves.ts) を個別に確認した。
+- macOS、Node.js 20.20.2、npm 10.8.2。導入済み依存を含む一時コピーで `npm run typecheck`、`npm test`（7ファイル・120件）、`npm run build` がすべて成功。`git diff --check 0fd5f72` も問題なし。
 - **復帰直後の演出には未確認のリスクがある。** [BoardScene.ts 75–83行](../../src/game/BoardScene.ts#L75-L83)は、時計が読み飛ばした時間も[矢と爆発の表示](../../src/game/BattleView.ts#L71-L77)には渡す。復帰直後に8,000msを注入すると戦闘は122刻みのまま爆発だけが消えた。実際のアプリ復帰でPhaserがこの長さの時間を渡すかは未確認。時計が読み飛ばすフレームでは演出の経過時間も0にすると整合する。
 - iPhone Safari・Android実機でのアプリ切り替え、連打・同時操作、倍速の滑らかさ、初見の難易度は未確認。報酬、特殊壁、追加の塔・敵・魔法、ボス、保存は今回の合否対象外。
 

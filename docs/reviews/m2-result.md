@@ -62,7 +62,7 @@ WKWebViewで各押下時に座標から対象要素を引き直し、合成ク�
 
 ### 比較範囲と検証結果
 
-- [README](../../README.md)、[ゲーム仕様](../game.md)、[受け入れ条件](../milestones.md)、[M2依頼書](m2-request.md)を確認した。比較元とHEADはともに `51fdef7dac57ca3d73326786813d70eedde48cc4`。レビュー開始時に `git status --short`、`git diff`、`git diff --cached`、`git diff 51fdef7 HEAD`、`git diff 51fdef7` を確認。ステージ済み差分とコミット間差分は空。作業ツリーの追跡済み15ファイルをレビューした。
+- [README](../../README.md)、[ゲーム仕様](../game.md)、[受け入れ条件](../milestones.md)、[M2依頼書](m2-request.md)を確認した。比較元とHEADはともに `dc3665fb8a68b1c0037938aca9c67aae58ee23ed`。レビュー開始時に `git status --short`、`git diff`、`git diff --cached`、`git diff dc3665f HEAD`、`git diff dc3665f` を確認。ステージ済み差分とコミット間差分は空。作業ツリーの追跡済み15ファイルをレビューした。
 - 未追跡7ファイルは依頼書、[戦闘画面](../screenshots/m2-390x844.jpg)、`src/core/{battle,clock,facility}.ts`、`src/game/BattleView.ts`、`tests/battle.test.ts` を個別に確認した。
 - macOS、Node.js 20.20.2、npm 10.8.2。導入済みの依存を含む一時コピーで `npm run typecheck`、`npm test`（6ファイル・86件）、`npm run build` がすべて成功した。
 
@@ -123,9 +123,9 @@ WKWebViewで各押下時に座標から対象要素を引き直し、合成ク�
 
 ### 比較範囲・検証環境・次段階
 
-- [修正報告](m2-fixes.md)、[初回依頼](m2-request.md)、[README](../../README.md)、[ゲーム仕様](../game.md#L18-L30)、[受け入れ条件](../milestones.md#L27-L33)に基づき、未コミットのM2を対象とした。比較元とHEADはともに `51fdef7`。`git status --short`、`git diff`、`git diff --cached`、`git diff 51fdef7 HEAD`、`git diff 51fdef7` を確認。ステージ済み差分とコミット間差分は空で、追跡済み15ファイルに変更があった。
+- [修正報告](m2-fixes.md)、[初回依頼](m2-request.md)、[README](../../README.md)、[ゲーム仕様](../game.md#L18-L30)、[受け入れ条件](../milestones.md#L27-L33)に基づき、未コミットのM2を対象とした。比較元とHEADはともに `dc3665f`。`git status --short`、`git diff`、`git diff --cached`、`git diff dc3665f HEAD`、`git diff dc3665f` を確認。ステージ済み差分とコミット間差分は空で、追跡済み15ファイルに変更があった。
 - 未追跡11ファイルはレビュー文書3件、[画面画像](../screenshots/m2-390x844.jpg)、`src/core/{battle,clock,facility}.ts`、`src/game/BattleView.ts`、`src/ui/phaseGuard.ts`、`tests/{battle,phaseGuard}.test.ts` を個別に確認した。初回の一時コピーともソース、テスト、HTML、依存定義、ロックファイル、ビルド設定を照合した。
-- macOS、Node.js 20.20.2、npm 10.8.2。新しい一時コピーで `npm run typecheck`、`npm test`（7ファイル・97件）、`npm run build` がすべて成功。`git diff --check 51fdef7` も問題なし。
+- macOS、Node.js 20.20.2、npm 10.8.2。新しい一時コピーで `npm run typecheck`、`npm test`（7ファイル・97件）、`npm run build` がすべて成功。`git diff --check dc3665f` も問題なし。
 - WKWebViewは本番ビルドを一時的に計測可能にし、合成入力・表示状態の通知・手動のフレーム進行で検証した。iPhone SafariとAndroid実機での連打、アプリ切り替え、描画の滑らかさは未確認。
 
 **M3への移行を妨げる問題は見つからなかった。** P2-4はM3の停止・倍速の検証に入る前に修正することを推奨する。

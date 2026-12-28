@@ -4,7 +4,7 @@
 
 ## 対象
 
-- 比較元：`51fdef7`（M1）。M2は未コミットのまま
+- 比較元：`dc3665f`（M1）。M2は未コミットのまま
 - 初回レビュー後の変更：`src/core/battle.ts`、`src/core/clock.ts`、`src/game/BoardScene.ts`、`src/ui/panel.ts`、`index.html`、`tests/battle.test.ts`、`docs/game.md`
 - 追加：`src/ui/phaseGuard.ts`、`tests/phaseGuard.test.ts`、この文書
 

@@ -4,7 +4,7 @@
 
 ## 対象
 
-- 比較元：`e22803a`（M2）。M3は未コミットのまま
+- 比較元：`0fd5f72`（M2）。M3は未コミットのまま
 - 初回レビュー後の変更：`src/core/clock.ts`、`src/core/session.ts`、`src/game/BoardScene.ts`、`src/game/BattleView.ts`、`src/ui/panel.ts`、`src/style.css`、`tests/session.test.ts`、`README.md`（M3の状況）、この文書
 
 ## 指摘ごとの対応

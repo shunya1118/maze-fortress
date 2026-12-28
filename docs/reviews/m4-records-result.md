@@ -20,7 +20,7 @@
 
 ## 比較範囲と検証結果
 
-- [依頼書](m4-records-request.md)、README、game.md の184〜191行、milestones.md、stage-add-plan.md の進め方3を基準に確認。比較元 81bfefe は HEAD と同一。ステージ済み差分なし。未コミットの追跡済み11ファイルと未追跡の依頼書、画面画像、recordSheet.ts、savedRecords.ts を確認。core の変更なし。git diff --check 成功。
+- [依頼書](m4-records-request.md)、README、game.md の184〜191行、milestones.md、stage-add-plan.md の進め方3を基準に確認。比較元 f42f8d5 は HEAD と同一。ステージ済み差分なし。未コミットの追跡済み11ファイルと未追跡の依頼書、画面画像、recordSheet.ts、savedRecords.ts を確認。core の変更なし。git diff --check 成功。
 - Node.js 20.20.2、導入済み依存を使った一時コピーで npm run typecheck、npm test（17ファイル452件）、npm run build 成功。ビルドは JS 1,627.84 kB が設定値 1,600 kB を超える警告あり。
 - macOS の WKWebView 2つで一時ストレージを共有し、進行と HP をスクリプトで制御。A の 17 が書き込み失敗、B が 12 を保存、A が 4 で再クリアすると 17 が保存され、B が 10 で再クリアしても 17 を維持。再読み込み時の次庭からの開始と、指定 URL（?stage=beds）での確認用表示、進行維持も確認した。
 - 決着直後に「ステージ」「次のステージへ」「もう一度」を連続クリックしても決着に留まった。0.5秒後に一覧を開いた状態から次へ進むと一覧が閉じ、続けて押した再挑戦・出撃は通らず次庭の建設に留まった。防衛中・報酬中はボタン無効。4場面ともステージ欄は隣と同じ高さで、幅320pxで36px、375・390pxで41px。

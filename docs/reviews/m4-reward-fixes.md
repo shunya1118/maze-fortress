@@ -4,7 +4,7 @@
 
 ## 対象
 
-- 比較元：`2792544`（M3）。M4は未コミットのまま
+- 比較元：`5e4e500`（M3）。M4は未コミットのまま
 - 初回レビュー後の変更：`src/game/tapGesture.ts`、`src/game/BoardScene.ts`、`src/ui/phaseGuard.ts`（コメントのみ）、`src/core/random.ts`、`src/ui/messages.ts`、`index.html`、`tests/tapGesture.test.ts`、`tests/session.test.ts`、`docs/game.md`、`docs/milestones.md`、この文書
 
 ## 指摘ごとの対応

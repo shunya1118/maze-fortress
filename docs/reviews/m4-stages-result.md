@@ -2,7 +2,7 @@
 
 2026-12-28　**条件付きで次段階へ進行可。P0・P1なし、P2が5件。うち2件は操作版から続く問題。**
 
-対象は `git diff 58ca815` の未コミット変更29ファイルと、未追跡の `src/core/stages.ts`、`src/ui/sheet.ts`、`src/ui/stageSheet.ts`、`tests/stages.test.ts`。依頼文と庭の画像3枚も確認した。HEADは `58ca815`、ステージ済み差分なし。行番号はレビュー時の作業ツリーに対応する。
+対象は `git diff f034936` の未コミット変更29ファイルと、未追跡の `src/core/stages.ts`、`src/ui/sheet.ts`、`src/ui/stageSheet.ts`、`tests/stages.test.ts`。依頼文と庭の画像3枚も確認した。HEADは `f034936`、ステージ済み差分なし。行番号はレビュー時の作業ツリーに対応する。
 
 ## P2-1　庭の一覧から敵の説明に切り替えると、閉じて0.5秒以内に建設できる
 
@@ -57,7 +57,7 @@
 
 2026-12-28　**次段階へ進行可。前回の5件は元の手順で解消。P0・P1なし。追加のP2は2件（操作1件、テスト1件）。別途、やり直し後の番号に仕様上の確認点がある。**
 
-範囲は `git diff 58ca815` の30ファイルと、未追跡の `src/core/stages.ts`、`src/ui/boardCover.ts`、`src/ui/sheet.ts`、`src/ui/stageSheet.ts`、`tests/boardCover.test.ts`、`tests/stages.test.ts`。HEADは `58ca815`、ステージ済み差分なし。前回検証時の一時コピーとも照合した。以下は再レビュー時の行番号。
+範囲は `git diff f034936` の30ファイルと、未追跡の `src/core/stages.ts`、`src/ui/boardCover.ts`、`src/ui/sheet.ts`、`src/ui/stageSheet.ts`、`tests/boardCover.test.ts`、`tests/stages.test.ts`。HEADは `f034936`、ステージ済み差分なし。前回検証時の一時コピーとも照合した。以下は再レビュー時の行番号。
 
 ### P2-6　確認を取り消して進行がなくなっても、庭の選択が無反応になる
 

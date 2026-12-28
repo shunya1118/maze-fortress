@@ -1,6 +1,6 @@
 # M4（魔法の名前と演出）レビュー依頼（Claude Code → Codex）
 
-比較元は `5c6111c`、変更は未コミット。対象は [next-plan.md](../next-plan.md) の段階4の2。ルールは [game.md](../game.md) の「魔法の演出」。
+比較元は `da4d3c6`、変更は未コミット。対象は [next-plan.md](../next-plan.md) の段階4の2。ルールは [game.md](../game.md) の「魔法の演出」。
 
 ## 変更
 

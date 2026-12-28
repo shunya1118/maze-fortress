@@ -2,7 +2,7 @@
 
 2026-12-28　**次段階へ進行可。P0・P1なし、P2が6件。** 古い絵の残留と画面上の旧名は確認されなかった。優先して直したいのは、画面サイズ変更時の重複描画と、報酬を受け取った直後の案内の欠落。
 
-比較元は `9b62c1f`（HEADと同一）。`git status --short`、`git diff`、`git diff --cached`、`git diff 9b62c1f HEAD` を確認。ステージ済み差分はなく、対象は `git diff 9b62c1f` の24ファイルと未追跡の `src/game/paper.ts`、`facilityArt.ts`、`enemyArt.ts`。依頼書と画面例も参照した。魔法の名前・演出、操作パネルの配色は対象外。以下の座標は左上が (0,0)。時刻はゲーム内の等速換算。
+比較元は `418508c`（HEADと同一）。`git status --short`、`git diff`、`git diff --cached`、`git diff 418508c HEAD` を確認。ステージ済み差分はなく、対象は `git diff 418508c` の24ファイルと未追跡の `src/game/paper.ts`、`facilityArt.ts`、`enemyArt.ts`。依頼書と画面例も参照した。魔法の名前・演出、操作パネルの配色は対象外。以下の座標は左上が (0,0)。時刻はゲーム内の等速換算。
 
 ## P2-1　高さを1px変えるだけで敵と盤面の絵を3回作り直す
 
@@ -48,7 +48,7 @@
 
 ## 検証結果と未確認のリスク
 
-- 一時コピーで `npm run typecheck`、`npm test`（14ファイル・351件）、`npm run build` が成功。ビルドには1600 kB超のチャンク警告あり。`git diff --check 9b62c1f` も問題なし。ルール側の差分は岩の庭の説明文のみ。
+- 一時コピーで `npm run typecheck`、`npm test`（14ファイル・351件）、`npm run build` が成功。ビルドには1600 kB超のチャンク警告あり。`git diff --check 418508c` も問題なし。ルール側の差分は岩の庭の説明文のみ。
 - macOSのWKWebView（WebGL）で一時コピーのビルドを読み込み、端末ピクセル比を2・3に設定。操作と戦闘進行はスクリプトで再現した。4つの庭の各クリア後に次の庭へ進み、盤面の画素データのハッシュが各庭の直接起動時と一致した。建て替え・撤去を戻した後、リサイズを往復した後、停止してやり直した後、リセット後にも残像なし。封鎖拒否時は状態と描画を保持し、四隅・中央のタップ、同じマスの連打、リサイズ後の撤去も確認した。
 - 表示文言と読み上げ用ラベルに旧名の残りは見つからなかった。特殊壁の手持ちを検証用に追加し、320px幅で8ボタンの名前が読めることを確認した。敵の説明、突進時の絵と照準の赤い点、凍結の描画でWebKitの例外なし。
 - Wave 4の39体で等速・倍速ともに100フレーム手動で進め、追加のcanvas生成は0枚。別途、39体を同一点で負傷・凍結させた人工的な負荷試験では、39体分の描画オブジェクトがあっても見た目はほぼクマ1体とバー1本になった。通常プレイでの密集例はP2-4。画面外のWebKitで連続フレームの計測がタイムアウトしたため、実時間のFPSは未確認。iPhone実機のSafariでの見え方、連続リサイズ時の負荷、メモリ使用量も未確認。
@@ -108,8 +108,8 @@
 
 ### 再レビューの範囲・検証結果
 
-- `git status --short`、`git diff`、`git diff --cached`、`git diff 9b62c1f HEAD` を確認。ステージ済み差分と比較元からHEADまでの差分はなし。対象は `git diff 9b62c1f` の25ファイルと未追跡の `src/game/paper.ts`、`src/game/facilityArt.ts`、`src/game/enemyArt.ts`、`tests/boardArt.test.ts`。魔法の名前・演出と操作パネルの配色は対象外。
-- 一時コピーで `npm run typecheck`、`npm test`（15ファイル・370件）、`npm run build` が成功。1600 kB超のチャンク警告あり。`git diff --check 9b62c1f` も問題なし。
+- `git status --short`、`git diff`、`git diff --cached`、`git diff 418508c HEAD` を確認。ステージ済み差分と比較元からHEADまでの差分はなし。対象は `git diff 418508c` の25ファイルと未追跡の `src/game/paper.ts`、`src/game/facilityArt.ts`、`src/game/enemyArt.ts`、`tests/boardArt.test.ts`。魔法の名前・演出と操作パネルの配色は対象外。
+- 一時コピーで `npm run typecheck`、`npm test`（15ファイル・370件）、`npm run build` が成功。1600 kB超のチャンク警告あり。`git diff --check 418508c` も問題なし。
 - 修正後のビルドをmacOSのWKWebView（WebGL）で表示。`seed=84` で戦闘進行とタッチイベントをスクリプトで再現した。画面座標の単位はCSS px。修正前の `docs/screenshots` は判定に使っていない。
 - 4つの庭で切り替え後の盤面が各庭の直接起動時と画素単位で一致。ステージ切り替え、やり直し、375×667と667×375の往復、高さ1pxの変更では押下が取り消され、古い絵も残らなかった。表示位置も同じ再通知ではなぞりが1回だけ確定した。
 - **次段階へ進行可。** iPhone実機のSafariでの回転・アドレスバー伸縮時の入力、実時間のFPSとメモリ使用量は未確認。
@@ -144,6 +144,6 @@
 - **タップとなぞり**　iPhone 17eシミュレータ（iOS 27.3）のSafariで、ツールバーを隠して戻し、表示領域が390×699→390×739→390×699と変わった後もタップとなぞりが確定した。横向き（844×326）と縦向きに戻した後、2本指のタップ直後にも操作できた。筒先 (168,206) でも砲だけ撤去された。
 - **押下中の変更**　macOSのWKWebViewで、上記の高さ変更、1pxの高さ変更、縦横の入れ替えを押下中に再現すると、途中の操作だけが取り消された。位置・寸法を保ったまま2本目の指を動かして先に離すと、1本目の4マスだけが確定した。通常操作が余分に取り消される例は見つからなかった。
 - **動きと識別**　歩行中のウサギは狙い始めに約0.17マス即座に下がった。判定位置をすぐ示すための動きとして許容できる。解除後は等速で250ms、2倍速で125msかけて通常の跳ねに戻り、停止中は解除後も動かなかった。320×568と390×844で横に並べた塔は、赤い屋根、橙の実、青い霧吹きで区別できた。
-- **比較範囲**　`git status --short`、`git diff`、`git diff --cached`、`git diff 9b62c1f HEAD` を確認。ステージ済み差分と比較元からHEADまでの差分はなし。`git diff 9b62c1f` の28ファイルと未追跡の `src/game/paper.ts`、`src/game/facilityArt.ts`、`src/game/enemyArt.ts`、`tests/boardArt.test.ts` が対象。前回の一時コピーとも照合した。魔法の名前・演出、操作パネルの配色は対象外。
-- **検証結果**　一時コピーで `npm run typecheck`、`npm test`（15ファイル・375件）、`npm run build` が成功。1600 kB超のチャンク警告あり。`git diff --check 9b62c1f` も問題なし。修正後のビルドで `seed=84` を使い、Safariの操作はXCUITest、戦闘の各刻みと座標はWKWebViewで確認した。修正前の画像は判定に使っていない。
+- **比較範囲**　`git status --short`、`git diff`、`git diff --cached`、`git diff 418508c HEAD` を確認。ステージ済み差分と比較元からHEADまでの差分はなし。`git diff 418508c` の28ファイルと未追跡の `src/game/paper.ts`、`src/game/facilityArt.ts`、`src/game/enemyArt.ts`、`tests/boardArt.test.ts` が対象。前回の一時コピーとも照合した。魔法の名前・演出、操作パネルの配色は対象外。
+- **検証結果**　一時コピーで `npm run typecheck`、`npm test`（15ファイル・375件）、`npm run build` が成功。1600 kB超のチャンク警告あり。`git diff --check 418508c` も問題なし。修正後のビルドで `seed=84` を使い、Safariの操作はXCUITest、戦闘の各刻みと座標はWKWebViewで確認した。修正前の画像は判定に使っていない。
 - **未確認のリスクと判定**　iPhone実機で指を置いたままアドレスバーが伸縮したり画面が回転したりするときのイベント順序や描画負荷は未確認。P2-10は表示に限られ、次段階へ進行可。

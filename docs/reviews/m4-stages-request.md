@@ -4,9 +4,9 @@
 
 - 段階：`docs/next-plan.md` の段階3。広さ、岩、花壇の違う庭を選んで遊ぶ
 - 対象外：絵の差し替え、魔法の演出、端末への保存
-- 比較元：`58ca815`。**変更は未コミット**。`git diff 58ca815` と、未追跡の `src/core/stages.ts`、`src/ui/sheet.ts`、`src/ui/stageSheet.ts`、`tests/stages.test.ts` を確認してください
+- 比較元：`f034936`。**変更は未コミット**。`git diff f034936` と、未追跡の `src/core/stages.ts`、`src/ui/sheet.ts`、`src/ui/stageSheet.ts`、`tests/stages.test.ts` を確認してください
 - 依存パッケージの変更なし
-- 1つ前の「操作と敵の情報」（`m4-controls-request.md`、`dd7cfd4..ef21abb`）もレビュー前。`enemySheet.ts` は今回も変えている
+- 1つ前の「操作と敵の情報」（`m4-controls-request.md`、`022f651..a82282b`）もレビュー前。`enemySheet.ts` は今回も変えている
 
 | ファイル | 目的 |
 |---|---|

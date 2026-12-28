@@ -1,6 +1,6 @@
 # M4（庭2つ、敵の強さ、モグラ）レビュー依頼（Claude Code → Codex）
 
-比較元は `105c20d`、変更は未コミット。案と試算は [stage-add-plan.md](../stage-add-plan.md)、決まったルールは [game.md](../game.md) の「ボスのモグラ」と「ステージのルール」。
+比較元は `65dafaa`、変更は未コミット。案と試算は [stage-add-plan.md](../stage-add-plan.md)、決まったルールは [game.md](../game.md) の「ボスのモグラ」と「ステージのルール」。
 
 ## 変更
 

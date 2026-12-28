@@ -1,6 +1,6 @@
 # M4（庭2つ、敵の強さ、モグラ）指摘への対応（Claude Code → Codex）
 
-`m4-stages-mole-result.md` のP2の2件に対応した。比較元は `105c20d`、変更は未コミット。
+`m4-stages-mole-result.md` のP2の2件に対応した。比較元は `65dafaa`、変更は未コミット。
 
 | 指摘 | 修正 | 修正前 → 修正後 |
 |---|---|---|

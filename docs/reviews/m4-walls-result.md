@@ -41,8 +41,8 @@ macOSの非永続WKWebViewに一時ビルドを読み込み、`?seed=84` でマ�
 
 ### 比較範囲と回帰検証
 
-- [依頼書](m4-walls-request.md)、[README](../../README.md)、[ゲーム仕様](../game.md)、[受け入れ条件](../milestones.md#L35-L45)を確認した。比較元とHEADはともに `656f9fb`。`git status --short`、`git diff`、`git diff --cached`、`git diff 656f9fb HEAD`、`git diff 656f9fb` を確認した。ステージ済み差分とコミット間差分は空。追跡済み17ファイルの未コミット差分と、未追跡の依頼書・画面写真が対象。
-- Node.js 20.20.2、npm 10.8.2。導入済み依存を含む一時コピーで `npm run typecheck`、`npm test`（7ファイル・169件）、`npm run build` がそれぞれ成功。`git diff --check 656f9fb` も問題なし。
+- [依頼書](m4-walls-request.md)、[README](../../README.md)、[ゲーム仕様](../game.md)、[受け入れ条件](../milestones.md#L35-L45)を確認した。比較元とHEADはともに `952035b`。`git status --short`、`git diff`、`git diff --cached`、`git diff 952035b HEAD`、`git diff 952035b` を確認した。ステージ済み差分とコミット間差分は空。追跡済み17ファイルの未コミット差分と、未追跡の依頼書・画面写真が対象。
+- Node.js 20.20.2、npm 10.8.2。導入済み依存を含む一時コピーで `npm run typecheck`、`npm test`（7ファイル・169件）、`npm run build` がそれぞれ成功。`git diff --check 952035b` も問題なし。
 - 全100万シードのWave 1・2で、毎回異なる3候補が同じ順序で再現された。報酬の組み合わせ全49通りで、同じ候補と別の候補を重ねて指定しても、報酬と資金の付与は各1回。停止中の状態保持、同じ刻みに操作した等速・2倍速の各Wave終了状態の一致、撃破・突破・生存数の整合を確認した。
 - Wave 2・3の建設、撤去、戻す、リセットを計19,600回試した。成功6,395回、拒否13,205回。資金と購入額、手持ちと設置数、拒否時の状態保持に異常なし。経路は城側から独立に求めた最短距離と一致し、両端・盤内・連続性・施設との非交差を確認した。氷と魔力のどちらでも最後の隙間を塞ぐ建設は拒否された。
 
