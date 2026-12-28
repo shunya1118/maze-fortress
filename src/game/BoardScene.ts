@@ -195,14 +195,16 @@ export class BoardScene extends Phaser.Scene {
 
   #onSessionEvent(event: SessionEvent): void {
     switch (event.type) {
-      case 'scene':
+      case 'scene': {
+        const moved = event.change === 'stage' || event.change === 'select';
         this.#onSceneChange();
         // ステージが変わると、マスの大きさと位置も変わる。
-        if (event.change === 'stage') this.#relayout();
+        if (moved) this.#relayout();
         this.#redrawBoard();
         // 報酬のボタンは盤面に重なっているので、連打の2回目が建設にならないようにする。
-        if (event.change === 'next' || event.change === 'stage') this.#gesture.phaseChanged(performance.now());
+        if (event.change === 'next' || moved) this.#gesture.phaseChanged(performance.now());
         return;
+      }
       case 'tool':
       case 'control':
         this.#cancelPointer();

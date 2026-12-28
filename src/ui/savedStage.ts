@@ -6,7 +6,7 @@ const KEY = 'maze-fortress.stage';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** 何周目の、どのステージか。最後のステージをクリアすると次の周に入る。 */
-interface Position {
+export interface Position {
   readonly lap: number;
   readonly stage: Stage;
 }
@@ -18,6 +18,8 @@ export class SavedStage {
   readonly #store: () => Store;
   /** 今遊んでいる周。 */
   #lap = START.lap;
+  /** このタブで進んだところ。保存できなかったときも、開いている間は次の庭を選べるようにする。 */
+  #own = START;
 
   /** store は、使えない端末では呼ぶだけで例外になる。 */
   constructor(store: () => Store) {
@@ -35,13 +37,24 @@ export class SavedStage {
     }
   }
 
+  /** これまでに進んだところ。別のタブで進んだ分も分かるように、毎回読み直す。 */
+  get reached(): Position {
+    try {
+      const stored = this.#read();
+      return isAhead(stored, this.#own) ? stored : this.#own;
+    } catch {
+      return this.#own;
+    }
+  }
+
   get lap(): number {
     return this.#lap;
   }
 
-  /** 途中の状態から続けるときに、その周を引き継ぐ。記録の書き込みに失敗していても、遊んでいた周を正しく数える。 */
-  resume(lap: number): void {
-    this.#lap = lap;
+  /** 途中の状態から続けるときに、その周と庭を引き継ぐ。記録の書き込みに失敗していても、遊んでいた周を正しく数え、その庭までを選べるようにする。 */
+  resume(position: Position): void {
+    this.#lap = position.lap;
+    if (isAhead(position, this.#own)) this.#own = position;
   }
 
   /** クリアするたびに、次のステージを残す。決着の画面で閉じても、次に開いたときは次のステージから始まる。 */
@@ -53,11 +66,14 @@ export class SavedStage {
       }
       cleared = session.cleared;
       if (event.type === 'scene' && event.change === 'stage' && session.stage === START.stage) this.#lap++;
+      // 選んだときは周を進めない。全部をクリアした後に選んだら、進んだところと同じ周で数える。
+      if (event.type === 'scene' && event.change === 'select') this.#lap = Math.max(this.#lap, this.reached.lap);
     });
   }
 
   /** 記録より先へ進んだときだけ書く。複数のタブで遊んでも、記録が戻らない。 */
   #save(next: Position): void {
+    if (isAhead(next, this.#own)) this.#own = next;
     try {
       if (!isAhead(next, this.#read())) return;
       this.#store().setItem(KEY, `${next.lap}:${next.stage.id}`);

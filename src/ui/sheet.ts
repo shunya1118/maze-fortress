@@ -12,6 +12,8 @@ let current: Sheet | null = null;
 export function mountSheet(
   { opener, sheet, list, close }: Readonly<Record<'opener' | 'sheet' | 'list' | 'close', HTMLElement>>,
   cover: BoardCover,
+  /** 開閉したとき。中身を作り、下の画面を操作できるかを切り替える。 */
+  onChange: (open: boolean) => void = () => {},
 ): Sheet {
   const self: Sheet = {
     get isOpen() {
@@ -23,6 +25,7 @@ export function mountSheet(
       current = open ? self : null;
       sheet.hidden = !open;
       opener.setAttribute('aria-expanded', String(open));
+      onChange(open);
       if (open) {
         cover.cover();
         list.scrollTop = 0;
@@ -30,7 +33,8 @@ export function mountSheet(
         return;
       }
       cover.uncover();
-      if (document.activeElement === document.body) opener.focus({ preventScroll: true });
+      const focused = document.activeElement;
+      if (focused === document.body || sheet.contains(focused)) opener.focus({ preventScroll: true });
     },
   };
   opener.addEventListener('click', () => self.setOpen(!self.isOpen));
