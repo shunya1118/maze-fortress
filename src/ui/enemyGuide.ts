@@ -1,7 +1,7 @@
 import { ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, type EnemyKind, type Wave } from '../core/battle';
 
 export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
-  boar: '鎧イノシシ', goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム', orc: 'オーク',
+  boar: '鍋イノシシ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ',
 };
 
 /** 並べる順。ボスを先頭にする。 */
@@ -10,9 +10,9 @@ export const ENEMY_ORDER = Object.keys(ENEMY_NAME) as readonly EnemyKind[];
 const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
   boar: { feature: 'HPが半分になると突進し、最後まで速いまま', tip: '突進したら、ブリザードで止めて攻撃を当てる' },
   goblin: { feature: '基準になる、ふつうの敵', tip: '道を折り返し、塔の前を何度も通らせる' },
-  wolf: { feature: '前の敵を追い抜いて、先に城へ向かう', tip: '氷結塔や氷の壁で遅くする' },
-  slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: '砲塔やメテオで、まとめて攻撃する' },
-  orc: { feature: 'HPが高く、城へのダメージも大きい', tip: '道を長くして、塔の攻撃を長く当てる' },
+  wolf: { feature: '前の敵を追い抜いて、先に温室へ向かう', tip: '霧吹きの塔やミントの垣で遅くする' },
+  slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: 'かぼちゃ砲やメテオで、まとめて攻撃する' },
+  orc: { feature: 'HPが高く、温室へのダメージも大きい', tip: '道を長くして、塔の攻撃を長く当てる' },
 };
 
 export interface EnemyInfo {
@@ -21,7 +21,7 @@ export interface EnemyInfo {
   readonly boss: boolean;
   readonly count: number;
   readonly hp: number;
-  /** ゴブリンと比べた速さ。色や数字だけに頼らず伝える。 */
+  /** ウサギと比べた速さ。色や数字だけに頼らず伝える。 */
   readonly pace: '遅い' | '普通' | '速い';
   /** 1秒に進むマス。 */
   readonly speed: number;

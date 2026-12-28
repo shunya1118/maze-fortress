@@ -1,0 +1,173 @@
+import type { EnemyKind } from '../core/battle';
+import { PAPER, cutOut, type Art, type Box, type Context, type Pen } from './paper';
+
+/** normal：ふだん、chilled：遅くなっている、frozen：止まっている。 */
+export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
+export type EnemyLook = (typeof ENEMY_LOOKS)[number];
+
+/** 盤面に出す大きさ。1なら、絵の1マス分が盤面の1マスになる。 */
+export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, boar: 1.4 };
+/** 盤面に出す絵の範囲。中心をマスの中心に合わせるので、どの敵も同じにする。 */
+const BOARD_BOX: Box = { x: 0, y: 0, size: 164 };
+/** 盤面の絵の一辺。単位はマス。 */
+export const enemySize = (kind: EnemyKind): number => (BOARD_BOX.size / 100) * ENEMY_SCALE[kind];
+
+/** ボタンや説明に出すとき、絵がちょうど収まる範囲。 */
+const ICON_BOX: Readonly<Record<EnemyKind, Box>> = {
+  goblin: { x: 3, y: -15, size: 132 },
+  wolf: { x: 2, y: -5, size: 134 },
+  slime: { x: 3, y: 6, size: 104 },
+  orc: { x: 2, y: -6, size: 122 },
+  boar: { x: 4, y: -2, size: 146 },
+};
+
+const ART: Readonly<Record<EnemyKind, (pen: Pen, charging: boolean) => void>> = {
+  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, boar: drawBoar,
+};
+
+/** 遅い敵は水色にし、止まった敵は足元も凍らせる。 */
+function enemyArt(kind: EnemyKind, look: EnemyLook, charging: boolean): Art {
+  return (pen) => {
+    ART[kind](pen, charging);
+    if (look === 'normal') return;
+    // 描いた部分だけに色を重ねる。突進中の赤さは、遅くなっていても分かるように残す。
+    // 止まった敵は足元の氷でも分かるので、重なっても種類が分かるように元の色を多く残す。
+    pen.ctx.save();
+    pen.ctx.globalCompositeOperation = 'source-atop';
+    pen.path('M-100 -100 H100 V100 H-100Z', '#8cdcfa', charging || look === 'frozen' ? 0.28 : 0.5);
+    pen.ctx.restore();
+    if (look === 'chilled') return;
+    // 群れで重なっても種類が分かるように、顔は隠さず足元だけを氷で覆う。
+    pen.path('M-46 46 L-50 8 L-30 24 L-22 6 L-8 28 L6 10 L20 26 L48 4 L46 46Z', '#4f9fd8');
+    pen.path('M-41 42 L-43 18 L-30 31 L-22 16 L-8 35 L6 20 L20 33 L42 15 L41 42Z', '#d8f3ff');
+  };
+}
+
+/** 盤面に出す敵の絵を、s四方の領域に描く。 */
+export function drawEnemy(ctx: Context, s: number, kind: EnemyKind, look: EnemyLook, charging = false): void {
+  const color = look === 'normal' ? PAPER : '#e3f6ff';
+  ctx.drawImage(cutOut(s, BOARD_BOX, enemyArt(kind, look, charging), { color }), 0, 0);
+}
+
+export function drawEnemyIcon(ctx: Context, s: number, kind: EnemyKind): void {
+  ctx.drawImage(cutOut(s, ICON_BOX[kind], enemyArt(kind, 'normal', false), { edge: 4, shadow: false }), 0, 0);
+}
+
+const DARK = '#2a1d18';
+
+function eye(pen: Pen, x: number, y: number, r = 4.6): void {
+  pen.ellipse(x, y, r, r * 1.25, DARK);
+  pen.ellipse(x + r * 0.35, y - r * 0.5, r * 0.36, r * 0.36, '#fff');
+}
+
+const brow = (pen: Pen, x: number, y: number) => pen.line(`M${x - 6} ${y - 3} L${x + 6} ${y + 2}`, '#3a261c', 3.4);
+
+/** 赤いスカーフのウサギ。砂色の道に埋もれないように、青みのある灰色にする。 */
+function drawRabbit(pen: Pen): void {
+  pen.ellipse(-27, 19, 9, 9, '#ffffff');
+  pen.ellipse(12, 37, 13, 6.5, '#7c86a6');
+  pen.path('M4 -24 C-14 -52 -12 -72 -2 -70 C8 -68 14 -44 16 -26Z', '#7c86a6');
+  pen.ellipse(-4, 19, 24, 20, '#98a2c0');
+  pen.ellipse(-1, 25, 13, 12, '#e9ecf6');
+  pen.ellipse(-13, 37, 15, 7, '#b3bbd4');
+  pen.path('M12 -24 C4 -56 12 -76 22 -72 C33 -66 30 -42 25 -22Z', '#aab3cf');
+  pen.path('M17 -30 C13 -52 17 -64 21 -62 C26 -58 25 -42 22 -29Z', '#f0a9ae');
+  pen.ellipse(12, -8, 27, 22, '#aab3cf');
+  pen.ellipse(27, 0, 12, 9, '#f1f3fa');
+  pen.ellipse(3, 2, 6, 4, '#ee9da0', 0.75);
+  eye(pen, 17, -9, 5);
+  brow(pen, 16, -20);
+  pen.ellipse(36, -5, 4, 3, '#d3606b');
+  pen.rect(27, 4, 7, 7, 1.5, '#fff');
+  pen.path('M-10 11 C4 20 20 18 30 9 L27 18 C16 25 0 25 -11 17Z', '#d8483c');
+  pen.path('M-9 13 L-26 8 L-22 21Z', '#b93a30');
+}
+
+/** 低く横に長いキツネ。 */
+function drawFox(pen: Pen): void {
+  pen.path('M-22 14 C-50 16 -62 -8 -52 -26 C-46 -10 -34 -8 -18 0Z', '#e07b34');
+  pen.path('M-52 -26 C-58 -16 -58 -4 -50 3 C-46 -6 -46 -14 -52 -26Z', '#fff3df');
+  pen.line('M-14 22 L-26 37 M16 22 L32 34', '#8e431c', 9);
+  pen.ellipse(0, 12, 29, 16, '#ee8b3f');
+  pen.ellipse(4, 19, 20, 8, '#ffe9cc');
+  pen.line('M-8 22 L-12 38 M12 22 L10 38', '#5b2f1c', 8);
+  pen.path('M12 -20 L10 -46 L28 -28Z', '#c8662a');
+  pen.path('M24 -24 L32 -50 L42 -22Z', '#ee8b3f');
+  pen.path('M29 -28 L33 -42 L37 -26Z', '#4b2a20');
+  pen.path('M6 -12 C8 -30 38 -34 44 -14 L60 0 C52 10 26 14 14 8 C8 4 5 -4 6 -12Z', '#ee8b3f');
+  pen.path('M22 8 C28 -6 42 -8 60 0 C52 10 32 13 22 8Z', '#fff3df');
+  pen.ellipse(59, 0, 4.5, 3.6, DARK);
+  eye(pen, 33, -12, 4.4);
+  brow(pen, 32, -22);
+  pen.path('M4 4 C12 14 22 16 30 13 L26 21 C16 23 6 18 0 11Z', '#3f8f79');
+}
+
+/** 群れで重なるので、ほかの敵より小さいハリネズミ。 */
+function drawHedgehog(pen: Pen): void {
+  pen.ellipse(-10, 34, 8, 5, '#a9774b');
+  pen.ellipse(14, 34, 8, 5, '#a9774b');
+  pen.path('M-36 28 L-42 14 L-32 12 L-36 -4 L-23 -4 L-22 -20 L-9 -13 L0 -27 L8 -13 L21 -16 L20 -2 L28 6 L24 32Z', '#7a5237');
+  pen.path('M-28 24 L-32 14 L-24 12 L-26 2 L-16 2 L-14 -9 L-5 -3 L1 -14 L7 -2 L15 -4 L16 10 L18 26Z', '#9a6b48');
+  pen.path('M8 6 C16 -4 32 0 34 12 L44 20 C42 32 20 36 8 32 C0 26 2 12 8 6Z', '#f3d3a6');
+  pen.ellipse(44, 20, 5, 4.4, DARK);
+  eye(pen, 23, 13, 4.4);
+  pen.ellipse(16, 23, 5, 3.4, '#ee9d8f', 0.75);
+}
+
+/** 胸に三日月のある、大きな黒いクマ。1マスいっぱいに描く。 */
+function drawBear(pen: Pen): void {
+  pen.ellipse(-20, 39, 13, 7, '#352f40');
+  pen.ellipse(20, 39, 13, 7, '#352f40');
+  pen.ellipse(-32, 14, 11, 17, '#3f394c');
+  pen.ellipse(0, 15, 35, 28, '#4c465b');
+  pen.path('M-22 6 C-14 22 16 22 24 6 C22 32 -20 32 -22 6Z', '#f7e6b0');
+  pen.ellipse(33, 14, 11, 17, '#5a536b');
+  pen.path('M27 27 L30 34 L33 28 L36 34 L39 26Z', '#efe9dc');
+  pen.ellipse(-17, -41, 11, 11, '#3f394c');
+  pen.ellipse(25, -41, 11, 11, '#4c465b');
+  pen.ellipse(-17, -40, 5.5, 5.5, '#c98f86');
+  pen.ellipse(25, -40, 5.5, 5.5, '#c98f86');
+  pen.ellipse(4, -20, 32, 26, '#5a536b');
+  pen.ellipse(13, -10, 17, 13, '#e3cfae');
+  pen.ellipse(16, -17, 6.5, 4.6, DARK);
+  pen.line('M16 -12 V-7 M7 -5 Q16 1 25 -5', '#3a261c', 3);
+  eye(pen, -4, -25, 4.8);
+  eye(pen, 25, -25, 4.8);
+  pen.line('M-13 -37 L1 -33 M33 -37 L22 -33', '#241f2c', 4);
+}
+
+/** 鍋をかぶり、赤いマントを着けたイノシシ。突進中は鍋が脱げ、赤くなって鼻息を出す。 */
+function drawBoar(pen: Pen, charging: boolean): void {
+  const [dark, back, body, belly, face] = charging
+    ? ['#5e1f18', '#7a271d', '#b8402c', '#dd7a55', '#cc5238']
+    : ['#54362a', '#5f3d2c', '#93613f', '#b98359', '#a56f4a'];
+  pen.path('M-26 -12 C-48 -20 -58 -4 -62 12 C-48 8 -36 12 -22 14Z', '#d8483c');
+  pen.line('M-30 -9 L-38 10 M-44 -10 L-52 9', '#fff3df', 4);
+  pen.rect(-26, 24, 11, 16, 3, dark);
+  pen.rect(16, 24, 11, 16, 3, dark);
+  pen.path('M-38 6 C-38 -24 -10 -32 16 -28 C38 -26 44 -8 40 12 C36 32 -30 36 -38 6Z', body);
+  pen.path('M-28 -14 L-24 -28 L-14 -21 L-8 -34 L2 -25 L10 -36 L16 -24Z', back);
+  pen.ellipse(-6, 18, 26, 9, belly);
+  pen.rect(-36, 24, 12, 17, 3, back);
+  pen.rect(4, 25, 12, 17, 3, back);
+  pen.ellipse(32, 2, 24, 21, face);
+  pen.path('M14 -4 L10 -16 L24 -12Z', back);
+  pen.ellipse(54, 9, 12, 11, '#e6a48c');
+  pen.ellipse(52, 7, 2.6, 4, '#7a3f34');
+  pen.ellipse(59, 7, 2.6, 4, '#7a3f34');
+  pen.path('M38 18 C40 6 48 4 50 -2 C54 10 50 20 42 22Z', '#fffaf0');
+  if (charging) {
+    pen.path('M20 -14 L16 -36 L34 -20Z', back);
+    pen.ellipse(36, -4, 7, 6.5, '#fff2a0');
+    pen.ellipse(38, -3, 3.2, 4, '#d01818');
+    pen.line('M26 -17 L44 -9', '#3a120c', 5);
+    pen.path('M58 22 C64 16 70 20 68 26 C74 28 70 36 64 33 C58 36 54 28 58 22Z', '#fff');
+    return;
+  }
+  eye(pen, 36, -2);
+  brow(pen, 35, -10);
+  pen.path('M10 -14 C12 -44 54 -44 56 -14Z', '#8d97a3');
+  pen.path('M18 -20 C22 -36 32 -38 38 -38 C30 -32 26 -26 25 -19Z', '#d3dbe2');
+  pen.rect(6, -17, 54, 8, 4, '#6f7985');
+  pen.rect(56, -17, 20, 7, 3, '#3f4650');
+}

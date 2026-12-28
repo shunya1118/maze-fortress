@@ -7,8 +7,8 @@ import type { GameSession, SessionEvent } from '../core/session';
 import type { BoardCover } from '../ui/boardCover';
 import { formatDelta, previewReason } from '../ui/messages';
 import { BattleView, SPELL_COLOR } from './BattleView';
-import { drawBoard } from './boardArt';
-import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, type BoardLayout, type Point } from './boardLayout';
+import { BoardPainter } from './boardArt';
+import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, sameLayout, type BoardLayout, type Point } from './boardLayout';
 import { previewMarks } from './previewMarks';
 import { STAGE_THEME } from './stageTheme';
 import { besideColumn, tagRow } from './tagPosition';
@@ -19,7 +19,7 @@ const ARROW_CELLS_PER_SECOND = 0.8;
 const COLOR = { arrow: 0x8a5a22, ok: 0x1d5fa8, ng: 0xb3261e, outline: 0x3d3020 };
 
 const PREVIEW_COLOR: Readonly<Record<FacilityKind, number>> = {
-  wall: 0x8d8a7e, archer: 0xc4503a, cannon: 0x4a4f5c, frost: 0x3f6fc4, thorn: 0x8c2f4a, ice: 0x5fb4dc, magic: 0x7a4fb0,
+  wall: 0x4f9f6b, archer: 0xc98544, cannon: 0xf08a2c, frost: 0x4f86d2, thorn: 0xc23a5c, ice: 0x5fb4dc, magic: 0x7a4fb0,
 };
 
 function sameCells(a: readonly Cell[] | null, b: readonly Cell[] | null): boolean {
@@ -33,6 +33,7 @@ export class BoardScene extends Phaser.Scene {
   readonly #reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   #layout: BoardLayout = computeBoardLayout(OPEN_FIELD, 1, 1);
   #board!: Phaser.GameObjects.Image;
+  readonly #painter = new BoardPainter();
   #arrows!: Phaser.GameObjects.Graphics;
   #overlay!: Phaser.GameObjects.Graphics;
   #tag!: Phaser.GameObjects.Text;
@@ -145,11 +146,18 @@ export class BoardScene extends Phaser.Scene {
     this.#session.resume();
   }
 
+  /** 画面の中での、盤面の位置と大きさ。同じ寸法のまま、位置だけが変わることもある。 */
+  #frame(): string {
+    const { left, top, width, height } = this.game.canvas.getBoundingClientRect();
+    return [left, top, width, height].join();
+  }
+
   #toInput(pointer: Phaser.Input.Pointer): PointerInput {
     const { id, button, wasTouch, wasCanceled } = pointer;
     return {
       field: this.#layout.field, id, button, wasTouch, wasCanceled, time: performance.now(),
       cell: pointToCell(this.#layout, pointer), position: pointToGrid(this.#layout, pointer),
+      frame: this.#frame(),
       inView: this.#isBoardVisibleAt(pointer),
       // なぞるのは建設だけ。魔法を、押したマスと違う場所や盤外で離して使わないようにする。
       tracing: this.#session.phase === 'build',
@@ -180,6 +188,7 @@ export class BoardScene extends Phaser.Scene {
         this.#onSceneChange();
         // ステージが変わると、マスの大きさと位置も変わる。
         if (event.change === 'stage') this.#relayout();
+        this.#redrawBoard();
         // 報酬のボタンは盤面に重なっているので、連打の2回目が建設にならないようにする。
         if (event.change === 'next' || event.change === 'stage') this.#gesture.phaseChanged(performance.now());
         return;
@@ -216,18 +225,25 @@ export class BoardScene extends Phaser.Scene {
     this.#clearPopup();
     this.#battleView.clear();
     this.#arrows.clear();
-    this.#redrawBoard();
   }
 
   #relayout(): void {
     const { width, height } = this.scale;
-    this.#layout = computeBoardLayout(this.#session.state.field, width, height);
+    const layout = computeBoardLayout(this.#session.state.field, width, height);
+    // 大きさを変えると、途中の寸法を含めて何度も通知が来る。同じ寸法なら描き直さない。
+    if (this.#painter.repaints > 0 && sameLayout(layout, this.#layout)) {
+      this.#gesture.boardPlaced(this.#frame());
+      this.#syncPreview();
+      return;
+    }
+    this.#layout = layout;
     this.#gesture.cancel();
     this.#hovered = null;
     this.#clearPopup();
     this.#texture().setSize(width, height);
     this.#board.setTexture(TEXTURE_KEY).setDisplaySize(width, height);
     this.#battleView.relayout(this.#layout);
+    this.#painter.relayout(this.#layout, STAGE_THEME[this.#session.stage.id]);
     this.#redrawBoard();
     this.#drawPreview();
   }
@@ -238,8 +254,8 @@ export class BoardScene extends Phaser.Scene {
 
   #redrawBoard(): void {
     const texture = this.#texture();
-    const { facilities, path } = this.#session.state;
-    drawBoard(texture.context, this.#layout, facilities, path, STAGE_THEME[this.#session.stage.id]);
+    const { state: { facilities, path }, phase } = this.#session;
+    this.#painter.draw(texture.context, facilities, path, phase === 'build');
     texture.refresh();
   }
 
@@ -248,7 +264,9 @@ export class BoardScene extends Phaser.Scene {
     const { path } = this.#session.state;
     const size = this.#layout.cellSize * 0.13;
     this.#arrows.clear().lineStyle(this.#layout.cellSize * 0.08, COLOR.arrow, 0.85);
-    for (let i = 0; i < path.length - 1; i++) {
+    // 最後の矢印は、温室に重なる前に消す。
+    const count = path.length - (offset < 0.4 ? 1 : 2);
+    for (let i = 0; i < count; i++) {
       const from = cellCenter(this.#layout, path[i]!);
       const to = cellCenter(this.#layout, path[i + 1]!);
       const dx = Math.sign(to.x - from.x);
@@ -326,7 +344,7 @@ export class BoardScene extends Phaser.Scene {
   /** 塔や壁の効果が届く範囲。 */
   #drawRange(center: Point, kind: FacilityKind | undefined): void {
     if (kind === 'archer') this.#drawCircle(center, this.#session.stats.archerRange, 0xfff3b0, 0x8a5a22);
-    if (kind === 'cannon') this.#drawCircle(center, CANNON.range, 0xdfe3ea, 0x4a4f5c);
+    if (kind === 'cannon') this.#drawCircle(center, CANNON.range, 0xffe2b8, 0xc2601a);
     if (kind === 'frost') this.#drawCircle(center, FROST.range, 0xd6ecff, 0x3f6fc4);
     if (kind === 'thorn') this.#drawCircle(center, THORN.radius, 0xf3c0c8, 0x8c2f4a);
     if (kind === 'ice') this.#drawCircle(center, ICE.radius, 0xc6ecfb, 0x2f7fa8);

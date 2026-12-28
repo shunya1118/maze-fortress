@@ -10,7 +10,7 @@ function card(info: EnemyInfo): HTMLElement {
     enemyIcon(info.kind, 48),
     node('div', 'enemy-text',
       node('h3', '', `${info.boss ? 'ボス ' : ''}${info.name}`, node('small', '', `${info.count}体`)),
-      node('p', 'facts', fact('HP', String(info.hp)), fact('城へのダメージ', String(info.damage))),
+      node('p', 'facts', fact('HP', String(info.hp)), fact('温室へのダメージ', String(info.damage))),
       node('p', 'facts', fact('速さ', describePace(info))),
       node('p', '', info.feature),
       node('p', 'tip', node('small', '', '対策'), info.tip)));

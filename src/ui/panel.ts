@@ -20,7 +20,7 @@ const STAGE_MESSAGE_MS = 4000;
 
 /** 狭いボタンに収まる名前。 */
 const SHORT_NAME: Readonly<Record<FacilityKind, string>> = {
-  ...FACILITY_NAME, frost: '氷塔', thorn: '棘壁', ice: '氷壁', magic: '魔壁',
+  ...FACILITY_NAME, archer: 'どんぐり', cannon: 'かぼちゃ', frost: '霧吹き', thorn: 'バラ', ice: 'ミント', magic: '月見草',
 };
 
 /** ボタンを並べる順。特殊壁は、手に入れるまで隠しておく。 */
@@ -100,7 +100,7 @@ export function mountPanel(session: GameSession, cover: BoardCover): void {
     const terrain = `${rocks.size ? `岩${rocks.size}個、` : ''}${beds.size ? `花壇${beds.size}マス、` : ''}`;
     text('board').setAttribute(
       'aria-label',
-      `ステージ${stageNumber(session)}、${session.stage.name}の盤面。${terrain}石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基、氷結塔${count('frost')}基${specials}、入口から城まで${steps}歩`,
+      `ステージ${stageNumber(session)}、${session.stage.name}の盤面。${terrain}生け垣${count('wall')}個、どんぐり小屋${count('archer')}基、かぼちゃ砲${count('cannon')}基、霧吹きの塔${count('frost')}基${specials}、入口から温室まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';

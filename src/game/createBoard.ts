@@ -17,7 +17,7 @@ export function createBoard(container: HTMLElement, session: GameSession, cover:
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: container,
-    backgroundColor: '#a9c46c',
+    backgroundColor: '#a5cd8a',
     banner: false,
     audio: { noAudio: true },
     scale: { mode: Phaser.Scale.NONE, ...measure(container) },

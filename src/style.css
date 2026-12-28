@@ -372,6 +372,20 @@ body {
   font-size: 10px;
 }
 
+/* 8種類が並んでも、4文字の名前がボタンに収まるようにする。 */
+@media (max-width: 400px) {
+  .tools button {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .tools button {
+    font-size: 9px;
+    letter-spacing: -0.05em;
+  }
+}
+
 .tools canvas,
 .enemy-count canvas {
   display: block;

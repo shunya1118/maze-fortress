@@ -55,7 +55,7 @@ export const STAGES: readonly Stage[] = [
   },
   { id: 'open', name: '広い庭', hint: '何もない広い庭で、自由に迷路を作る', gold: INITIAL_GOLD, field: OPEN_FIELD, waves: WAVES },
   {
-    id: 'rocks', name: '岩の庭', hint: '動かせない岩を、壁の代わりに使う', gold: INITIAL_GOLD,
+    id: 'rocks', name: '岩の庭', hint: '動かせない岩を、生け垣の代わりに使う', gold: INITIAL_GOLD,
     field: parseField([
       '.E........',
       '..........',

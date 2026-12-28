@@ -9,6 +9,7 @@ import { cellIndex, type Cell } from '../src/core/grid';
 import { SEED_LIMIT, nextSeed } from '../src/core/random';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from '../src/core/rewards';
 import { CLEAR_GOLD } from '../src/core/waves';
+import { STAGES } from '../src/core/stages';
 import { at, buildAll, row } from './helpers';
 
 describe('GameSession', () => {
@@ -52,10 +53,10 @@ describe('画面の文言', () => {
     session.tapCell(at(0, 0));
     session.tapCell(at(4, 15));
     expect(messages).toEqual([
-      '石壁を建設：15歩 → 17歩（+2）',
+      '生け垣を建設：15歩 → 17歩（+2）',
       '1つ戻しました：17歩 → 15歩（−2）',
-      '石壁を建設：15歩のまま（±0）',
-      '城は変更できません',
+      '生け垣を建設：15歩のまま（±0）',
+      '温室は変更できません',
     ]);
   });
 
@@ -157,8 +158,8 @@ describe('出撃', () => {
     session.startBattle();
     finish(session);
     for (let n = 0; n < 100; n++) session.tickBattle();
-    expect(messages.at(0)).toBe('Wave 1：ゴブリン12');
-    expect(messages.filter((text) => text.includes('敗北'))).toEqual(['敗北：Wave 1で城のHPが0になりました']);
+    expect(messages.at(0)).toBe('Wave 1：ウサギ12');
+    expect(messages.filter((text) => text.includes('敗北'))).toEqual(['敗北：Wave 1で温室のHPが0になりました']);
   });
 });
 
@@ -381,10 +382,10 @@ describe('特殊壁の選択（M4）', () => {
 
   it('選ぶと特徴を案内し、置き切った種類には手持ちがないと書く', () => {
     const playing = session({ thorn: 1, magic: 2 });
-    expect(toolMessage(playing.state, 'magic')).toBe('魔力の壁（残2）：MPの回復が速くなる');
+    expect(toolMessage(playing.state, 'magic')).toBe('月見草の垣（残2）：MPの回復が速くなる');
     playing.setTool('thorn');
     playing.tapCell(at(0, 0));
-    expect(toolMessage(playing.state, 'thorn')).toBe('棘の壁（残0・手持ちなし）：隣の道の敵を傷つける');
+    expect(toolMessage(playing.state, 'thorn')).toBe('バラの垣（残0・手持ちなし）：隣の道の敵を傷つける');
   });
 
   it('資金が足りない施設も選べ、案内に理由を書く', () => {
@@ -392,9 +393,9 @@ describe('特殊壁の選択（M4）', () => {
     playing.setTool('cannon');
     expect(playing.tool).toBe('cannon');
     expect(describeEvent(playing, { type: 'tool' })).toEqual({
-      text: '砲塔（60G・資金不足）：周りも攻撃、間隔は長い', rejected: false,
+      text: 'かぼちゃ砲（60G・資金不足）：周りも攻撃、間隔は長い', rejected: false,
     });
-    expect(toolMessage(playing.state, 'archer')).toBe('弓塔（30G）：1体を素早く攻撃');
+    expect(toolMessage(playing.state, 'archer')).toBe('どんぐり小屋（30G）：1体を素早く攻撃');
   });
 
   it('出撃と次のWaveの案内に、敵の種類と数を出す', () => {
@@ -407,9 +408,9 @@ describe('特殊壁の選択（M4）', () => {
     playing.chooseReward('archer-damage');
     playing.startBattle();
     expect(messages).toEqual([
-      'Wave 1：ゴブリン12',
-      '弓塔の攻撃力アップ！ 次は18体（ウルフ6）',
-      'Wave 2：ゴブリン12・ウルフ6',
+      'Wave 1：ウサギ12',
+      'どんぐり攻撃↑！ 次は18体（キツネ6）',
+      'Wave 2：ウサギ12・キツネ6',
     ]);
   });
 
@@ -809,10 +810,10 @@ describe('ボスのWave（M4）', () => {
     const { session, messages } = charging();
     session.toggleAim('blizzard');
     tickUntilCharge(session);
-    expect(messages.at(-1)).toBe('鎧イノシシが突進中！ ブリザードのマスをタップ');
+    expect(messages.at(-1)).toBe('鍋イノシシが突進中！ ブリザードのマスをタップ');
     session.tapCell(at(0, 0));
-    expect(messages.at(-1)).toBe('ブリザードを使いました。鎧イノシシが突進中！');
-    expect(currentMessage(session)).toBe('鎧イノシシが突進中！');
+    expect(messages.at(-1)).toBe('ブリザードを使いました。鍋イノシシが突進中！');
+    expect(currentMessage(session)).toBe('鍋イノシシが突進中！');
   });
 
   it('P2: 魔法の結果と拒否の理由は、少したつと今の状況に戻す。停止中の予告は残す', () => {
@@ -831,11 +832,27 @@ describe('ボスのWave（M4）', () => {
     expect(passing).toEqual([false, true, true, true, false, false, false]);
   });
 
+  it('報酬の後の案内は、どの組み合わせでも狭い画面の1行に収まる（紙の絵 P2-2）', () => {
+    // 半角は、全角の約0.6文字分の幅がある。
+    const width = (text: string) => [...text].reduce((sum, char) => sum + (char.charCodeAt(0) < 256 ? 0.6 : 1), 0);
+    for (const stage of STAGES) {
+      for (let waveNumber = 2; waveNumber <= stage.waves.length; waveNumber++) {
+        for (const reward of Object.keys(REWARDS) as RewardId[]) {
+          const event = { type: 'scene', change: 'next', reward } as const;
+          const view = { stage, waveNumber, wave: stage.waves[waveNumber - 1] } as unknown as GameSession;
+          const { text } = describeEvent(view, event);
+          expect(text).toMatch(/次は\d+体/);
+          expect(width(text), text).toBeLessThanOrEqual(27);
+        }
+      }
+    }
+  });
+
   it('ボスが来ることを、報酬の後と出撃時に伝える', () => {
     const { session, messages } = reachBoss();
-    expect(messages.at(-1)).toMatch(/！ 次は19体（ボス 鎧イノシシ）$/);
+    expect(messages.at(-1)).toMatch(/！ 次は19体（ボス 鍋イノシシ）$/);
     session.startBattle();
-    expect(messages.at(-1)).toBe('Wave 5：ボス 鎧イノシシ・ゴブリン8・スライム10');
+    expect(messages.at(-1)).toBe('Wave 5：ボス 鍋イノシシ・ウサギ8・ハリネズミ10');
   });
 
   it('突進が始まった刻みに知らせ、突進中は案内に出し続ける', () => {
@@ -843,7 +860,7 @@ describe('ボスのWave（M4）', () => {
     draw(session, MAZES[4]!);
     session.startBattle();
     tickUntilCharge(session);
-    const text = '鎧イノシシが突進中！';
+    const text = '鍋イノシシが突進中！';
     expect(messages.at(-1)).toBe(text);
     session.togglePause();
     expect(messages.at(-1)).toBe('停止中（配置は変えられません）');
@@ -884,19 +901,19 @@ describe('なぞって建設（M4）', () => {
     const preview = session.preview(...cells);
     session.traceCells(cells);
     expect(preview).toMatchObject({ ok: true, state: session.state });
-    expect(messages).toEqual(['石壁を9個建設（+10歩）']);
+    expect(messages).toEqual(['生け垣を9個建設（+10歩）']);
   });
 
   it('飛ばしたマスは、直せる理由があるときだけ伝える', () => {
     const wall = start('wall');
     wall.session.traceCells(row(7, 0, 9));
     wall.session.traceCells(row(0, 2, 5));
-    expect(wall.messages).toEqual(['石壁を9個建設（+10歩）。1マスは封鎖になる', '石壁を3個建設（±0歩）']);
+    expect(wall.messages).toEqual(['生け垣を9個建設（+10歩）。1マスは封鎖になる', '生け垣を3個建設（±0歩）']);
     const archer = start('archer', createGame(70));
     archer.session.traceCells(row(3, 5, 9));
-    expect(archer.messages).toEqual(['弓塔を2基建設（±0歩）。3マスは資金不足']);
+    expect(archer.messages).toEqual(['どんぐり小屋を2基建設（±0歩）。3マスは資金不足']);
     archer.session.traceCells(row(4, 5, 9));
-    expect(archer.messages.at(-1)).toBe('資金が足りません（弓塔は30G）');
+    expect(archer.messages.at(-1)).toBe('資金が足りません（どんぐり小屋は30G）');
   });
 
   it('建て替えと、まとめて撤去を伝える', () => {
@@ -907,7 +924,7 @@ describe('なぞって建設（M4）', () => {
     session.setTool('remove');
     session.traceCells(row(7, 0, 9));
     expect(messages.filter((_, i) => i % 2 === 0)).toEqual([
-      '石壁を4個建設（+4歩）', expect.stringMatching(/^石壁を弓塔に建て替え：19歩のまま（±0）$/), '4マスを撤去（−4歩）',
+      '生け垣を4個建設（+4歩）', expect.stringMatching(/^生け垣をどんぐり小屋に建て替え：19歩のまま（±0）$/), '4マスを撤去（−4歩）',
     ]);
   });
 

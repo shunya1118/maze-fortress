@@ -148,7 +148,7 @@ describe('盤面の広さ', () => {
     const { field } = stageOf('small');
     const input = (cell: Cell): PointerInput => ({
       field, id: 1, button: 0, wasTouch: true, wasCanceled: false, cell, position: { x: cell.x + 0.5, y: cell.y + 0.5 },
-      inView: true, tracing: true, time: 0,
+      inView: true, frame: '0,0', tracing: true, time: 0,
     });
     const drag = (from: Cell, to: Cell) => {
       const gesture = new TapGesture();

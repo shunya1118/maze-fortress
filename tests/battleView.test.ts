@@ -13,7 +13,9 @@ function fakeScene() {
   const bars: number[] = [];
   const depths = new Map<string, number>();
   /** 最後に描いた敵の絵の、縦の位置。 */
-  const shown = { y: 0 };
+  const shown = { y: 0, tilt: 0 };
+  /** 敵の絵ごとの、縦の位置と傾き。作られた順に並ぶ。 */
+  const sprites: { y: number; tilt: number }[] = [];
   /** 魔法が当たるかを決める、ボスの中心の印。 */
   const marks: number[] = [];
   let color = 0;
@@ -28,10 +30,13 @@ function fakeScene() {
     fillRect: (_x: number, _y: number, width: number) => { if (color === 0xe25b45) bars.push(width); return graphics; },
   };
   const image = (_x: number, _y: number, key: string) => {
+    const own = { y: 0, tilt: 0 };
+    sprites.push(own);
     const sprite = {
       texture: { key },
-      setPosition: (_: number, y: number) => { shown.y = y; return sprite; },
+      setPosition: (_: number, y: number) => { shown.y = own.y = y; return sprite; },
       setFlipX: () => sprite,
+      setRotation: (tilt: number) => { shown.tilt = own.tilt = tilt; return sprite; },
       setTexture: () => sprite,
       setDepth: (depth: number) => { depths.set(key, depth); return sprite; },
       destroy: () => {},
@@ -39,7 +44,7 @@ function fakeScene() {
     return sprite;
   };
   const scene = { textures: { createCanvas: () => {} }, add: { graphics: () => graphics, image } };
-  return { scene: scene as unknown as Phaser.Scene, bars, depths, shown, marks };
+  return { scene: scene as unknown as Phaser.Scene, bars, depths, shown, marks, sprites };
 }
 
 describe('重なった敵のHPバー（P2）', () => {
@@ -61,11 +66,11 @@ describe('重なった敵のHPバー（P2）', () => {
   };
 
   it('同じ位置では先に出たスライムの絵とバーが手前になる', () => {
-    expect(render(4608)).toEqual({ frontSprite: 'slime', bars: ['wolf', 'slime'] });
+    expect(render(4608)).toEqual({ frontSprite: 'slime', bars: ['slime'] });
   });
 
   it('ウルフが追い抜くと、絵とバーの前後が一緒に入れ替わる', () => {
-    expect(render(4609)).toEqual({ frontSprite: 'wolf', bars: ['slime', 'wolf'] });
+    expect(render(4609)).toEqual({ frontSprite: 'wolf', bars: ['wolf'] });
   });
 });
 
@@ -100,6 +105,82 @@ describe('停止中に魔法を狙うときの敵の位置（M4 トルネード 
     draw(6, 0, true);
     expect(draw(6, 0, false)).toBeCloseTo(6);
     expect(draw(6, 16, false)).toBeCloseTo(6);
+  });
+});
+
+describe('停止して魔法を狙うときの、跳ねている敵（紙の絵 P2-3）', () => {
+  const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
+  const { facilities, path } = createGame();
+
+  it.each(['goblin', 'wolf', 'slime', 'orc'] as const)('%s は、判定と同じ中心に出す', (kind) => {
+    const wave = createWave({ kind, count: 1, hp: 50, interval: 24 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+    for (const cells of [1.2, 1.35, 2.6]) {
+      const { scene, shown } = fakeScene();
+      const enemies = [{ id: 0, hp: 50, progress: Math.round(cells * UNITS_PER_CELL) }];
+      new BattleView(scene).draw(layout, { ...battle, enemies }, 0, 0, true, { slide: false, aiming: true });
+      expect((shown.y - cellCenter(layout, { x: 4, y: 0 }).y) / layout.cellSize).toBeCloseTo(cells);
+    }
+  });
+
+  it('防衛を進めたままでも判定と同じ中心に出し、停止・再開・選び直しで飛ばない', () => {
+    const wave = createWave({ kind: 'goblin', count: 1, hp: 50, interval: 24 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const { scene, shown } = fakeScene();
+    const view = new BattleView(scene);
+    const enemies = [{ id: 0, hp: 50, progress: Math.round(1.2 * UNITS_PER_CELL) }];
+    const draw = (elapsedMs: number, slide: boolean, aiming: boolean) => {
+      view.draw(layout, { ...battle, enemies }, 0, elapsedMs, true, { slide, aiming });
+      return (shown.y - cellCenter(layout, { x: 4, y: 0 }).y) / layout.cellSize;
+    };
+    const hopping = draw(16, true, false);
+    expect(hopping).toBeLessThan(1.1);
+    expect(draw(16, true, true)).toBeCloseTo(1.2);
+    // 狙ったまま停止し、停止中にやめる。時間が進まないうちは動かない。
+    expect(draw(0, false, true)).toBeCloseTo(1.2);
+    expect(draw(0, true, false)).toBeCloseTo(1.2);
+    // 再開すると、少しずつ跳ねるようになる。
+    const first = draw(16, true, false);
+    expect(first).toBeLessThan(1.2);
+    expect(first).toBeGreaterThan(1.15);
+    expect(draw(1000, true, false)).toBeCloseTo(hopping);
+  });
+});
+
+describe('凍っている敵の動き（紙の絵 P2-10）', () => {
+  const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
+  const { facilities, path } = createGame();
+  const wave = createWave({ kind: 'goblin', count: 2, hp: 50, interval: 24 });
+  const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+  const rowOf = (y: number) => (y - cellCenter(layout, { x: 4, y: 0 }).y) / layout.cellSize;
+
+  it('狙う、停止、解除、再開を通して動かず、溶けると少しずつ歩き方に戻る', () => {
+    const { scene, sprites } = fakeScene();
+    const view = new BattleView(scene);
+    // 奥の歩いている敵から先に絵が作られる。
+    const draw = (elapsedMs: number, frozen: boolean, aiming = false) => {
+      const enemies: Enemy[] = [
+        { id: 0, hp: 50, progress: 5.25 * UNITS_PER_CELL, ...(frozen ? { frozenUntil: 1000 } : {}) },
+        { id: 1, hp: 50, progress: 2.25 * UNITS_PER_CELL },
+      ];
+      view.draw(layout, { ...battle, enemies }, 0, elapsedMs, true, { slide: true, aiming });
+      return { walker: { ...sprites[0]! }, ice: { ...sprites[1]! } };
+    };
+    const before = draw(16, false);
+    expect(rowOf(before.ice.y)).toBeLessThan(5.2);
+
+    // 凍結した直後、時間が進む、狙う、停止して狙う、停止中に解除、再開（等速と2倍速）。
+    for (const [elapsedMs, aiming] of [[0, false], [16, false], [16, true], [0, true], [0, false], [16, false], [33, false], [1000, false]] as const) {
+      const { ice } = draw(elapsedMs, true, aiming);
+      expect(rowOf(ice.y)).toBeCloseTo(5.25);
+      expect(ice.tilt).toBeCloseTo(0);
+    }
+    expect(draw(16, true).walker).toEqual(before.walker);
+
+    const thawing = rowOf(draw(16, false).ice.y);
+    expect(thawing).toBeLessThan(5.25);
+    expect(thawing).toBeGreaterThan(5.2);
+    expect(draw(1000, false).ice).toEqual(before.ice);
   });
 });
 

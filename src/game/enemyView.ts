@@ -1,4 +1,4 @@
-import { UNITS_PER_CELL, type Enemy } from '../core/battle';
+import { UNITS_PER_CELL, type Enemy, type EnemyKind } from '../core/battle';
 import type { Cell } from '../core/grid';
 
 /** 手前に描く順。塔が狙う順と同じく、城に近い敵、同じ位置なら先に出た敵を手前にする。 */
@@ -16,6 +16,56 @@ export function facesLeft(path: readonly Cell[], progress: number): boolean {
     if (dx !== 0) return dx < 0;
   }
   return false;
+}
+
+/** 歩くときの、跳ねる高さ（マス）、傾き（ラジアン）、1マスで繰り返す回数。種類ごとに変え、絵が小さくても見分けやすくする。 */
+const GAIT: Readonly<Record<EnemyKind, { lift: number; tilt: number; pace: number }>> = {
+  goblin: { lift: 0.18, tilt: 0.1, pace: 1 },
+  wolf: { lift: 0.06, tilt: 0.07, pace: 1.5 },
+  slime: { lift: 0.02, tilt: 0.12, pace: 2 },
+  orc: { lift: 0.03, tilt: 0.09, pace: 1 },
+  boar: { lift: 0.05, tilt: 0.04, pace: 1 },
+};
+
+/** 進んだ距離から求める、跳ねる高さと傾き。止まっている敵は動かない。phase は1マスで2πだけ進む。 */
+export function gait(kind: EnemyKind, phase: number): { readonly lift: number; readonly tilt: number } {
+  const { lift, tilt, pace } = GAIT[kind];
+  return { lift: Math.abs(Math.sin(phase * pace)) * lift, tilt: Math.sin(phase * pace * 2) * tilt };
+}
+
+/** HPバーの、敵の中心からの高さと大きさ。単位はマス。 */
+export const BAR = { y: -0.57, width: 0.6, height: 0.1 };
+/** これより近いバーは、手前の1本だけにする。 */
+const BAR_GAP = { x: 0.62, y: 0.5 };
+/** 等間隔で進む列のバーが、小数の丸めの差で点滅しないようにする余裕。 */
+const ROUNDING = 1e-6;
+/** 顔の中心の高さと、縦の半分の長さ。 */
+const FACE = { y: -0.1, half: 0.22 };
+
+interface BarEnemy {
+  readonly id: number;
+  readonly kind: EnemyKind;
+  /** 中心の位置。単位はマス。 */
+  readonly x: number;
+  readonly y: number;
+  readonly hurt: boolean;
+}
+
+/**
+ * HPバーを出す敵。手前の敵から順に渡す。
+ * 密集すると何の敵か分からなくなるので、近いバーは手前の1本に絞り、違う種類の敵の顔に重なるものも出さない。
+ * 塔が狙う先頭の敵のHPは分かるように、手前の1本は必ず出す。
+ */
+export function shownBars(enemies: readonly BarEnemy[]): ReadonlySet<number> {
+  const shown: BarEnemy[] = [];
+  for (const enemy of enemies) {
+    if (!enemy.hurt) continue;
+    const crowded = shown.some(({ x, y }) => Math.abs(x - enemy.x) < BAR_GAP.x - ROUNDING && Math.abs(y - enemy.y) < BAR_GAP.y - ROUNDING);
+    const coversFace = enemies.some(({ kind, x, y }) => kind !== enemy.kind && Math.abs(x - enemy.x) < BAR.width - ROUNDING
+      && Math.abs(enemy.y + BAR.y - (y + FACE.y)) < FACE.half + BAR.height / 2 - ROUNDING);
+    if (shown.length === 0 || !(crowded || coversFace)) shown.push(enemy);
+  }
+  return new Set(shown.map(({ id }) => id));
 }
 
 /** 押し戻された敵が、元の場所から戻った先まで滑る時間。 */

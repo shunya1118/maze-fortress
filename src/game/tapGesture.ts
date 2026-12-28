@@ -15,6 +15,8 @@ export interface PointerInput {
   readonly cell: Cell;
   /** 同じ位置を、マスの大きさを1として表したもの。 */
   readonly position: Point;
+  /** 画面の中での、盤面の位置と大きさ。変わったかどうかだけを見る。 */
+  readonly frame: string;
   /** 指している位置に盤面が見えているか。操作パネルや上部の表示の上なら false。 */
   readonly inView: boolean;
   /** なぞって続けて操作できる場面か。魔法の目標を選ぶときなどは false で、押したマスのタップだけを受け付ける。 */
@@ -45,6 +47,11 @@ export class TapGesture {
     this.#guard.phaseChanged(now);
   }
 
+  /** 盤面が画面の中で動いていたら、押していた分を取り消す。指を動かさなくても、別のマスを指すようになるため。 */
+  boardPlaced(frame: string): void {
+    if (this.#press && this.#press.frame !== frame) this.cancel();
+  }
+
   down(input: PointerInput): void {
     if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time)) return;
     this.#press = input;
@@ -52,6 +59,7 @@ export class TapGesture {
   }
 
   move(input: PointerInput): void {
+    this.boardPlaced(input.frame);
     if (this.#press) {
       if (this.#press.id !== input.id) return;
       // 離しても確定しない位置では、予告も出さない。
@@ -64,6 +72,7 @@ export class TapGesture {
 
   /** 確定するマスを返す。盤内から盤外へ大きく外して離したら取り消す。盤外のタップなら盤外の座標を返す。 */
   up(input: PointerInput): readonly Cell[] | null {
+    this.boardPlaced(input.frame);
     const press = this.#press;
     if (!press || press.id !== input.id || !isPrimary(input)) return null;
     this.#press = null;

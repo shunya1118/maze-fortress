@@ -12,11 +12,11 @@ const OUTSIDE = at(-1, 7);
 const centerOf = ({ x, y }: Cell) => ({ x: x + 0.5, y: y + 0.5 });
 const mouse = (cell: Cell, button = LEFT): PointerInput => ({
   id: 0, button, wasTouch: false, wasCanceled: false, cell, position: centerOf(cell), time: 0,
-  inView: true, tracing: true, field: OPEN_FIELD,
+  inView: true, tracing: true, field: OPEN_FIELD, frame: '0,0',
 });
 const touch = (cell: Cell, id = 1): PointerInput => ({
   id, button: 0, wasTouch: true, wasCanceled: false, cell, position: centerOf(cell), time: 0,
-  inView: true, tracing: true, field: OPEN_FIELD,
+  inView: true, tracing: true, field: OPEN_FIELD, frame: '0,0',
 });
 
 describe('TapGesture', () => {
@@ -220,5 +220,35 @@ describe('TapGesture', () => {
       gesture.down(point(x, y, { tracing }));
       expect(gesture.up(point(x, y, { tracing }))).toEqual([at(Math.floor(x), Math.floor(y))]);
     });
+  });
+});
+
+describe('押している間に盤面が動いたとき（紙の絵 P2-7）', () => {
+  const moved = (cell: Cell): PointerInput => ({ ...touch(cell), frame: '90,0' });
+
+  it('指を動かしていなくても、別のマスまでなぞったことにしない', () => {
+    const gesture = new TapGesture();
+    gesture.down(touch(at(6, 5)));
+    expect(gesture.up(moved(at(3, 5)))).toBeNull();
+    // 次の操作は受け付ける。
+    gesture.down(moved(at(3, 5)));
+    expect(gesture.up(moved(at(3, 5)))).toEqual([at(3, 5)]);
+  });
+
+  it('動いた後の移動や通知で予告を消し、元の位置へ戻っても確定しない', () => {
+    for (const notify of [(g: TapGesture) => g.move(moved(at(3, 5))), (g: TapGesture) => g.boardPlaced('90,0')]) {
+      const gesture = new TapGesture();
+      gesture.down(touch(at(6, 5)));
+      notify(gesture);
+      expect(gesture.previewCells).toBeNull();
+      expect(gesture.up(touch(at(6, 5)))).toBeNull();
+    }
+  });
+
+  it('位置が同じ通知では、なぞりを続けられる', () => {
+    const gesture = new TapGesture();
+    gesture.down(touch(at(6, 5)));
+    gesture.boardPlaced('0,0');
+    expect(gesture.up(touch(at(4, 5)))).toEqual([at(6, 5), at(5, 5), at(4, 5)]);
   });
 });

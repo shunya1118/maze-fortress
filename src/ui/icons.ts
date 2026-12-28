@@ -1,6 +1,7 @@
 import type { EnemyKind } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
-import { drawEnemy, drawFacility } from '../game/boardArt';
+import { drawEnemyIcon } from '../game/enemyArt';
+import { drawFacility } from '../game/facilityArt';
 
 /** 盤面と同じ絵を、ボタンや説明に出す。size は画面上の大きさ。 */
 function icon(size: number, draw: (ctx: CanvasRenderingContext2D, pixels: number) => void): HTMLCanvasElement {
@@ -19,7 +20,7 @@ function icon(size: number, draw: (ctx: CanvasRenderingContext2D, pixels: number
 export const facilityIcon = (kind: FacilityKind, size: number) =>
   icon(size, (ctx, pixels) => drawFacility(ctx, pixels, kind));
 
-/** 石壁に赤い斜線を重ねた、撤去の印。 */
+/** 生け垣に赤い斜線を重ねた、撤去の印。 */
 export const removeIcon = (size: number) => icon(size, (ctx, s) => {
   drawFacility(ctx, s, 'wall');
   ctx.lineCap = 'round';
@@ -34,4 +35,4 @@ export const removeIcon = (size: number) => icon(size, (ctx, s) => {
 });
 
 export const enemyIcon = (kind: EnemyKind, size: number) =>
-  icon(size, (ctx, pixels) => drawEnemy(ctx, pixels, kind, 'normal'));
+  icon(size, (ctx, pixels) => drawEnemyIcon(ctx, pixels, kind));

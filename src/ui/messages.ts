@@ -16,7 +16,7 @@ export interface Message {
 }
 
 export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = {
-  wall: '石壁', archer: '弓塔', cannon: '砲塔', frost: '氷結塔', thorn: '棘の壁', ice: '氷の壁', magic: '魔力の壁',
+  wall: '生け垣', archer: 'どんぐり小屋', cannon: 'かぼちゃ砲', frost: '霧吹きの塔', thorn: 'バラの垣', ice: 'ミントの垣', magic: '月見草の垣',
 };
 
 /** 盤面の上や、案内の続きに短く出す理由。載っていないものは、下部の文だけで伝える。 */
@@ -40,7 +40,7 @@ export function rejectMessage(reason: RejectReason, action?: Action): string {
     case 'entrance':
       return '入口は変更できません';
     case 'castle':
-      return '城は変更できません';
+      return '温室は変更できません';
     case 'rock':
       return '岩は動かせません';
     case 'bed':
@@ -56,7 +56,7 @@ export function rejectMessage(reason: RejectReason, action?: Action): string {
     case 'no-stock':
       return '手持ちがありません（報酬でもらえます）';
     case 'blocked':
-      return '城への道が完全にふさがるため置けません';
+      return '温室への道が完全にふさがるため置けません';
     case 'no-history':
       return '取り消せる操作がありません';
     case 'in-battle':
@@ -95,8 +95,8 @@ export function toolMessage(state: GameState, tool: Tool): string {
 }
 
 const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
-  archerDamage: '弓塔の攻撃力',
-  archerRange: '弓塔の射程',
+  archerDamage: 'どんぐり小屋の攻撃力',
+  archerRange: 'どんぐり小屋の射程',
   meteorDamage: 'メテオの威力',
 };
 
@@ -109,6 +109,16 @@ const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
   ice: '隣の道を通る敵を遅くする',
   magic: '1つ置くごとにMPの回復が毎秒+1',
 };
+
+/** 次の敵と並べて1行に収める、短い名前。 */
+const STAT_SHORT: Readonly<Record<keyof BattleStats, string>> = {
+  archerDamage: 'どんぐり攻撃↑', archerRange: 'どんぐり射程↑', meteorDamage: 'メテオ威力↑',
+};
+
+function rewardLabel(id: RewardId): string {
+  const reward = REWARDS[id];
+  return reward.type === 'upgrade' ? STAT_SHORT[reward.stat] : `${FACILITY_NAME[reward.facility]}×${reward.amount}`;
+}
 
 /** 報酬の名前と、受け取ると何が変わるか。 */
 export function describeReward(id: RewardId, stats: BattleStats): { name: string; effect: string } {
@@ -142,11 +152,11 @@ const CAST_MESSAGE: Readonly<Record<SpellKind, string>> = {
 /** 戦闘中と決着後の、今の状況を伝える文。 */
 function battleMessage(session: GameSession): string {
   const { battle, waveNumber } = session;
-  if (battle?.outcome === 'defeat') return `敗北：Wave ${waveNumber}で城のHPが0になりました`;
+  if (battle?.outcome === 'defeat') return `敗北：Wave ${waveNumber}で温室のHPが0になりました`;
   if (battle?.outcome === 'victory') {
     const summary = `撃破${battle.kills}体、突破${battle.leaks}体`;
     return session.isLastWave
-      ? `全Waveを防衛：${summary}、城のHP ${battle.castleHp}`
+      ? `全Waveを防衛：${summary}、温室のHP ${battle.castleHp}`
       : `Wave ${waveNumber}を防衛：${summary}、+${session.earnedGold}G`;
   }
   if (session.aiming && session.charging) return `${CHARGE_MESSAGE} ${SPELL_NAME[session.aiming]}のマスをタップ`;
@@ -198,7 +208,7 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
     case 'start':
       return `Wave ${waveNumber}：${describeWave(wave)}`;
     case 'next':
-      return `${describeReward(event.reward, session.stats).name}！ 次は${nextWave(session)}`;
+      return `${rewardLabel(event.reward)}！ 次は${nextWave(session)}`;
     case 'stage':
       return stageMessage(session);
     case 'retry':
@@ -245,7 +255,7 @@ function describeSuccess(session: GameSession, event: SessionEvent): string {
   if (action.type === 'build-line' || action.type === 'remove-line') return describeLine(event);
   if (action.type === 'build') {
     const name = FACILITY_NAME[action.facility];
-    return before.facilities.has(cellIndex(action.cell)) ? `石壁を${name}に建て替え：${change}` : `${name}を建設：${change}`;
+    return before.facilities.has(cellIndex(action.cell)) ? `生け垣を${name}に建て替え：${change}` : `${name}を建設：${change}`;
   }
   const removed = before.facilities.get(cellIndex(action.cell));
   return `${removed ? FACILITY_NAME[removed] : '施設'}を撤去：${change}`;

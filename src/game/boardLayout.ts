@@ -38,6 +38,10 @@ export function computeBoardLayout(field: Field, width: number, height: number):
   };
 }
 
+export function sameLayout(a: BoardLayout, b: BoardLayout): boolean {
+  return a.field === b.field && a.width === b.width && a.height === b.height;
+}
+
 /** 画面上の点を含むマス。盤外の点には範囲外の座標を返すので、必要なら isInside で確かめる。 */
 export function pointToCell(layout: BoardLayout, point: Point): Cell {
   const { x, y } = pointToGrid(layout, point);

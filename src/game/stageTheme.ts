@@ -1,35 +1,43 @@
 import type { StageId } from '../core/stages';
 
-/** 背景の色。道、壁、敵の見分けやすさを保つため、変えるのは地面と盤外の飾りだけにする。 */
+/** 庭に散らす、切り抜いた紙の形。 */
+export type Scrap = 'petal' | 'leaf' | 'maple' | 'star';
+
+/** 背景の色と飾り。道、壁、敵の見分けやすさを保つため、変えるのは地面と飾りだけにする。 */
 export interface StageTheme {
-  readonly ground: string;
-  /** 地面に重ねる色むら。r, g, b の形。 */
-  readonly washes: readonly [string, string];
-  /** 建設できる範囲に重ねる色。 */
-  readonly field: string;
-  readonly bushes: readonly [string, string, string];
-  readonly flowers: readonly [string, string];
+  /** 庭の外の紙。 */
+  readonly outside: string;
+  /** 庭の紙。上から順に重ねる3枚。 */
+  readonly sheets: readonly [string, string, string];
+  /** 庭の中に散らす、地面に近い色の飾り。花壇と間違えないように目立たせない。 */
+  readonly scrap: { readonly shape: Scrap; readonly color: string };
+  /** 庭の外の茂み。 */
+  readonly bushes: readonly [string, string];
+  /** 庭の外の花。 */
+  readonly flowers: readonly [string, string, string];
+  /** マス目の線。 */
+  readonly grid: string;
 }
 
 export const STAGE_THEME: Readonly<Record<StageId, StageTheme>> = {
-  // 春の草地。
+  // 春の草地に、桜の花びら。
   small: {
-    ground: '#9cbd62', washes: ['232, 230, 140', '110, 160, 78'], field: 'rgba(250, 247, 196, 0.3)',
-    bushes: ['#5f9147', '#74a552', '#4f7f41'], flowers: ['#fffbea', '#f3b3bb'],
+    outside: '#a5cd8a', sheets: ['#dcedc4', '#cde4b1', '#bddaa0'], scrap: { shape: 'petal', color: '#f3cdd0' },
+    bushes: ['#7db872', '#5f9f66'], flowers: ['#f7a8b4', '#ffffff', '#f6cf6a'], grid: 'rgba(74, 110, 60, 0.3)',
   },
   // 夏の、青みのある深い緑。
   open: {
-    ground: '#5fa383', washes: ['140, 205, 160', '50, 125, 115'], field: 'rgba(205, 240, 205, 0.26)',
-    bushes: ['#2f7563', '#3f8a6d', '#275f55'], flowers: ['#ffd84d', '#fff6d0'],
+    outside: '#5fae95', sheets: ['#b9e2cd', '#a5d6c0', '#91c9b2'], scrap: { shape: 'leaf', color: '#83bfa6' },
+    bushes: ['#3f8f7b', '#2f7767'], flowers: ['#ffd447', '#ffffff', '#ff9f6b'], grid: 'rgba(30, 95, 85, 0.3)',
   },
   // 秋の枯れ草と紅葉。
   rocks: {
-    ground: '#b98a4a', washes: ['214, 150, 70', '140, 105, 60'], field: 'rgba(235, 200, 130, 0.2)',
-    bushes: ['#b5482c', '#cf7430', '#8f3b2b'], flowers: ['#f2c14a', '#e8894a'],
+    outside: '#d18f4f', sheets: ['#e8c680', '#dcb369', '#cea056'], scrap: { shape: 'maple', color: '#c97a3e' },
+    bushes: ['#c9562f', '#a63f2c'], flowers: ['#f2b63a', '#e8703a', '#fff3da'], grid: 'rgba(130, 80, 30, 0.3)',
   },
-  // 夕暮れの、うす紫の庭。
+  // 夕暮れの、うす紫の庭に星。
   beds: {
-    ground: '#8f86b8', washes: ['214, 160, 190', '100, 100, 165'], field: 'rgba(235, 220, 245, 0.24)',
-    bushes: ['#57508a', '#6d649f', '#474377'], flowers: ['#fff0f6', '#f4b6d2'],
+    outside: '#7d74ae', sheets: ['#d2caea', '#c1b7e0', '#afa4d4'], scrap: { shape: 'star', color: '#e9e0f8' },
+    bushes: ['#625a98', '#4d4682'], flowers: ['#ffe58a', '#ffffff', '#f4a9cf'], grid: 'rgba(70, 55, 125, 0.3)',
   },
 };
