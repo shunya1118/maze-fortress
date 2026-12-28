@@ -8,7 +8,7 @@ export type StageId = 'small' | 'rocks' | 'beds' | 'open';
 export interface Stage {
   readonly id: StageId;
   readonly name: string;
-  /** 選ぶときに出す、1行の説明。 */
+  /** 始まるときに出す、1行の説明。 */
   readonly hint: string;
   readonly field: Field;
   readonly gold: number;
@@ -32,7 +32,7 @@ export function parseField(rows: readonly string[]): Field {
   };
 }
 
-/** 並べる順に、だいたいやさしいものから。数値は仮の値。 */
+/** この順に進む。新しい地形は1つずつ加える。数値は仮の値。 */
 export const STAGES: readonly Stage[] = [
   {
     id: 'small', name: '小さな庭', hint: '狭い庭で、道の延ばし方を試す', gold: INITIAL_GOLD,
@@ -53,6 +53,7 @@ export const STAGES: readonly Stage[] = [
       createWave({ kind: 'boar', count: 1, hp: 2500, interval: 120 }, { kind: 'goblin', count: 8, hp: 150, interval: 20 }),
     ],
   },
+  { id: 'open', name: '広い庭', hint: '何もない広い庭で、自由に迷路を作る', gold: INITIAL_GOLD, field: OPEN_FIELD, waves: WAVES },
   {
     id: 'rocks', name: '岩の庭', hint: '動かせない岩を、壁の代わりに使う', gold: INITIAL_GOLD,
     field: parseField([
@@ -86,7 +87,6 @@ export const STAGES: readonly Stage[] = [
     ]),
     waves: WAVES,
   },
-  { id: 'open', name: '広い庭', hint: '何もない広い庭で、自由に迷路を作る', gold: INITIAL_GOLD, field: OPEN_FIELD, waves: WAVES },
 ];
 
-export const DEFAULT_STAGE = STAGES.at(-1)!;
+export const DEFAULT_STAGE = STAGES.find(({ id }) => id === 'open')!;

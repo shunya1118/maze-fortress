@@ -6,6 +6,7 @@ import { STAGES } from './core/stages';
 import { createBoard } from './game/createBoard';
 import { BoardCover } from './ui/boardCover';
 import { mountPanel } from './ui/panel';
+import { SavedStage } from './ui/savedStage';
 
 const container = document.getElementById('board');
 if (!container) throw new Error('盤面の表示先が見つかりません');
@@ -16,10 +17,12 @@ function initialSeed(): number {
   return value !== null && /^\d{1,6}$/.test(value) ? Number(value) : Math.floor(Math.random() * SEED_LIMIT);
 }
 
-/** URLに ?stage=名前 を付けると、一覧を出さずにそのステージから始める。 */
+/** URLに ?stage=名前 を付けると、そのステージから始める。確認用なので、前回の記録は変えない。 */
 const requested = STAGES.find(({ id }) => id === new URLSearchParams(location.search).get('stage'));
-const stage = requested ?? STAGES[0]!;
+const saved = new SavedStage(() => window.localStorage);
+const stage = requested ?? saved.load();
 const session = new GameSession(createGame(stage.gold, stage.field), initialSeed(), stage);
 const cover = new BoardCover(container);
-mountPanel(session, { chooseStage: !requested, cover });
+if (!requested) saved.follow(session);
+mountPanel(session, cover);
 createBoard(container, session, cover);

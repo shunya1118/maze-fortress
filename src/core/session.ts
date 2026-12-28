@@ -8,7 +8,7 @@ import { applyAction, createGame, startBuilding, type Action, type ActionResult,
 import type { Cell } from './grid';
 import { nextSeed } from './random';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from './rewards';
-import { DEFAULT_STAGE, type Stage, type StageId } from './stages';
+import { DEFAULT_STAGE, STAGES, type Stage } from './stages';
 import { CLEAR_GOLD } from './waves';
 
 /** 盤面をタップしたときの操作。施設の種類なら建設、remove なら撤去。 */
@@ -27,7 +27,7 @@ export type SessionEvent =
       readonly action: Action;
       readonly result: ActionResult;
     }
-  /** 出撃、最初からのやり直し、別のステージ、次のWaveの建設。盤面ごと表示を切り替える。 */
+  /** 出撃、最初からのやり直し、次のステージ、次のWaveの建設。盤面ごと表示を切り替える。 */
   | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'stage' }
   | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
   /** 撃破・到達・決着・ボスの突進。 */
@@ -64,8 +64,6 @@ export class GameSession {
   #progress = NEW_RUN;
   /** 今の挑戦の乱数シード。報酬の候補を決める。 */
   #seed: number;
-  /** 今の番号で出撃したか。使っていない番号は飛ばさない。 */
-  #seedUsed = false;
   #battle: BattleState | null = null;
   /** Wave 1に出撃したときの盤面。やり直すとここに戻る。 */
   #firstSortie: GameState | null = null;
@@ -73,8 +71,6 @@ export class GameSession {
   #speed: Speed = 1;
   #aiming: SpellKind | null = null;
   #stage: Stage;
-  /** ステージごとの、守り切ったときの城のHPの最高。 */
-  readonly #records = new Map<StageId, number>();
   readonly #clock = new FixedStepClock();
   readonly #listeners = new Set<(event: SessionEvent) => void>();
 
@@ -93,14 +89,14 @@ export class GameSession {
     return this.#stage;
   }
 
-  /** 守り切ったときの城のHPの最高。まだなら undefined。 */
-  recordOf(id: StageId): number | undefined {
-    return this.#records.get(id);
+  /** 今のステージの全Waveを守り切ったか。 */
+  get cleared(): boolean {
+    return this.phase === 'result' && this.#battle?.outcome === 'victory';
   }
 
-  /** やり直すと失うものがあるか。別のステージへ移る前に確かめる。 */
-  get inProgress(): boolean {
-    return this.phase !== 'result' && (this.waveNumber > 1 || this.#battle !== null || this.#state.history.length > 0);
+  /** 次に進むステージ。最後のステージでは null。 */
+  get nextStage(): Stage | null {
+    return STAGES[STAGES.indexOf(this.#stage) + 1] ?? null;
   }
 
   get tool(): Tool {
@@ -220,7 +216,6 @@ export class GameSession {
   startBattle(): void {
     if (this.#battle) return;
     if (this.#progress.waveIndex === 0) this.#firstSortie = this.#state;
-    this.#seedUsed = true;
     const { castleHp, mana, stats } = this.#progress;
     const { field } = this.#state;
     this.#enter({ type: 'scene', change: 'start' }, this.#progress, this.#state, createBattle(
@@ -251,29 +246,29 @@ export class GameSession {
 
   /** Wave 1に戻る。出撃したときの配置と履歴だけを残し、戦闘の状態と報酬は引き継がない。 */
   retry(): void {
-    if (!this.#firstSortie) return;
+    const first = this.#firstSortie;
+    if (!first) return;
     // 誤って進行を失わないように、戦闘中は停止してからだけ受け付ける。
     if (this.phase === 'battle' && !this.#paused) return;
-    this.#renewSeed();
+    // 次に出撃するまでは戻る先がない。続けて呼ばれても、番号と建て直した配置を変えない。
+    this.#firstSortie = null;
+    this.#seed = nextSeed(this.#seed);
     // 特殊壁は報酬の手持ちだけなので、最初のWaveでは選べない。
     if (isSpecialWall(this.#tool)) this.#tool = 'wall';
-    this.#enter({ type: 'scene', change: 'retry' }, NEW_RUN, this.#firstSortie, null);
+    this.#enter({ type: 'scene', change: 'retry' }, NEW_RUN, first, null);
   }
 
-  /** ステージを選んで最初から始める。前のステージの配置、資金、報酬は持ち越さない。戦闘中は受け付けない。 */
-  enterStage(stage: Stage): void {
-    if (this.phase !== 'build' && this.phase !== 'result') return;
-    this.#stage = stage;
-    this.#renewSeed();
+  /**
+   * 全Waveを守り切ったら、次のステージへ進む。最後のステージの後は、最初のステージに戻る。
+   * 前のステージの配置、資金、報酬は持ち越さない。
+   */
+  advanceStage(): void {
+    if (!this.cleared) return;
+    this.#stage = this.nextStage ?? STAGES[0]!;
+    this.#seed = nextSeed(this.#seed);
     this.#firstSortie = null;
     if (isSpecialWall(this.#tool)) this.#tool = 'wall';
-    this.#enter({ type: 'scene', change: 'stage' }, NEW_RUN, createGame(stage.gold, stage.field), null);
-  }
-
-  /** 次の挑戦の番号にする。まだ出撃していなければ、URLで指定した番号も含めてそのまま使う。 */
-  #renewSeed(): void {
-    if (this.#seedUsed) this.#seed = nextSeed(this.#seed);
-    this.#seedUsed = false;
+    this.#enter({ type: 'scene', change: 'stage' }, NEW_RUN, createGame(this.#stage.gold, this.#stage.field), null);
   }
 
   togglePause(): void {
@@ -332,9 +327,6 @@ export class GameSession {
     const after = stepBattle(before);
     this.#battle = after;
     if (after.outcome !== 'fighting') this.#aiming = null;
-    if (after.outcome === 'victory' && this.isLastWave) {
-      this.#records.set(this.#stage.id, Math.max(after.castleHp, this.#records.get(this.#stage.id) ?? 0));
-    }
     if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome || charging !== this.charging) {
       this.#emit({ type: 'battle' });
     } else if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) {

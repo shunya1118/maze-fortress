@@ -14,10 +14,10 @@
           <span class="stat-label">城のHP</span>
           <span class="stat-value"><i class="heart" aria-hidden="true">♥</i><b id="castle-hp"></b></span>
         </div>
-        <button type="button" id="stages" class="stat" aria-expanded="false" aria-controls="stage-sheet">
+        <div id="stages" class="stat">
           <span class="stat-label" id="stage-name"></span>
           <span class="stat-value"><small>Wave</small><b id="wave"></b><small id="wave-total"></small></span>
-        </button>
+        </div>
         <div class="stat">
           <span class="stat-label">資金</span>
           <span class="stat-value"><i class="coin" aria-hidden="true"></i><b id="gold"></b><small>G</small></span>
@@ -46,13 +46,6 @@
           <p id="result-title" aria-hidden="true"></p>
           <div id="rewards" class="rewards" role="group" aria-label="報酬を1つ選ぶ"></div>
           <p id="seed" class="seed"></p>
-        </div>
-        <div id="stage-sheet" class="sheet" role="dialog" aria-labelledby="stage-title" hidden>
-          <div class="sheet-head">
-            <h2 id="stage-title">庭を選ぶ</h2>
-            <button type="button" id="stage-close">閉じる</button>
-          </div>
-          <div id="stage-list" class="sheet-list"></div>
         </div>
         <div id="enemy-sheet" class="sheet" role="dialog" aria-labelledby="enemy-title" hidden>
           <div class="sheet-head">
@@ -88,7 +81,7 @@
         </div>
         <div class="controls" data-phase="result">
           <button type="button" id="continue">もう一度<small>同じ配置でWave 1から</small></button>
-          <button type="button" id="choose" class="primary">庭を選ぶ</button>
+          <button type="button" id="forward" class="primary"></button>
         </div>
       </footer>
     </main>

@@ -2,6 +2,7 @@ import type { EnemyKind } from '../core/battle';
 import type { Facilities, FacilityKind } from '../core/facility';
 import { OPEN_FIELD, cellAt, cellIndex, isInside, type Cell } from '../core/grid';
 import { cellCenter, type BoardLayout } from './boardLayout';
+import type { StageTheme } from './stageTheme';
 
 type Context = CanvasRenderingContext2D;
 
@@ -28,9 +29,10 @@ export function drawBoard(
   layout: BoardLayout,
   facilities: Facilities,
   path: readonly Cell[],
+  theme: StageTheme,
 ): void {
   ctx.clearRect(0, 0, layout.width, layout.height);
-  drawMeadow(ctx, layout);
+  drawMeadow(ctx, layout, theme);
   for (const index of layout.field.beds) drawBed(ctx, layout, cellAt(index));
   drawRoad(ctx, layout, path);
   drawGrid(ctx, layout);
@@ -44,10 +46,10 @@ export function drawBoard(
   }
 }
 
-function drawMeadow(ctx: Context, layout: BoardLayout): void {
+function drawMeadow(ctx: Context, layout: BoardLayout, theme: StageTheme): void {
   const { width, height, left, top, cellSize: s, field } = layout;
   const random = decorationRandom();
-  ctx.fillStyle = '#9cbd62';
+  ctx.fillStyle = theme.ground;
   ctx.fillRect(0, 0, width, height);
 
   // 水彩のにじみ。
@@ -55,7 +57,7 @@ function drawMeadow(ctx: Context, layout: BoardLayout): void {
     const x = random() * width;
     const y = random() * height;
     const r = s * (1 + random() * 2.5);
-    const color = random() < 0.5 ? '232, 230, 140' : '110, 160, 78';
+    const color = theme.washes[random() < 0.5 ? 0 : 1];
     const wash = ctx.createRadialGradient(x, y, 0, x, y, r);
     wash.addColorStop(0, `rgba(${color}, 0.3)`);
     wash.addColorStop(1, `rgba(${color}, 0)`);
@@ -64,7 +66,7 @@ function drawMeadow(ctx: Context, layout: BoardLayout): void {
   }
 
   // 建設できる範囲を明るくする。
-  ctx.fillStyle = 'rgba(250, 247, 196, 0.3)';
+  ctx.fillStyle = theme.field;
   ctx.fillRect(left, top, field.cols * s, field.rows * s);
 
   // 茂みと花は盤外だけに置く。
@@ -73,10 +75,10 @@ function drawMeadow(ctx: Context, layout: BoardLayout): void {
     const nearEdge = random() * Math.max(left - s * 0.15, 0);
     const x = random() < 0.5 ? nearEdge : width - nearEdge;
     const r = s * (0.14 + random() * 0.2);
-    ctx.fillStyle = ['#5f9147', '#74a552', '#4f7f41'][i % 3]!;
+    ctx.fillStyle = theme.bushes[i % 3]!;
     circle(ctx, x, y, r);
     if (i % 3 === 0) {
-      ctx.fillStyle = i % 2 === 0 ? '#fffbea' : '#f3b3bb';
+      ctx.fillStyle = theme.flowers[i % 2 === 0 ? 0 : 1];
       for (let petal = 0; petal < 5; petal++) {
         const angle = (petal * Math.PI * 2) / 5;
         circle(ctx, x + Math.cos(angle) * s * 0.07, y + Math.sin(angle) * s * 0.07, s * 0.05);

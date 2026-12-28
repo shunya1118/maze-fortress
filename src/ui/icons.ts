@@ -2,16 +2,14 @@ import type { EnemyKind } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
 import { drawEnemy, drawFacility } from '../game/boardArt';
 
-/** 盤面と同じ絵を、ボタンや説明に出す。size と height は画面上の大きさ。 */
-export function icon(
-  size: number, draw: (ctx: CanvasRenderingContext2D, pixels: number) => void, height = size,
-): HTMLCanvasElement {
+/** 盤面と同じ絵を、ボタンや説明に出す。size は画面上の大きさ。 */
+function icon(size: number, draw: (ctx: CanvasRenderingContext2D, pixels: number) => void): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const pixels = Math.round(size * (window.devicePixelRatio || 1));
   canvas.width = pixels;
-  canvas.height = Math.round((pixels * height) / size);
+  canvas.height = pixels;
   canvas.style.width = `${size}px`;
-  canvas.style.height = `${height}px`;
+  canvas.style.height = `${size}px`;
   canvas.setAttribute('aria-hidden', 'true');
   const ctx = canvas.getContext('2d');
   if (ctx) draw(ctx, pixels);

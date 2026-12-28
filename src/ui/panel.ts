@@ -6,16 +6,17 @@ import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import {
-  FACILITY_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, spellCost, toolMessage, type Message,
+  FACILITY_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, spellCost, stageMessage, stageNumber, toolMessage, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
-import { mountStageSheet } from './stageSheet';
 
 /** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
 const PASSING_MS = 2000;
+/** 開いた直後に、ステージの説明を出しておく時間。 */
+const STAGE_MESSAGE_MS = 4000;
 
 /** 狭いボタンに収まる名前。 */
 const SHORT_NAME: Readonly<Record<FacilityKind, string>> = {
@@ -33,9 +34,7 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 }
 
 /** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。 */
-export function mountPanel(
-  session: GameSession, { chooseStage, cover }: { readonly chooseStage: boolean; readonly cover: BoardCover },
-): void {
+export function mountPanel(session: GameSession, cover: BoardCover): void {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
   const button = (id: string) => element(id, HTMLButtonElement);
@@ -76,10 +75,7 @@ export function mountPanel(
     text('castle-hp').textContent = String(session.castleHp);
     text('wave').textContent = String(session.waveNumber);
     text('wave-total').textContent = `/${session.stage.waves.length}`;
-    // 戦闘中に選び直すと進行を失うので、建設中と決着後だけ押せる。
-    const selectable = phase === 'build' || phase === 'result';
-    button('stages').disabled = !selectable;
-    text('stage-name').textContent = `${session.stage.name}${selectable ? ' ▾' : ''}`;
+    text('stage-name').textContent = `ステージ${stageNumber(session)}`;
     text('gold').textContent = String(state.gold + session.earnedGold);
     text('steps').textContent = String(steps);
     text('delta').textContent = change === null ? 'なし' : formatDelta(change);
@@ -104,7 +100,7 @@ export function mountPanel(
     const terrain = `${rocks.size ? `岩${rocks.size}個、` : ''}${beds.size ? `花壇${beds.size}マス、` : ''}`;
     text('board').setAttribute(
       'aria-label',
-      `${session.stage.name}の盤面。${terrain}石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基、氷結塔${count('frost')}基${specials}、入口から城まで${steps}歩`,
+      `ステージ${stageNumber(session)}、${session.stage.name}の盤面。${terrain}石壁${count('wall')}個、弓塔${count('archer')}基、砲塔${count('cannon')}基、氷結塔${count('frost')}基${specials}、入口から城まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';
@@ -127,8 +123,13 @@ export function mountPanel(
 
     const won = battle.outcome === 'victory';
     title.textContent = !won ? '敗北…' : phase === 'reward'
-      ? `Wave ${session.waveNumber} 防衛成功！ 報酬を選ぶ` : '城を守り切った！';
+      ? `Wave ${session.waveNumber} 防衛成功！ 報酬を選ぶ` : session.nextStage ? `ステージ${stageNumber(session)} クリア！` : '全ステージ クリア！';
     overlay.dataset.outcome = battle.outcome;
+    // 勝ったら次へ、負けたらもう一度を目立たせる。
+    const forward = button('forward');
+    forward.hidden = !session.cleared;
+    forward.textContent = session.nextStage ? '次のステージへ' : 'ステージ1から';
+    button('continue').classList.toggle('primary', !session.cleared);
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };
 
@@ -169,6 +170,7 @@ export function mountPanel(
     node.addEventListener('click', () => session.toggleAim(kind));
   }
   button('continue').addEventListener('click', () => session.retry());
+  button('forward').addEventListener('click', () => session.advanceStage());
 
   // 各ボタンに届く前に止めるため、パネルと報酬の全体で先に受け取る。
   const guard = new PhaseGuard();
@@ -199,12 +201,7 @@ export function mountPanel(
     close: button('enemy-close'), title: text('enemy-title'),
   }, cover);
 
-  const stages = mountStageSheet(session, {
-    opener: button('stages'), sheet: text('stage-sheet'), list: text('stage-list'), close: button('stage-close'),
-  }, cover);
-  button('choose').addEventListener('click', () => button('stages').click());
-
   render();
-  show({ text: toolMessage(session.state, session.tool), rejected: false });
-  stages.setOpen(chooseStage);
+  show({ text: stageMessage(session), rejected: false });
+  passing = window.setTimeout(() => show({ text: toolMessage(session.state, session.tool), rejected: false }), STAGE_MESSAGE_MS);
 }

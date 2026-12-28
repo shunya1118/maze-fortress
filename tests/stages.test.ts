@@ -6,7 +6,6 @@ import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellAt, cellIndex, isInside, lineCells,
 import { NO_FACILITIES } from '../src/core/facility';
 import { findPath, stepCount } from '../src/core/path';
 import { nextSeed } from '../src/core/random';
-import { rewardOffers } from '../src/core/rewards';
 import { GameSession } from '../src/core/session';
 import { STAGES, parseField, type Stage, type StageId } from '../src/core/stages';
 import { WAVES } from '../src/core/waves';
@@ -14,6 +13,7 @@ import { cellCenter, computeBoardLayout, pointToCell } from '../src/game/boardLa
 import { previewMarks } from '../src/game/previewMarks';
 import { TapGesture, type PointerInput } from '../src/game/tapGesture';
 import { previewReason, rejectMessage } from '../src/ui/messages';
+import { SavedStage } from '../src/ui/savedStage';
 import { at, mustApply, row, seededRandom } from './helpers';
 
 const stageOf = (id: StageId): Stage => STAGES.find((stage) => stage.id === id)!;
@@ -231,7 +231,7 @@ describe('難しさ', () => {
       if (wave < 4) reward(session);
     });
     expect([session.phase, session.battle?.outcome]).toEqual(['result', 'victory']);
-    expect(session.recordOf(id)).toBe(session.castleHp);
+    expect(session.cleared).toBe(true);
   });
 
   it.each(STAGES)('$name：何も建てなければ負ける', (stage) => {
@@ -240,7 +240,7 @@ describe('難しさ', () => {
       fight(session);
       if (session.phase === 'reward') reward(session);
     }
-    expect([session.battle?.outcome, session.recordOf(stage.id)]).toEqual(['defeat', undefined]);
+    expect([session.battle?.outcome, session.cleared]).toEqual(['defeat', false]);
   });
 
   it('岩の庭は、岩を使うと同じ道のりを安く作れる', () => {
@@ -260,110 +260,289 @@ describe('難しさ', () => {
   });
 });
 
-/** 入口の右隣の列に弓塔を並べ、Wave 1を守って報酬選びまで進める。 */
-function defend(session: GameSession): void {
-  const x = session.state.field.entrance.x + 1;
-  for (let y = 2; y <= 7; y++) session.dispatch({ type: 'build', facility: 'archer', cell: at(x, y) });
-  fight(session);
-  // 負けると候補が空になり、比べても違いが分からない。
-  expect(session.phase).toBe('reward');
-  expect(session.offers).toHaveLength(3);
+/** 弓塔を並べ、魔法なしで全Waveを守り切る。 */
+function clear(session: GameSession): void {
+  const { id } = session.stage;
+  if (id === 'open') throw new Error('広い庭の配置は用意していない');
+  WINNING[id].forEach((map, wave) => {
+    rebuild(session, map);
+    fight(session);
+    if (wave < 4) reward(session);
+  });
+  expect(session.cleared).toBe(true);
 }
 
-describe('ステージの切り替え', () => {
-  it.each(STAGES)('P2-3: 出撃前に$nameを選んでも、URLで直接開いても、同じ番号なら同じ報酬が出る', (stage) => {
-    const offersOf = (session: GameSession) => {
-      defend(session);
-      return [session.seed, session.offers];
-    };
-    const direct = new GameSession(createGame(stage.gold, stage.field), 84, stage);
-    const listed = start(STAGES[0]!, 84);
-    // 別の庭を経由しても、試しに建てても、出撃するまでは番号を使っていない。
-    listed.enterStage(stageOf('beds'));
-    listed.tapCell(at(0, 1));
-    listed.enterStage(stage);
-    expect(offersOf(listed)).toEqual(offersOf(direct));
-    expect(direct.seed).toBe(84);
+describe('ステージの進み方', () => {
+  it('小さな庭、広い庭、岩の庭、花壇の庭の順に進む', () => {
+    expect(STAGES.map(({ id }) => id)).toEqual(['small', 'open', 'rocks', 'beds']);
+    expect(STAGES.map((stage) => start(stage).nextStage?.id)).toEqual(['open', 'rocks', 'beds', undefined]);
   });
 
-  it('番号は、出撃して使ったときだけ1つ進む。やり直しを挟んでも、直接移っても同じ', () => {
-    const played = (leave: (session: GameSession) => void) => {
-      const session = start(stageOf('open'), 84);
-      session.startBattle();
-      leave(session);
-      session.enterStage(stageOf('beds'));
-      session.enterStage(stageOf('small'));
-      const { seed } = session;
-      defend(session);
-      return [seed, session.offers];
-    };
-    const lose = (session: GameSession) => {
-      while (session.phase === 'battle') session.tickBattle();
-      expect(session.battle?.outcome).toBe('defeat');
-    };
-    const next = nextSeed(84);
-    const expected = [next, rewardOffers(next, 0)];
-    expect(played(lose)).toEqual(expected);
-    expect(played((session) => { lose(session); session.retry(); })).toEqual(expected);
-    expect(played((session) => { session.togglePause(); session.retry(); })).toEqual(expected);
-    // やり直した後にもう一度出撃すれば、その番号も使ったことになる。
-    const twice = played((session) => { lose(session); session.retry(); session.startBattle(); lose(session); });
-    expect(twice).toEqual([nextSeed(next), rewardOffers(nextSeed(next), 0)]);
-  });
-
-  it('配置、資金、報酬、HP、MPを持ち越さず、選んだ庭のWave 1から始まる', () => {
+  it('クリアすると、配置、資金、報酬、HP、MPを持ち越さず、次のステージのWave 1から始まる', () => {
     const session = start(stageOf('small'));
-    rebuild(session, WINNING.small[0]!);
-    fight(session);
-    reward(session);
-    expect(session.inProgress).toBe(true);
+    clear(session);
     const { seed } = session;
     const changes: string[] = [];
     session.subscribe((event) => event.type === 'scene' && changes.push(event.change));
-    session.enterStage(stageOf('rocks'));
-    const { field, gold } = stageOf('rocks');
+    session.advanceStage();
+    const { field, gold } = stageOf('open');
     expect(session.state).toEqual(createGame(gold, field));
-    expect([session.stage.id, session.waveNumber, session.castleHp, session.mana, session.phase, session.inProgress])
-      .toEqual(['rocks', 1, 20, 50, 'build', false]);
-    expect(session.stats).toEqual(start(stageOf('rocks')).stats);
-    expect(session.seed).not.toBe(seed);
-    expect(changes).toEqual(['stage']);
-    // 前の庭の出撃時の配置へは戻れない。
+    expect([session.stage.id, session.waveNumber, session.castleHp, session.mana, session.phase, session.cleared])
+      .toEqual(['open', 1, 20, 50, 'build', false]);
+    expect(session.stats).toEqual(start(stageOf('open')).stats);
+    expect(session.seed).toBe(nextSeed(seed));
+    // 続けて呼ばれても、ステージを飛ばさない。前のステージの配置へも戻れない。
+    session.advanceStage();
     session.retry();
-    expect(session.state.field).toBe(field);
+    expect([session.stage.id, changes]).toEqual(['open', ['stage']]);
   });
 
-  it('戦闘中と報酬選びの間は切り替わらない', () => {
+  it('最後のステージをクリアすると、最初のステージに戻る', () => {
+    const session = start(stageOf('beds'));
+    clear(session);
+    expect(session.nextStage).toBeNull();
+    session.advanceStage();
+    expect(session.stage.id).toBe('small');
+  });
+
+  it('建設中、戦闘中、報酬選びの間、敗北した後は進めない', () => {
     const session = start(stageOf('small'));
+    const stay = (phase: string) => {
+      session.advanceStage();
+      expect([session.stage.id, session.phase]).toEqual(['small', phase]);
+    };
+    stay('build');
     rebuild(session, WINNING.small[0]!);
     session.startBattle();
-    session.enterStage(stageOf('beds'));
-    expect([session.stage.id, session.phase]).toEqual(['small', 'battle']);
+    stay('battle');
     while (session.phase === 'battle') session.tickBattle();
-    session.enterStage(stageOf('beds'));
-    expect([session.stage.id, session.phase]).toEqual(['small', 'reward']);
+    stay('reward');
+    const lost = start(stageOf('small'));
+    while (lost.phase !== 'result') {
+      fight(lost);
+      if (lost.phase === 'reward') reward(lost);
+    }
+    lost.advanceStage();
+    expect([lost.stage.id, lost.phase]).toEqual(['small', 'result']);
   });
 
-  it('何もしていなければ確認は要らず、1つでも建てると要る。負けた後は要らない', () => {
-    const session = start(stageOf('small'));
-    expect(session.inProgress).toBe(false);
-    session.tapCell(at(0, 0));
-    expect(session.inProgress).toBe(true);
-    session.dispatch({ type: 'undo' });
-    expect(session.inProgress).toBe(false);
+  it('クリアした後に「もう一度」を選ぶと、同じステージのWave 1に戻る', () => {
+    const session = start(stageOf('rocks'));
+    clear(session);
+    session.retry();
+    expect([session.stage.id, session.waveNumber, session.phase]).toEqual(['rocks', 1, 'build']);
+  });
+
+  it('P2-2: 続けてやり直しても1回分だけ戻り、番号も、建て直した配置もそのまま残る', () => {
+    const session = start(stageOf('open'), 84);
+    const lose = () => {
+      session.startBattle();
+      while (session.phase === 'battle') session.tickBattle();
+    };
+    lose();
+    const changes: string[] = [];
+    session.subscribe((event) => event.type === 'scene' && changes.push(event.change));
+    session.retry();
+    session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
+    const { state } = session;
+    session.retry();
+    expect([session.seed, changes]).toEqual([nextSeed(84), ['retry']]);
+    expect(session.state).toBe(state);
+    // 再び出撃した後は、その配置でやり直せる。
+    lose();
+    session.retry();
+    expect([session.seed, session.state]).toEqual([nextSeed(nextSeed(84)), state]);
+  });
+
+  it('特殊壁を選んだまま進むと石壁に戻り、ほかの選択は保つ', () => {
+    for (const [tool, expected] of [['thorn', 'wall'], ['cannon', 'cannon'], ['remove', 'remove']] as const) {
+      const session = start(stageOf('small'));
+      clear(session);
+      session.setTool(tool);
+      session.advanceStage();
+      expect(session.tool).toBe(expected);
+    }
+  });
+});
+
+describe('進んだステージの保存', () => {
+  /** 複数のタブが共有する保存先。書き込みの順番も残す。 */
+  function memory(initial: string | null = null) {
+    let value = initial;
+    const writes: string[] = [];
+    const store = { getItem: () => value, setItem: (_: string, next: string) => { value = next; writes.push(next); } };
+    return { writes, value: () => value, store: () => store };
+  }
+  /** 保存されたステージから開いた1つのタブ。 */
+  function open(shared: { store: () => Pick<Storage, 'getItem' | 'setItem'> }): GameSession {
+    const saved = new SavedStage(shared.store);
+    const session = start(saved.load());
+    saved.follow(session);
+    return session;
+  }
+  /** 負けない盤面にして、今のステージを終わりまで進める。 */
+  function win(session: GameSession): void {
+    const { cols, rows } = session.state.field;
     while (session.phase !== 'result') {
+      const cells = Array.from({ length: cols * rows }, (_, i) => at(i % cols, Math.floor(i / cols)));
+      // 決着までの速さは確かめたいことではないので、資金を足して塔で囲む。
+      Object.assign(session.state, { gold: 100_000 });
+      for (const cell of cells) {
+        if (!session.state.path.some((step) => step.x === cell.x && step.y === cell.y)) {
+          session.dispatch({ type: 'build', facility: 'archer', cell });
+        }
+      }
       fight(session);
       if (session.phase === 'reward') reward(session);
     }
-    expect(session.inProgress).toBe(false);
+    expect(session.cleared).toBe(true);
+  }
+  const winAndGo = (session: GameSession) => { win(session); session.advanceStage(); };
+
+  it('保存したステージから始まる。記録がないか、知らない名前なら最初から', () => {
+    for (const [value, id] of [[null, 'small'], ['1:rocks', 'rocks'], ['12:beds', 'beds'], ['1:unknown', 'small'], ['rocks', 'small'], ['', 'small']] as const) {
+      expect(new SavedStage(memory(value).store).load().id).toBe(id);
+    }
   });
 
-  it('特殊壁を選んだまま移ると石壁に戻り、ほかの選択は保つ', () => {
-    for (const [tool, expected] of [['thorn', 'wall'], ['cannon', 'cannon'], ['remove', 'remove']] as const) {
-      const session = start(stageOf('open'));
-      session.setTool(tool);
-      session.enterStage(stageOf('beds'));
-      expect(session.tool).toBe(expected);
+  it('クリアするたびに次のステージを1回だけ保存し、最後の後は最初に戻る', () => {
+    const shared = memory();
+    const session = open(shared);
+    for (let i = 0; i < 4; i++) winAndGo(session);
+    expect(shared.writes).toEqual(['1:open', '1:rocks', '1:beds', '2:small']);
+    winAndGo(session);
+    expect(shared.value()).toBe('2:open');
+  });
+
+  it('負けたときは保存せず、クリア後にやり直しても記録は戻らない', () => {
+    const shared = memory('1:open');
+    const session = open(shared);
+    session.startBattle();
+    while (session.phase === 'battle') session.tickBattle();
+    expect([session.cleared, shared.writes]).toEqual([false, []]);
+    session.retry();
+    win(session);
+    session.retry();
+    expect(shared.value()).toBe('1:rocks');
+    win(session);
+    expect(shared.value()).toBe('1:rocks');
+  });
+
+  it('P2-1: 古いタブでクリアしても、別のタブで進めた記録を戻さない', () => {
+    const shared = memory();
+    const [a, b] = [open(shared), open(shared)];
+    winAndGo(a);
+    winAndGo(a);
+    expect(shared.value()).toBe('1:rocks');
+    winAndGo(b);
+    expect(shared.value()).toBe('1:rocks');
+    // 追い付くまでは待ち、追い越したら、また保存する。
+    winAndGo(b);
+    winAndGo(b);
+    expect(shared.value()).toBe('1:beds');
+  });
+
+  it('P2-3: 別のタブに追い付いた後は、次の周も続けて保存する', () => {
+    const shared = memory();
+    const a = open(shared);
+    winAndGo(a);
+    winAndGo(a);
+    const b = open(shared);
+    winAndGo(a);
+    const reopened = () => new SavedStage(shared.store).load().id;
+    expect(reopened()).toBe('beds');
+    winAndGo(b);
+    expect(reopened()).toBe('beds');
+    for (const id of ['small', 'open', 'rocks']) {
+      winAndGo(b);
+      expect(reopened()).toBe(id);
     }
+  });
+
+  it('P2-4: 書き込みが1回失敗しても、次のクリアからまた保存する', () => {
+    const shared = memory();
+    const session = open(shared);
+    winAndGo(session);
+    winAndGo(session);
+    let broken = true;
+    const { setItem } = shared.store();
+    shared.store().setItem = (key, value) => {
+      if (broken) throw new Error('書き込めない');
+      setItem(key, value);
+    };
+    winAndGo(session);
+    broken = false;
+    const reopened = () => new SavedStage(shared.store).load().id;
+    expect(reopened()).toBe('rocks');
+    winAndGo(session);
+    expect(reopened()).toBe('small');
+    winAndGo(session);
+    expect(reopened()).toBe('open');
+  });
+
+  it('前の周に残ったタブでクリアしても、次の周の記録を戻さない', () => {
+    const shared = memory();
+    const first = open(shared);
+    winAndGo(first);
+    winAndGo(first);
+    const [a, b] = [open(shared), open(shared)];
+    for (let i = 0; i < 3; i++) winAndGo(b);
+    const reopened = () => new SavedStage(shared.store).load().id;
+    expect(reopened()).toBe('open');
+    winAndGo(a);
+    winAndGo(a);
+    expect(reopened()).toBe('open');
+    // 開き直しても、何周目かを引き継ぐ。
+    winAndGo(open(shared));
+    expect(reopened()).toBe('rocks');
+  });
+
+  it('P2-5: 保存の前に記録を読めなかったら、その回は書かずに今の記録を残す', () => {
+    const shared = memory('1:rocks');
+    const [a, b] = [open(shared), open(shared)];
+    for (let i = 0; i < 3; i++) winAndGo(b);
+    expect(shared.value()).toBe('2:open');
+    const store = shared.store();
+    const { getItem, setItem } = store;
+    let writes = 0;
+    store.setItem = (key, value) => {
+      writes++;
+      setItem(key, value);
+    };
+    store.getItem = () => {
+      throw new Error('読めない');
+    };
+    winAndGo(a);
+    expect(writes).toBe(0);
+    store.getItem = getItem;
+    expect(shared.value()).toBe('2:open');
+    // 読めるようになった後は、記録を追い越したところからまた保存する。
+    for (let i = 0; i < 3; i++) winAndGo(a);
+    expect(shared.value()).toBe('2:rocks');
+  });
+
+  it('P2-7: 0周目の記録は使わず、大きな周でも書いた記録を読み戻せる', () => {
+    for (const broken of ['0:rocks', '000:rocks', '01:rocks', '-1:rocks', '1.5:rocks', `${'9'.repeat(400)}:rocks`]) {
+      const shared = memory(broken);
+      const session = open(shared);
+      expect(session.stage.id, broken).toBe('small');
+      winAndGo(session);
+      expect(shared.value(), broken).toBe('1:open');
+    }
+    const shared = memory('999999:beds');
+    const session = open(shared);
+    winAndGo(session);
+    winAndGo(session);
+    expect(shared.value()).toBe('1000000:open');
+    const reopened = open(shared);
+    expect(reopened.stage.id).toBe('open');
+    winAndGo(reopened);
+    expect(shared.value()).toBe('1000000:rocks');
+  });
+
+  it('保存を使えない端末でも、最初のステージから続けて遊べる', () => {
+    const session = open({ store: () => { throw new Error('使えない'); } });
+    winAndGo(session);
+    expect(session.stage.id).toBe('open');
   });
 });

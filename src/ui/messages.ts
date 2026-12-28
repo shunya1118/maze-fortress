@@ -6,6 +6,7 @@ import { canAfford, type Action, type GameState, type RejectReason } from '../co
 import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
 import { REWARDS, type RewardId } from '../core/rewards';
+import { STAGES } from '../core/stages';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
 import { ENEMY_NAME, ENEMY_ORDER, describeEnemies } from './enemyGuide';
 
@@ -183,6 +184,14 @@ function nextWave({ stage: { waves }, waveNumber }: GameSession): string {
   return `${wave.spawns.length}体${fresh ? `（${fresh}）` : ''}`;
 }
 
+export function stageNumber({ stage }: GameSession): number {
+  return STAGES.indexOf(stage) + 1;
+}
+
+export function stageMessage(session: GameSession): string {
+  return `ステージ${stageNumber(session)} ${session.stage.name}：${session.stage.hint}`;
+}
+
 function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type: 'scene' }>): string {
   const { waveNumber, wave } = session;
   switch (event.change) {
@@ -191,7 +200,7 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
     case 'next':
       return `${describeReward(event.reward, session.stats).name}！ 次は${nextWave(session)}`;
     case 'stage':
-      return `${session.stage.name}：${session.stage.hint}`;
+      return stageMessage(session);
     case 'retry':
       return 'Wave 1に戻りました。配置は残っています';
   }

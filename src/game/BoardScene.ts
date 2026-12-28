@@ -10,6 +10,7 @@ import { BattleView, SPELL_COLOR } from './BattleView';
 import { drawBoard } from './boardArt';
 import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, type BoardLayout, type Point } from './boardLayout';
 import { previewMarks } from './previewMarks';
+import { STAGE_THEME } from './stageTheme';
 import { besideColumn, tagRow } from './tagPosition';
 import { TapGesture, type PointerInput } from './tapGesture';
 
@@ -238,7 +239,7 @@ export class BoardScene extends Phaser.Scene {
   #redrawBoard(): void {
     const texture = this.#texture();
     const { facilities, path } = this.#session.state;
-    drawBoard(texture.context, this.#layout, facilities, path);
+    drawBoard(texture.context, this.#layout, facilities, path, STAGE_THEME[this.#session.stage.id]);
     texture.refresh();
   }
 
