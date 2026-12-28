@@ -1,13 +1,16 @@
 import type { SpellKind } from '../core/battle';
 import {
-  isSpecialWall, isTower, ownedSpecialWalls, type FacilityKind, type SpecialWall, type TowerKind,
+  SPECIAL_WALLS, TOWERS, isSpecialWall, ownedSpecialWalls, type FacilityKind,
 } from '../core/facility';
+import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { WAVES } from '../core/waves';
 import {
-  FACILITY_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, nextFacility, priceLabel, spellCost, toolMessage, type Message,
+  FACILITY_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, spellCost, toolMessage, type Message,
 } from './messages';
+import { mountEnemySheet } from './enemySheet';
+import { facilityIcon, removeIcon } from './icons';
 import { PhaseGuard } from './phaseGuard';
 
 /** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
@@ -17,6 +20,10 @@ const PASSING_MS = 2000;
 const SHORT_NAME: Readonly<Record<FacilityKind, string>> = {
   ...FACILITY_NAME, frost: '氷塔', thorn: '棘壁', ice: '氷壁', magic: '魔壁',
 };
+
+/** ボタンを並べる順。特殊壁は、手に入れるまで隠しておく。 */
+const TOOLS: readonly Tool[] = ['wall', ...TOWERS, ...SPECIAL_WALLS, 'remove'];
+const TOOL_ICON_SIZE = 22;
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -41,21 +48,21 @@ export function mountPanel(session: GameSession): void {
     ['blizzard', button('spell-blizzard')],
     ['tornado', button('spell-tornado')],
   ];
-  const toolButtons = {
-    wall: button('tool-wall'),
-    remove: button('tool-remove'),
-  };
-  const special = button('tool-special');
-  /** 特殊壁のボタンが受け持っている種類。最後に選んだか、もらったもの。 */
-  let specialKind: SpecialWall = 'thorn';
-  const tower = button('tool-tower');
-  /** 塔のボタンが受け持っている種類。最後に選んだもの。 */
-  let towerKind: TowerKind = 'archer';
-  const showKind = (node: HTMLButtonElement, kind: FacilityKind) => {
-    node.setAttribute('aria-pressed', String(kind === session.tool));
-    node.querySelector('span')!.textContent = SHORT_NAME[kind];
-    node.querySelector('small')!.textContent = priceLabel(session.state, kind);
-  };
+  const toolButtons = TOOLS.map((tool) => {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.id = `tool-${tool}`;
+    const label = document.createElement('small');
+    if (tool === 'remove') {
+      label.textContent = '返却';
+      node.append(removeIcon(TOOL_ICON_SIZE), '撤去', label);
+    } else {
+      node.append(facilityIcon(tool, TOOL_ICON_SIZE), SHORT_NAME[tool], label);
+    }
+    node.addEventListener('click', () => session.setTool(tool));
+    return { tool, node, label };
+  });
+  text('tools').append(...toolButtons.map(({ node }) => node));
 
   const render = () => {
     const { state, tool, battle, phase } = session;
@@ -72,20 +79,16 @@ export function mountPanel(session: GameSession): void {
     deltaBox.classList.toggle('longer', change !== null && change > 0);
     deltaBox.classList.toggle('shorter', change !== null && change < 0);
     button('undo').disabled = state.history.length === 0;
-    for (const [key, node] of Object.entries(toolButtons)) {
-      node.setAttribute('aria-pressed', String(key === tool));
-      if (key !== 'remove') node.querySelector('small')!.textContent = priceLabel(state, key as FacilityKind);
-    }
-
-    // 特殊壁は、報酬でもらった後だけ選べる。種類が増えても押しやすい幅を保つため、1つのボタンで切り替える。
     const owned = ownedSpecialWalls(state.facilities, state.stock);
-    if (isSpecialWall(tool)) specialKind = tool;
-    else if (!owned.includes(specialKind)) specialKind = owned[0] ?? specialKind;
-    special.hidden = owned.length === 0;
-    special.classList.toggle('switchable', owned.length > 1);
-    showKind(special, specialKind);
-    if (isTower(tool)) towerKind = tool;
-    showKind(tower, towerKind);
+    for (const { tool: kind, node, label } of toolButtons) {
+      node.setAttribute('aria-pressed', String(kind === tool));
+      if (kind === 'remove') continue;
+      node.hidden = isSpecialWall(kind) && !owned.includes(kind);
+      label.textContent = priceLabel(state, kind);
+      node.setAttribute('aria-label', `${FACILITY_NAME[kind]} ${label.textContent}`);
+      // 押すと特徴と理由を出せるように、買えなくても無効にはしない。
+      node.classList.toggle('short', !canAfford(state, kind));
+    }
 
     const count = (kind: FacilityKind) => [...state.facilities.values()].filter((k) => k === kind).length;
     const specials = owned.map((kind) => `、${FACILITY_NAME[kind]}${count(kind)}個`).join('');
@@ -101,7 +104,7 @@ export function mountPanel(session: GameSession): void {
     button('pause').textContent = session.paused ? '再開' : '停止';
     button('pause').classList.toggle('primary', session.paused);
     restart.disabled = !session.paused;
-    restart.querySelector('small')!.textContent = session.paused ? 'W1へ' : '停止中に';
+    restart.querySelector('small')!.textContent = session.paused ? 'Wave 1へ' : '停止中に押せます';
     const fast = session.speed === 2;
     speed.setAttribute('aria-pressed', String(fast));
     speed.querySelector('small')!.textContent = fast ? 'オン' : 'オフ';
@@ -145,14 +148,6 @@ export function mountPanel(session: GameSession): void {
     message.classList.toggle('rejected', rejected);
   };
 
-  for (const [key, node] of Object.entries(toolButtons)) {
-    node.addEventListener('click', () => session.setTool(key as Tool));
-  }
-  /** 1回目で選び、もう一度押すと次の種類に切り替える。 */
-  const select = (kind: FacilityKind) =>
-    session.setTool(session.tool === kind ? nextFacility(session.state, kind) : kind);
-  tower.addEventListener('click', () => select(towerKind));
-  special.addEventListener('click', () => select(specialKind));
   button('undo').addEventListener('click', () => session.dispatch({ type: 'undo' }));
   button('reset').addEventListener('click', () => session.dispatch({ type: 'reset' }));
   button('start').addEventListener('click', () => session.startBattle());
@@ -179,7 +174,6 @@ export function mountPanel(session: GameSession): void {
 
   session.subscribe((event) => {
     const phase = app.dataset.phase;
-    if (event.type === 'scene' && event.change === 'next' && isSpecialWall(event.reward)) specialKind = event.reward;
     render();
     if (app.dataset.phase !== phase) guard.phaseChanged(performance.now());
     // MPの数値だけの変化では、読んでいる文を消さない。
@@ -188,6 +182,11 @@ export function mountPanel(session: GameSession): void {
     if (isPassing(session, event)) {
       passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), PASSING_MS);
     }
+  });
+
+  mountEnemySheet(session, {
+    opener: button('enemies'), sheet: text('enemy-sheet'), list: text('enemy-list'),
+    close: button('enemy-close'), title: text('enemy-title'), board: text('board'),
   });
 
   text('wave-total').textContent = `/${WAVES.length}`;

@@ -1,0 +1,57 @@
+import { ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, type EnemyKind, type Wave } from '../core/battle';
+
+export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
+  boar: '鎧イノシシ', goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム', orc: 'オーク',
+};
+
+/** 並べる順。ボスを先頭にする。 */
+export const ENEMY_ORDER = Object.keys(ENEMY_NAME) as readonly EnemyKind[];
+
+const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
+  boar: { feature: 'HPが半分になると突進し、最後まで速いまま', tip: '突進したら、ブリザードで止めて攻撃を当てる' },
+  goblin: { feature: '基準になる、ふつうの敵', tip: '道を折り返し、塔の前を何度も通らせる' },
+  wolf: { feature: '前の敵を追い抜いて、先に城へ向かう', tip: '氷結塔や氷の壁で遅くする' },
+  slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: '砲塔やメテオで、まとめて攻撃する' },
+  orc: { feature: 'HPが高く、城へのダメージも大きい', tip: '道を長くして、塔の攻撃を長く当てる' },
+};
+
+export interface EnemyInfo {
+  readonly kind: EnemyKind;
+  readonly name: string;
+  readonly boss: boolean;
+  readonly count: number;
+  readonly hp: number;
+  /** ゴブリンと比べた速さ。色や数字だけに頼らず伝える。 */
+  readonly pace: '遅い' | '普通' | '速い';
+  /** 1秒に進むマス。 */
+  readonly speed: number;
+  /** ボスだけが持つ、突進中の速さ。 */
+  readonly chargeSpeed?: number;
+  readonly damage: number;
+  readonly feature: string;
+  readonly tip: string;
+}
+
+const cellsPerSecond = (speed: number) => (speed * TICKS_PER_SECOND) / UNITS_PER_CELL;
+
+/** Waveに出る敵を、種類ごとにまとめる。数値は戦闘の計算に使う値から求める。 */
+export function describeEnemies({ spawns }: Wave): readonly EnemyInfo[] {
+  return ENEMY_ORDER.flatMap((kind) => {
+    const group = spawns.filter((spawn) => spawn.kind === kind);
+    if (group.length === 0) return [];
+    const { speed, damage, boss } = ENEMIES[kind];
+    const base = ENEMIES.goblin.speed;
+    return [{
+      kind, name: ENEMY_NAME[kind], boss: boss !== undefined, count: group.length,
+      hp: Math.max(...group.map(({ hp }) => hp)),
+      pace: speed < base ? '遅い' : speed > base ? '速い' : '普通',
+      speed: cellsPerSecond(speed),
+      ...(boss && { chargeSpeed: cellsPerSecond(boss.chargeSpeed) }),
+      damage, ...NOTES[kind],
+    } satisfies EnemyInfo];
+  });
+}
+
+/** 速さの文。例：速い（毎秒1.6マス）。 */
+export const describePace = ({ pace, speed, chargeSpeed }: EnemyInfo): string =>
+  `${pace}（毎秒${speed}マス${chargeSpeed === undefined ? '' : `、突進中は${chargeSpeed}`}）`;

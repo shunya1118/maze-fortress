@@ -171,7 +171,6 @@ body {
   flex: 1;
   align-items: center;
   justify-content: center;
-  height: 48px;
   margin: 0;
   font-size: 13px;
 }
@@ -188,6 +187,101 @@ body {
   touch-action: none;
 }
 
+/* 説明を閉じた直後の連打を、盤面へ通さない。 */
+#board.guarded {
+  pointer-events: none;
+}
+
+.enemy-sheet {
+  position: absolute;
+  inset: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: rgb(20 63 58 / 94%);
+}
+
+.enemy-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 420px;
+  margin: 0 auto;
+  color: var(--parchment);
+}
+
+.enemy-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.enemy-head button {
+  flex: none;
+  width: 84px;
+  height: 40px;
+}
+
+#enemy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 420px;
+  padding: 0;
+  margin: 6px auto 0;
+  list-style: none;
+}
+
+.enemy-card {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  background: linear-gradient(#fdf5dc, var(--parchment));
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+}
+
+.enemy-card canvas {
+  flex: none;
+}
+
+.enemy-card h3,
+.enemy-card p {
+  margin: 0;
+}
+
+.enemy-card h3 {
+  font-size: 15px;
+}
+
+.enemy-card h3 small {
+  margin-left: 8px;
+  font-size: 13px;
+}
+
+.facts {
+  display: flex;
+  gap: 12px;
+  font-weight: bold;
+}
+
+.enemy-card p small {
+  margin-right: 4px;
+  font-size: 11px;
+  font-weight: normal;
+}
+
+.tip small {
+  padding: 0 4px;
+  color: #fff;
+  background: #246b34;
+  border-radius: 4px;
+}
+
 #board canvas {
   position: absolute;
   top: 0;
@@ -196,7 +290,7 @@ body {
 
 .panel {
   flex: none;
-  padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
+  padding: 4px 10px calc(6px + env(safe-area-inset-bottom));
   color: var(--parchment);
   background: linear-gradient(var(--green-light), var(--green));
   border-top: 2px solid var(--gold);
@@ -204,7 +298,7 @@ body {
 
 .message {
   height: 20px;
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   overflow: hidden;
   font-size: 13px;
   line-height: 20px;
@@ -222,25 +316,83 @@ body {
   content: '✕ ';
 }
 
-.controls,
-.tools {
+.controls {
   display: flex;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  align-content: center;
+  height: 93px;
+}
+
+/* 1段目：建設中は施設、防衛中は魔法。2段目：それ以外の操作。 */
+.tools,
+.spells {
+  display: flex;
+  flex: 0 0 100%;
+  height: 50px;
+}
+
+.spells {
   gap: 6px;
 }
 
-.tools {
-  flex: 3.2;
-  gap: 0;
+.controls > button {
+  height: 38px;
 }
 
-/* 特殊壁を持っている間は4つになる。 */
-.tools:has(#tool-special:not([hidden])) {
-  flex: 4.2;
+.tools button,
+.spells button {
+  height: 100%;
 }
 
-.tools:has(#tool-special:not([hidden])) ~ .long {
+.tools button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   padding: 0;
+  font-size: 11px;
+  line-height: 1.05;
+}
+
+.tools button small {
   font-size: 10px;
+}
+
+.tools canvas,
+.enemy-count canvas {
+  display: block;
+}
+
+.tools .short canvas {
+  opacity: 0.45;
+}
+
+#enemies {
+  flex: 3;
+  padding: 0;
+  line-height: 1;
+}
+
+#enemies > small {
+  font-size: 9px;
+}
+
+#enemies > span {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+
+.enemy-count {
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.controls #start {
+  flex: 1.4;
 }
 
 /* 場面ごとに、数値と操作を入れ替える。どの場面もパネルの高さは同じにして、盤面の大きさを保つ。 */
@@ -302,51 +454,8 @@ button.wind {
   background: linear-gradient(#3f8f6b, #22634a);
 }
 
-/* 戦闘中は6つのボタンを1行に収める。幅は名前の長さに合わせて分ける。 */
-.controls[data-phase='battle'] {
-  gap: 4px;
-}
-
-.controls[data-phase='battle'] button {
-  padding: 0;
-}
-
-#restart {
-  flex: 1.1;
-  font-size: 11px;
-}
-
-#restart small {
-  font-size: 10px;
-}
-
-#spell-meteor {
-  flex: 1.15;
-}
-
-#spell-blizzard,
-#spell-tornado {
-  flex: 1.6;
-  font-size: 12px;
-}
-
 .tools button {
   border-radius: 0;
-}
-
-/* もう一度押すと、別の塔や特殊壁に切り替わる印。 */
-.tools .switchable {
-  position: relative;
-  padding-top: 7px;
-}
-
-.tools .switchable::after {
-  position: absolute;
-  top: 0;
-  right: 3px;
-  font-size: 10px;
-  line-height: 1;
-  content: '⇄';
 }
 
 .tools button + button {
@@ -379,6 +488,12 @@ button.wind.short {
   background: #4a2f28;
 }
 
+/* 足りないものを選んでいるときも、選択中だと分かるようにする。 */
+.tools button.short[aria-pressed='true'] {
+  color: #6b4a34;
+  background: #d9c08c;
+}
+
 button:active:not(:disabled) {
   filter: brightness(1.15);
 }
@@ -399,17 +514,8 @@ button:disabled {
   .message {
     font-size: 12px;
   }
-
-  #restart {
-    font-size: 10px;
-  }
-
-  .controls[data-phase='battle'] button[aria-pressed='true'] small::before {
-    content: '✓';
-  }
 }
 
-/* 6つのボタンを1行に収める。 */
 @media (max-width: 359px) {
   .message {
     font-size: 11px;
@@ -420,42 +526,21 @@ button:disabled {
   }
 
   button.long {
+    padding: 0;
     font-size: 10px;
   }
 
-  button.long small {
-    font-size: 9px;
+  /* 4種類の絵と数を1行に収める。 */
+  #enemies {
+    flex: 3.3;
   }
 
-  #speed,
-  #spell-meteor {
-    font-size: 12px;
-  }
-
-  .controls[data-phase='battle'] small {
-    font-size: 9.5px;
-  }
-
-  #restart,
-  #restart small {
-    font-size: 9px;
-  }
-
-  #spell-blizzard,
-  #spell-tornado {
-    font-size: 10.5px;
-  }
-
-  .tools button small {
-    font-size: 10px;
+  #enemies > span {
+    gap: 2px;
   }
 
   .tools button[aria-pressed='true'] small::before {
     content: '✓';
-  }
-
-  .tools:has(#tool-special:not([hidden])) ~ .long {
-    font-size: 9px;
   }
 
   #app[data-phase='reward'] #result-title {

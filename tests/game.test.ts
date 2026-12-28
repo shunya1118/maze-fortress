@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
+import { applyAction, canAfford, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
 import { NO_FACILITIES, type FacilityKind } from '../src/core/facility';
 import { cellIndex, lineCells, type Cell } from '../src/core/grid';
 import { stepCount } from '../src/core/path';
@@ -379,5 +379,42 @@ describe('まとめて建設（M4）', () => {
       state = result.state;
     }
     expect(accepted).toBeGreaterThan(200);
+  });
+});
+
+describe('買えるかどうかの表示（canAfford）', () => {
+  const KINDS = ['wall', 'archer', 'cannon', 'frost', 'thorn', 'ice', 'magic'] as const;
+
+  it('買った石壁があれば、建て替えで返る分も数える。もらった石壁は数えない', () => {
+    const bought = mustApply(createGame(60), { type: 'build', facility: 'wall', cell: at(0, 0) });
+    expect([bought.gold, canAfford(bought, 'cannon')]).toEqual([55, true]);
+    const given = mustApply(
+      startBuilding({ ...createGame(55), stock: { ...NO_FACILITIES, wall: 1 } }),
+      { type: 'build', facility: 'wall', cell: at(0, 0) },
+    );
+    expect([given.gold, canAfford(given, 'cannon')]).toEqual([55, false]);
+  });
+
+  it('実際に置けるマスがあるかと、いつも一致する', () => {
+    const random = seededRandom(7);
+    const pick = (limit: number) => Math.floor(random() * limit);
+    const seen = new Set<string>();
+    for (let n = 0; n < 60; n++) {
+      let state = startBuilding({
+        ...createGame(pick(90)), stock: { ...NO_FACILITIES, wall: pick(3), thorn: pick(2), cannon: pick(2) },
+      });
+      for (let i = 0; i < 6; i++) {
+        const result = applyAction(state, { type: 'build', facility: KINDS[pick(3)]!, cell: at(pick(3), pick(3)) });
+        if (result.ok) state = result.state;
+      }
+      for (const facility of KINDS) {
+        // 端の4×4には空きマスも置いた石壁もすべて入り、1個足しても道はふさがらない。
+        const possible = Array.from({ length: 16 }, (_, i) => at(i % 4, i >> 2))
+          .some((cell) => applyAction(state, { type: 'build', facility, cell }).ok);
+        expect(canAfford(state, facility)).toBe(possible);
+        seen.add(`${facility} ${possible}`);
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(10);
   });
 });

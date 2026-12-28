@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
 import { GameSession, type Tool } from '../src/core/session';
-import { currentMessage, describeEvent, formatDelta, isPassing, nextFacility, toolMessage } from '../src/ui/messages';
+import { currentMessage, describeEvent, formatDelta, isPassing, toolMessage } from '../src/ui/messages';
 import { BOSS_GOLD, KILL_GOLD, MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
 import { NO_FACILITIES } from '../src/core/facility';
@@ -379,24 +379,22 @@ describe('特殊壁の選択（M4）', () => {
   const session = (stock: Partial<typeof NO_FACILITIES>) =>
     new GameSession(startBuilding({ ...createGame(), stock: { ...NO_FACILITIES, ...stock } }));
 
-  it('持っている種類だけを順に切り替え、置き切った種類も選べる', () => {
-    const one = session({ ice: 1 });
-    expect(nextFacility(one.state, 'ice')).toBe('ice');
-    expect(toolMessage(one.state, 'ice')).toBe('タップかなぞって氷の壁を建設（残1）');
-
-    const two = session({ thorn: 1, magic: 2 });
-    two.setTool('thorn');
-    two.tapCell(at(0, 0));
-    expect(nextFacility(two.state, 'thorn')).toBe('magic');
-    expect(nextFacility(two.state, 'magic')).toBe('thorn');
-    expect(toolMessage(two.state, 'thorn')).toBe('棘の壁を建設（残0）。もう一度押すと魔力の壁');
+  it('選ぶと特徴を案内し、置き切った種類には手持ちがないと書く', () => {
+    const playing = session({ thorn: 1, magic: 2 });
+    expect(toolMessage(playing.state, 'magic')).toBe('魔力の壁（残2）：MPの回復が速くなる');
+    playing.setTool('thorn');
+    playing.tapCell(at(0, 0));
+    expect(toolMessage(playing.state, 'thorn')).toBe('棘の壁（残0・手持ちなし）：隣の道の敵を傷つける');
   });
 
-  it('塔のボタンは弓塔、砲塔、氷結塔の順に回り、石壁は切り替わらない', () => {
-    const { state } = new GameSession(createGame());
-    expect([nextFacility(state, 'archer'), nextFacility(state, 'cannon'), nextFacility(state, 'frost'), nextFacility(state, 'wall')])
-      .toEqual(['cannon', 'frost', 'archer', 'wall']);
-    expect(toolMessage(state, 'cannon')).toBe('砲塔を建設（60G）。もう一度押すと氷結塔');
+  it('資金が足りない施設も選べ、案内に理由を書く', () => {
+    const playing = new GameSession(createGame(55));
+    playing.setTool('cannon');
+    expect(playing.tool).toBe('cannon');
+    expect(describeEvent(playing, { type: 'tool' })).toEqual({
+      text: '砲塔（60G・資金不足）：周りも攻撃、間隔は長い', rejected: false,
+    });
+    expect(toolMessage(playing.state, 'archer')).toBe('弓塔（30G）：1体を素早く攻撃');
   });
 
   it('出撃と次のWaveの案内に、敵の種類と数を出す', () => {

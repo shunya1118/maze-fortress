@@ -47,28 +47,34 @@
           <div id="rewards" class="rewards" role="group" aria-label="報酬を1つ選ぶ"></div>
           <p id="seed" class="seed"></p>
         </div>
+        <div id="enemy-sheet" class="enemy-sheet" role="dialog" aria-labelledby="enemy-title" hidden>
+          <div class="enemy-head">
+            <h2 id="enemy-title"></h2>
+            <button type="button" id="enemy-close">閉じる</button>
+          </div>
+          <ul id="enemy-list"></ul>
+        </div>
       </div>
 
       <footer id="panel" class="panel">
         <p id="message" class="message" role="status"></p>
         <div class="controls" data-phase="build">
-          <div class="tools" role="group" aria-label="盤面をタップしたときの操作">
-            <button type="button" id="tool-wall">石壁<small>5G</small></button>
-            <button type="button" id="tool-tower" class="switchable"><span></span><small></small></button>
-            <button type="button" id="tool-special"><span></span><small></small></button>
-            <button type="button" id="tool-remove">撤去<small>返却</small></button>
+          <div id="tools" class="tools" role="group" aria-label="盤面をタップしたときの操作">
           </div>
           <button type="button" id="undo">戻す</button>
           <button type="button" id="reset" class="long">リセット</button>
+          <button type="button" id="enemies" aria-expanded="false" aria-controls="enemy-sheet"><small>次の敵 ▸</small><span></span></button>
           <button type="button" id="start" class="primary">出撃</button>
         </div>
         <div class="controls" data-phase="battle">
+          <div class="spells" role="group" aria-label="魔法">
+            <button type="button" id="spell-meteor" class="primary">メテオ<small></small></button>
+            <button type="button" id="spell-blizzard" class="primary cold">ブリザード<small></small></button>
+            <button type="button" id="spell-tornado" class="primary wind">トルネード<small></small></button>
+          </div>
           <button type="button" id="pause"></button>
           <button type="button" id="speed" aria-label="倍速">2倍速<small></small></button>
-          <button type="button" id="restart" class="long">最初から<small>停止中に</small></button>
-          <button type="button" id="spell-meteor" class="primary">メテオ<small></small></button>
-          <button type="button" id="spell-blizzard" class="primary cold">ブリザード<small></small></button>
-          <button type="button" id="spell-tornado" class="primary wind">トルネード<small></small></button>
+          <button type="button" id="restart">最初から<small></small></button>
         </div>
         <div class="controls" data-phase="reward">
           <p class="hint">1つ受け取ると、次のWaveの準備に進みます</p>

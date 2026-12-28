@@ -1,5 +1,5 @@
 import type { EnemyKind } from '../core/battle';
-import type { Facilities } from '../core/facility';
+import type { Facilities, FacilityKind } from '../core/facility';
 import { CASTLE, COLS, ENTRANCE, ROWS, cellAt, cellIndex, isInside, type Cell } from '../core/grid';
 import { cellCenter, type BoardLayout } from './boardLayout';
 
@@ -12,6 +12,15 @@ function decorationRandom(): () => number {
 }
 
 const DRAW = { archer: drawArcher, cannon: drawCannon, frost: drawFrost, thorn: drawThorn, ice: drawIce, magic: drawMagic } as const;
+
+/** s四方の領域に施設を1つ描く。ボタンの絵に使う。屋根が切れないように、少し縮める。 */
+export function drawFacility(ctx: Context, s: number, kind: FacilityKind): void {
+  const cellSize = s * 0.94;
+  const layout: BoardLayout = { width: s, height: s, left: (s - cellSize) / 2, top: s - cellSize, cellSize };
+  const cell = { x: 0, y: 0 };
+  if (kind === 'wall') drawWall(ctx, layout, cell, new Map());
+  else DRAW[kind](ctx, layout, cell);
+}
 
 /** 草地、洞窟、城、道、施設を1枚に描く。仮素材で、画像ファイルは使わない。 */
 export function drawBoard(

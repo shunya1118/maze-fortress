@@ -1,13 +1,14 @@
-import { ENEMIES, MANA_UNITS, SPELLS, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
+import { MANA_UNITS, SPELLS, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
-  FACILITY_COST, TOWERS, isSpecialWall, isTower, ownedSpecialWalls, type FacilityKind,
+  FACILITY_COST, isSpecialWall, isTower, type FacilityKind,
 } from '../core/facility';
-import type { Action, GameState, RejectReason } from '../core/game';
+import { canAfford, type Action, type GameState, type RejectReason } from '../core/game';
 import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
 import { REWARDS, type RewardId } from '../core/rewards';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
 import { WAVES } from '../core/waves';
+import { ENEMY_NAME, ENEMY_ORDER, describeEnemies } from './enemyGuide';
 
 export interface Message {
   readonly text: string;
@@ -59,25 +60,27 @@ export function formatDelta(delta: number): string {
   return '±0';
 }
 
-/** 同じボタンをもう一度押したときに選ぶ種類。塔どうし、持っている特殊壁どうしで切り替わる。 */
-export function nextFacility({ facilities, stock }: GameState, current: FacilityKind): FacilityKind {
-  const group: readonly FacilityKind[] = isTower(current) ? TOWERS
-    : isSpecialWall(current) ? ownedSpecialWalls(facilities, stock) : [current];
-  return group[(group.indexOf(current) + 1) % group.length] ?? current;
-}
-
 /** 次の1つに使うもの。手持ちがあれば残りの数、なければ価格。 */
 export function priceLabel(state: GameState, facility: FacilityKind): string {
   const cost = FACILITY_COST[facility];
   return state.stock[facility] > 0 || cost === null ? `残${state.stock[facility]}` : `${cost}G`;
 }
 
+/** 選んだ施設の特徴。1行に収まる長さにする。 */
+const TOOL_NOTE: Readonly<Record<FacilityKind, string>> = {
+  wall: 'タップかなぞって置く',
+  archer: '1体を素早く攻撃',
+  cannon: '周りも攻撃、間隔は長い',
+  frost: '周りの敵を遅くする',
+  thorn: '隣の道の敵を傷つける',
+  ice: '隣の道の敵を遅くする',
+  magic: 'MPの回復が速くなる',
+};
+
 export function toolMessage(state: GameState, tool: Tool): string {
   if (tool === 'remove') return 'タップかなぞって撤去（資金か手持ちに戻る）';
-  const other = nextFacility(state, tool);
-  return other !== tool
-    ? `${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）。もう一度押すと${FACILITY_NAME[other]}`
-    : `タップかなぞって${FACILITY_NAME[tool]}を建設（${priceLabel(state, tool)}）`;
+  const short = canAfford(state, tool) ? '' : isSpecialWall(tool) ? '・手持ちなし' : '・資金不足';
+  return `${FACILITY_NAME[tool]}（${priceLabel(state, tool)}${short}）：${TOOL_NOTE[tool]}`;
 }
 
 const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
@@ -152,19 +155,13 @@ function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' 
   }
 }
 
-const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
-  boar: '鎧イノシシ', goblin: 'ゴブリン', wolf: 'ウルフ', slime: 'スライム', orc: 'オーク',
-};
-
 const CHARGE_MESSAGE = `${ENEMY_NAME.boar}が突進中！`;
 
-const countOf = ({ spawns }: Wave, target: EnemyKind) => spawns.filter(({ kind }) => kind === target).length;
-
 /** 種類ごとの数。4種類でも1行に収まる長さにする。 */
-function describeWave(wave: Wave, kinds = Object.keys(ENEMY_NAME) as EnemyKind[]): string {
-  return kinds
-    .filter((kind) => countOf(wave, kind) > 0)
-    .map((kind) => (ENEMIES[kind].boss ? `ボス ${ENEMY_NAME[kind]}` : `${ENEMY_NAME[kind]}${countOf(wave, kind)}`))
+function describeWave(wave: Wave, kinds: readonly EnemyKind[] = ENEMY_ORDER): string {
+  return describeEnemies(wave)
+    .filter(({ kind }) => kinds.includes(kind))
+    .map(({ name, boss, count }) => (boss ? `ボス ${name}` : `${name}${count}`))
     .join('・');
 }
 
@@ -172,7 +169,7 @@ function describeWave(wave: Wave, kinds = Object.keys(ENEMY_NAME) as EnemyKind[]
 function nextWave(waveNumber: number): string {
   const wave = WAVES[waveNumber - 1]!;
   const seen = new Set(WAVES.slice(0, waveNumber - 1).flatMap(({ spawns }) => spawns.map(({ kind }) => kind)));
-  const fresh = describeWave(wave, (Object.keys(ENEMY_NAME) as EnemyKind[]).filter((kind) => !seen.has(kind)));
+  const fresh = describeWave(wave, ENEMY_ORDER.filter((kind) => !seen.has(kind)));
   return `${wave.spawns.length}体${fresh ? `（${fresh}）` : ''}`;
 }
 

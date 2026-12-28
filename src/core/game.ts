@@ -90,6 +90,18 @@ export function applyAction(state: GameState, action: Action): ActionResult {
   }
 }
 
+/**
+ * 資金か手持ちで、1つでも置けるか。封鎖など、マスごとの条件は見ない。
+ * 石壁を建て替えるときは石壁の分が先に返るので、それも数える。
+ */
+export function canAfford(state: GameState, facility: FacilityKind): boolean {
+  if (state.stock[facility] > 0) return true;
+  const cost = FACILITY_COST[facility];
+  if (cost === null) return false;
+  const rebuilding = facility !== 'wall' && [...state.facilities.values()].includes('wall');
+  return (rebuilding ? refund(state, 'wall') : state).gold >= cost;
+}
+
 function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResult {
   const reason = rejectFixedCell(cell);
   if (reason) return reject(reason);
