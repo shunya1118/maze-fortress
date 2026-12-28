@@ -28,8 +28,8 @@ export type SessionEvent =
       readonly action: Action;
       readonly result: ActionResult;
     }
-  /** 出撃、最初からのやり直し、次のステージ、次のWaveの建設。盤面ごと表示を切り替える。 */
-  | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'stage' }
+  /** 出撃、最初からのやり直し、次のステージ、選んだステージ、次のWaveの建設。盤面ごと表示を切り替える。 */
+  | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'stage' | 'select' }
   | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
   /** 撃破・到達・決着・ボスの突進。 */
   | { readonly type: 'battle' }
@@ -107,6 +107,11 @@ export class GameSession {
   /** 今のステージの全Waveを守り切ったか。 */
   get cleared(): boolean {
     return this.phase === 'result' && this.#battle?.outcome === 'victory';
+  }
+
+  /** 別のステージに替えると失われるものがあるか。決着した後と、まだ何も置いていない最初のWaveにはない。 */
+  get inProgress(): boolean {
+    return this.phase !== 'result' && (this.waveNumber > 1 || this.#battle !== null || this.#state.facilities.size > 0);
   }
 
   /** 次に進むステージ。最後のステージでは null。 */
@@ -286,12 +291,20 @@ export class GameSession {
    * 前のステージの配置、資金、報酬は持ち越さない。
    */
   advanceStage(): void {
-    if (!this.cleared) return;
-    this.#stage = this.nextStage ?? STAGES[0]!;
+    if (this.cleared) this.#open(this.nextStage ?? STAGES[0]!, 'stage');
+  }
+
+  /** 選んだステージを最初から始める。途中の状態は消える。防衛中と報酬選びの間は受け付けない。 */
+  selectStage(stage: Stage): void {
+    if (this.phase === 'build' || this.phase === 'result') this.#open(stage, 'select');
+  }
+
+  #open(stage: Stage, change: 'stage' | 'select'): void {
+    this.#stage = stage;
     this.#seed = nextSeed(this.#seed);
     this.#firstSortie = null;
     if (isSpecialWall(this.#tool)) this.#tool = 'wall';
-    this.#enter({ type: 'scene', change: 'stage' }, NEW_RUN, createGame(this.#stage.gold, this.#stage.field), null);
+    this.#enter({ type: 'scene', change }, NEW_RUN, createGame(stage.gold, stage.field), null);
   }
 
   togglePause(): void {

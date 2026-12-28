@@ -11,6 +11,7 @@ import { SavedRecords } from './ui/savedRecords';
 import { SavedRuns } from './ui/savedRuns';
 import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
+import { stageProgress } from './ui/stageProgress';
 import { readStartOptions } from './ui/startOptions';
 
 async function start(): Promise<void> {
@@ -25,7 +26,7 @@ async function start(): Promise<void> {
   const loaded = await runs?.load();
   const resumed = loaded?.ok ? loaded.saved : null;
   const stage = options.stage ?? saved.load();
-  if (resumed) saved.resume(resumed.lap);
+  if (resumed) saved.resume({ lap: resumed.lap, stage: resumed.run.stage });
   const session = resumed
     ? GameSession.resume(resumed.run)
     : new GameSession(createGame(stage.gold, stage.field), options.seed ?? Math.floor(Math.random() * SEED_LIMIT), stage);
@@ -38,9 +39,12 @@ async function start(): Promise<void> {
   }
   const unreadable = loaded?.ok === false;
   const opening = unreadable ? RUN_UNREADABLE : resumed ? resumeMessage(session) : stageMessage(session);
-  const show = mountPanel(session, cover, records, { text: opening, rejected: unreadable });
+  const progress = () => stageProgress(saved.reached, (id) => records.best(id), session);
+  const { show, map } = mountPanel(session, cover, records, progress, { text: opening, rejected: unreadable });
   if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
   createBoard(container, session, cover);
+  // 続きがなければ、遊ぶ庭を選ぶところから始める。URLで指定したときは、すぐに始める。
+  if (options.keepsRun && !resumed) map.openAtStart(unreadable ? RUN_UNREADABLE : undefined);
 }
 
 void start();

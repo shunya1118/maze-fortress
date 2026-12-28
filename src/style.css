@@ -22,6 +22,7 @@ body {
 }
 
 #app {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -312,34 +313,143 @@ body {
   font-size: 12px;
 }
 
-.record-row {
+.sheet-note.rejected {
+  color: #ffd2a8;
+  font-weight: bold;
+}
+
+/* 上部と操作パネルも含めた、画面全体に重ねる。 */
+.map {
+  z-index: 1;
+  padding: calc(8px + env(safe-area-inset-top)) 10px env(safe-area-inset-bottom);
+  background: linear-gradient(#2f7767, var(--green));
+  outline: none;
+}
+
+.map-body {
+  display: grid;
+  flex: 1;
+  width: 100%;
+  max-width: 420px;
+  min-height: 0;
+  margin: 6px auto 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.map-list {
+  position: relative;
   display: flex;
-  flex: none;
+  flex-direction: column;
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.map-list li {
+  display: flex;
+  flex: 1 0 74px;
   align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  padding: 4px 12px;
-  font-size: 15px;
+}
+
+.map-list li:nth-child(even) {
+  justify-content: flex-end;
+}
+
+/* 道は、並んだ庭と同じ場所に重ね、スクロールするときも同じ高さに伸ばす。 */
+.map-body svg {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+}
+
+.map-road {
+  fill: none;
+  stroke: #5b8a7c;
+  stroke-width: 10px;
+  stroke-dasharray: 2 14;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-road.opened {
+  stroke: #f2dcae;
+  stroke-width: 14px;
+  stroke-dasharray: none;
+}
+
+.map-card {
+  display: flex;
+  flex: 0 0 64%;
+  gap: 8px;
+  align-items: center;
+  height: 64px;
+  padding: 0 8px;
+  color: var(--ink);
+  text-align: left;
   background: linear-gradient(#fdf5dc, var(--parchment));
-  border: 2px solid var(--gold);
-  border-radius: 10px;
 }
 
-.record-row small {
+.map-card canvas {
+  flex: none;
+}
+
+.map-card.next {
+  background: linear-gradient(#fff3c9, #e9c873);
+  border-color: #fff;
+}
+
+.map-card:disabled {
+  color: #40544d;
+  background: #a9bbb3;
+  border-color: #7f968d;
+}
+
+.map-text b {
+  display: block;
+  font-size: 15px;
+}
+
+.map-text small {
   font-size: 12px;
-  font-weight: normal;
 }
 
-.record-name small {
-  padding: 1px 5px;
-  margin-left: 8px;
+.map-text .map-badge {
+  display: inline-block;
+  padding: 0 5px;
   color: #fff;
   background: #246b34;
   border-radius: 4px;
 }
 
-.record-none {
-  font-size: 13px;
+.map-confirm {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  justify-content: center;
+  padding: 0 24px;
+  color: #fff;
+  background: rgb(15 45 41 / 90%);
+}
+
+.map-confirm p {
+  max-width: 340px;
+  margin: 0 auto;
+  font-size: 16px;
+  font-weight: bold;
+  line-height: 1.6;
+}
+
+.map-answers {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
 }
 
 #board canvas {
@@ -469,8 +579,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.controls #start {
+.controls #start,
+.controls #continue {
   flex: 1.4;
+}
+
+.controls #to-map {
+  flex: 0.7;
 }
 
 /* 場面ごとに、数値と操作を入れ替える。どの場面もパネルの高さは同じにして、盤面の大きさを保つ。 */
@@ -670,6 +785,23 @@ button:disabled {
   /* 4文字が枠に触れない幅にする。 */
   #reset {
     min-width: 50px;
+  }
+
+  /* 決着後の3つのボタンの文字を、枠の中に収める。 */
+  .controls #continue {
+    flex: 1.25;
+  }
+
+  #continue small {
+    font-size: 10px;
+  }
+
+  .controls #forward {
+    flex: 1.08;
+  }
+
+  .controls #to-map {
+    flex: 0.55;
   }
 
   /* 4種類の絵と数を1行に収める。 */

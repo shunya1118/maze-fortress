@@ -13,12 +13,12 @@
   </head>
   <body>
     <main id="app">
-      <header class="hud" aria-label="現在の状況">
+      <header id="hud" class="hud" aria-label="現在の状況">
         <div class="stat">
           <span class="stat-label">温室のHP</span>
           <span class="stat-value"><i class="heart" aria-hidden="true">♥</i><b id="castle-hp"></b></span>
         </div>
-        <button type="button" id="stages" class="stat" aria-expanded="false" aria-controls="record-sheet">
+        <button type="button" id="stages" class="stat" aria-expanded="false" aria-controls="map">
           <span class="stat-label" id="stage-name"></span>
           <span class="stat-value"><small>Wave</small><b id="wave"></b><small id="wave-total"></small></span>
         </button>
@@ -59,14 +59,6 @@
           </div>
           <ul id="enemy-list" class="sheet-list"></ul>
         </div>
-        <div id="record-sheet" class="sheet" role="dialog" aria-labelledby="record-title" hidden>
-          <div class="sheet-head">
-            <h2 id="record-title">庭ごとの記録</h2>
-            <button type="button" id="record-close">閉じる</button>
-          </div>
-          <p class="sheet-note">クリアしたときの、温室の残りHPの最高です</p>
-          <ul id="record-list" class="sheet-list"></ul>
-        </div>
       </div>
 
       <footer id="panel" class="panel">
@@ -94,9 +86,28 @@
         </div>
         <div class="controls" data-phase="result">
           <button type="button" id="continue">もう一度<small>同じ配置でWave 1から</small></button>
+          <button type="button" id="to-map">マップ</button>
           <button type="button" id="forward" class="primary"></button>
         </div>
       </footer>
+
+      <section id="map" class="sheet map" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden>
+        <div class="sheet-head">
+          <h2 id="map-title">庭のマップ</h2>
+          <button type="button" id="map-close">閉じる</button>
+        </div>
+        <p class="sheet-note"></p>
+        <div id="map-body" class="map-body">
+          <ol id="map-list" class="map-list"></ol>
+        </div>
+        <div id="map-confirm" class="map-confirm" role="alertdialog" aria-labelledby="map-question" hidden>
+          <p id="map-question"></p>
+          <div class="map-answers">
+            <button type="button">やめる</button>
+            <button type="button" class="primary">始める</button>
+          </div>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

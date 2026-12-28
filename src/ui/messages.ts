@@ -220,8 +220,8 @@ export function stageMessage(session: GameSession): string {
 
 /** 途中から続けたときの、開いた直後の案内。まだ何もしていなければ、ステージの説明を出す。 */
 export function resumeMessage(session: GameSession): string {
-  const { phase, waveNumber, state } = session;
-  if (waveNumber === 1 && phase === 'build' && state.facilities.size === 0) return stageMessage(session);
+  const { phase, waveNumber } = session;
+  if (!session.inProgress) return stageMessage(session);
   return `ステージ${stageNumber(session)} Wave ${waveNumber}の${phase === 'reward' ? '報酬選び' : '準備'}から再開しました`;
 }
 
@@ -236,6 +236,7 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
     case 'next':
       return `${rewardLabel(event.reward)}！ 次は${nextWave(session)}`;
     case 'stage':
+    case 'select':
       return stageMessage(session);
     case 'retry':
       return 'Wave 1に戻りました。配置は残っています';

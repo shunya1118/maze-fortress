@@ -8,6 +8,8 @@ import { currentMessage, resumeMessage } from '../src/ui/messages';
 import { SavedRuns, type RunStore, type StoredRun } from '../src/ui/savedRuns';
 import { createQueue, tabTurn, type Turn } from '../src/ui/saveTurn';
 import { SavedStage } from '../src/ui/savedStage';
+import { choiceOf } from '../src/ui/stageMap';
+import { stageProgress } from '../src/ui/stageProgress';
 import { at, row } from './helpers';
 
 const open = (stage: Stage = STAGES[1]!, seed = 84) => new GameSession(createGame(stage.gold, stage.field), seed, stage);
@@ -462,11 +464,11 @@ describe('途中の状態の書き込み', () => {
       const loaded = await runs.load();
       const resumed = loaded.ok ? loaded.saved : null;
       const stage = saved.load();
-      if (resumed) saved.resume(resumed.lap);
+      if (resumed) saved.resume({ lap: resumed.lap, stage: resumed.run.stage });
       const session = resumed ? GameSession.resume(resumed.run) : open(stage);
       saved.follow(session);
       runs.follow(session, () => saved.lap, () => {});
-      return { session, runs };
+      return { session, runs, saved };
     };
     return { local, start };
   }
@@ -484,6 +486,42 @@ describe('途中の状態の書き込み', () => {
     expect(session.stage.id).toBe('open');
     finish(session);
     expect(local.position).toBe('2:rocks');
+  });
+
+  it('進んだステージの書き込みだけが失敗しても、再開した庭は、前の庭を選んだ後も選べる', async () => {
+    const { local, start } = device('1:small');
+    const first = await start();
+    local.broken = true;
+    finish(first.session);
+    first.session.advanceStage();
+    await first.runs.settled();
+    const { session, saved } = await start();
+    expect([local.position, session.stage.id]).toEqual(['1:small', 'open']);
+    session.selectStage(STAGES[0]!);
+    expect(stageProgress(saved.reached, () => null, session).map(({ open }) => open)).toEqual([true, true, false, false, false, false]);
+  });
+
+  it.each(['1:small', '1:open'])('レビューP2-1: 起動時のマップで今の庭を選ぶと、何も置かなくても同じ庭と番号で再開する（%s）', async (position) => {
+    const { start } = device(position);
+    const { session, runs } = await start();
+    // 選ばずに閉じただけなら、何も残さない。
+    expect(await runs.load()).toEqual({ ok: true, saved: null });
+    expect(choiceOf(session, session.stage, true)).toBe('start');
+    const id = session.stage.id;
+    session.selectStage(session.stage);
+    await runs.settled();
+    expect(await runs.load()).toMatchObject({ ok: true, saved: { lap: 1, run: { seed: session.seed } } });
+    expect((await start()).session.stage.id).toBe(id);
+  });
+
+  it('マップで選んだ庭の始まりを途中の状態として残し、前の庭の状態は残さない', async () => {
+    const { local, start } = device('1:beds');
+    const { session, runs } = await start();
+    session.dispatch({ type: 'build', facility: 'wall', cell: { x: 0, y: 1 } });
+    session.selectStage(STAGES[1]!);
+    await runs.settled();
+    const again = await start();
+    expect([again.session.stage.id, again.session.inProgress, local.position]).toEqual(['open', false, '1:beds']);
   });
 
   it('次の周の記録が残った後に、前の周の最後の庭をやり直して再開しても、記録は飛ばない', async () => {

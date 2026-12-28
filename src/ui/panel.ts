@@ -6,14 +6,15 @@ import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import {
-  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageNumber, type Message,
+  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon, spellIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
-import { mountRecordSheet } from './recordSheet';
 import type { SavedRecords } from './savedRecords';
+import { mountStageMap, type StageMap } from './stageMap';
+import type { StageProgress } from './stageProgress';
 
 /** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
 const PASSING_MS = 2000;
@@ -35,8 +36,16 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
   return found;
 }
 
-/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。後から案内を出す関数を返す。 */
-export function mountPanel(session: GameSession, cover: BoardCover, records: SavedRecords, opening: Message): (message: Message) => void {
+/** 後から案内を出す関数と、庭のマップ。 */
+export interface Panel {
+  readonly show: (message: Message) => void;
+  readonly map: StageMap;
+}
+
+/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。 */
+export function mountPanel(
+  session: GameSession, cover: BoardCover, records: SavedRecords, progress: () => readonly StageProgress[], opening: Message,
+): Panel {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
   const button = (id: string) => element(id, HTMLButtonElement);
@@ -78,8 +87,6 @@ export function mountPanel(session: GameSession, cover: BoardCover, records: Sav
     text('wave').textContent = String(session.waveNumber);
     text('wave-total').textContent = `/${session.stage.waves.length}`;
     text('stage-name').textContent = `ステージ${stageNumber(session)}`;
-    text('stages').setAttribute('aria-label',
-      `ステージ${stageNumber(session)}、Wave ${session.waveNumber}/${session.stage.waves.length}。庭ごとの記録を見る`);
     text('gold').textContent = String(state.gold + session.earnedGold);
     text('steps').textContent = String(steps);
     text('delta').textContent = change === null ? 'なし' : formatDelta(change);
@@ -179,9 +186,9 @@ export function mountPanel(session: GameSession, cover: BoardCover, records: Sav
   button('continue').addEventListener('click', () => session.retry());
   button('forward').addEventListener('click', () => session.advanceStage());
 
-  // 各ボタンに届く前に止めるため、パネルと報酬の全体で先に受け取る。
+  // 各ボタンに届く前に止めるため、上部の表示、パネル、報酬の全体で先に受け取る。
   const guard = new PhaseGuard();
-  for (const area of [text('panel'), overlay]) {
+  for (const area of [text('hud'), text('panel'), overlay]) {
     area.addEventListener(
       'click',
       (event) => {
@@ -207,12 +214,19 @@ export function mountPanel(session: GameSession, cover: BoardCover, records: Sav
     opener: button('enemies'), sheet: text('enemy-sheet'), list: text('enemy-list'),
     close: button('enemy-close'), title: text('enemy-title'),
   }, cover);
-  mountRecordSheet(session, records, {
-    opener: button('stages'), sheet: text('record-sheet'), list: text('record-list'), close: button('record-close'),
+  const announce = (message: Message) => {
+    show(message);
+    passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), STAGE_MESSAGE_MS);
+  };
+  const map = mountStageMap(session, progress, {
+    opener: button('stages'), map: text('map'), close: button('map-close'), list: text('map-list'), body: text('map-body'),
+    confirm: text('map-confirm'),
+    onClose: () => guard.phaseChanged(performance.now()),
+    onStay: () => { if (!session.inProgress) announce({ text: stageMessage(session), rejected: false }); },
   }, cover);
+  button('to-map').addEventListener('click', () => map.open());
 
   render();
-  show(opening);
-  passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), STAGE_MESSAGE_MS);
-  return show;
+  announce(opening);
+  return { show, map };
 }

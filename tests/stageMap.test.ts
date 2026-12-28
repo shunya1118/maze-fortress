@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { createGame } from '../src/core/game';
+import { GameSession } from '../src/core/session';
+import { STAGES, type StageId } from '../src/core/stages';
+import { SavedStage } from '../src/ui/savedStage';
+import { choiceOf, leaveMessage, progressLabel } from '../src/ui/stageMap';
+import { stageProgress } from '../src/ui/stageProgress';
+import { at } from './helpers';
+
+const stageOf = (id: StageId) => STAGES.find((stage) => stage.id === id)!;
+const begin = (id: StageId = 'small', seed = 1) => {
+  const stage = stageOf(id);
+  return new GameSession(createGame(stage.gold, stage.field), seed, stage);
+};
+/** 決着までの戦い方は確かめたいことではないので、最後のWaveに勝った状態から始める。 */
+function winning(id: StageId): GameSession {
+  const stage = stageOf(id);
+  const session = GameSession.resume({
+    stage, seed: 1, state: createGame(stage.gold, stage.field), firstSortie: null,
+    progress: { waveIndex: stage.waves.length - 1, castleHp: 20, mana: 0, stats: begin().stats },
+    won: { castleHp: 20, mana: 0, kills: 0, leaks: 0, bounty: 0 },
+  });
+  expect(session.cleared).toBe(true);
+  return session;
+}
+function memory(value: string | null) {
+  const local = { value };
+  const store = { getItem: () => local.value, setItem: (_: string, next: string) => { local.value = next; } };
+  return { local, saved: new SavedStage(() => store) };
+}
+const openIds = (value: string | null, best: Partial<Record<StageId, number>> = {}, session = begin()) =>
+  stageProgress(memory(value).saved.reached, (id) => best[id] ?? null, session).filter(({ open }) => open).map(({ stage }) => stage.id);
+
+describe('選べる庭', () => {
+  it('クリアした庭と、その次の庭だけが開く。先の庭は飛ばせない', () => {
+    expect(openIds(null)).toEqual(['small']);
+    expect(openIds('1:open')).toEqual(['small', 'open']);
+    expect(openIds('1:beds')).toEqual(['small', 'open', 'rocks', 'beds']);
+    expect(openIds('1:center')).toHaveLength(6);
+  });
+
+  it('2周目以降は、どこまで進んでいてもすべて開く', () => {
+    for (const value of ['2:small', '2:rocks', '7:open']) expect(openIds(value), value).toHaveLength(6);
+  });
+
+  it('進んだステージが残っていなくても、庭ごとの記録があれば次の庭まで開く', () => {
+    expect(openIds(null, { small: 12, open: 3 })).toEqual(['small', 'open', 'rocks']);
+    expect(openIds('1:unknown', { small: 12 })).toEqual(['small', 'open']);
+    expect(openIds(null, { center: 1 })).toHaveLength(6);
+  });
+
+  it('決着の画面では、保存できなくても、今クリアした庭の次が開く', () => {
+    expect(openIds(null, {}, winning('small'))).toEqual(['small', 'open']);
+  });
+
+  it('保存を使えない端末でも、このタブで進んだ分は開いたままになる', () => {
+    const saved = new SavedStage(() => { throw new Error('使えない'); });
+    const session = begin('small');
+    saved.resume({ lap: 1, stage: stageOf('rocks') });
+    expect(stageProgress(saved.reached, () => null, session).filter(({ open }) => open)).toHaveLength(3);
+  });
+
+  it('レビューP2-2: 後の庭の記録だけが残っていても、そこまでをクリア済みとし、次の庭を正しく示す', () => {
+    const labels = (value: string | null, best: Partial<Record<StageId, number>>) => {
+      const rows = stageProgress(memory(value).saved.reached, (id) => best[id] ?? null, begin());
+      return [rows.map(progressLabel), rows.findIndex(({ open, cleared }) => open && !cleared)];
+    };
+    expect(labels('1:open', { rocks: 12 })).toEqual([['クリア済み', 'クリア済み', 'HP 12/20', 'まだクリアなし', '前の庭をクリア', '前の庭をクリア'], 3]);
+    expect(labels(null, { center: 5 })).toEqual([[...Array<string>(5).fill('クリア済み'), 'HP 5/20'], -1]);
+  });
+
+  it('URLで指定した庭は開くだけで、それより前の庭をクリア済みにはしない', () => {
+    for (const session of [begin('rocks'), winning('rocks')]) {
+      const rows = stageProgress(memory(null).saved.reached, () => null, session);
+      expect(rows.map(({ cleared }) => cleared)).toEqual([false, false, session.cleared, false, false, false]);
+      expect(rows.filter(({ open }) => open)).toHaveLength(session.cleared ? 4 : 3);
+    }
+  });
+
+  it('クリア済みと最高を分けて出す', () => {
+    const rows = stageProgress(memory('1:rocks').saved.reached, (id) => (id === 'small' ? 18 : null), begin());
+    expect(rows.map(progressLabel)).toEqual(['HP 18/20', 'クリア済み', 'まだクリアなし', '前の庭をクリア', '前の庭をクリア', '前の庭をクリア']);
+  });
+});
+
+describe('庭を選ぶ', () => {
+  it('選んだ庭を、新しい番号で最初から始める。配置と資金は持ち越さない', () => {
+    const session = begin();
+    session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
+    const events: string[] = [];
+    session.subscribe((event) => { if (event.type === 'scene') events.push(event.change); });
+    session.selectStage(stageOf('rocks'));
+    expect([session.stage.id, session.phase, session.waveNumber, session.state.gold, session.state.facilities.size]).toEqual(['rocks', 'build', 1, 200, 0]);
+    expect(session.state.field).toBe(stageOf('rocks').field);
+    expect(session.seed).not.toBe(1);
+    expect(events).toEqual(['select']);
+    // 前の庭の配置へは戻れない。
+    session.retry();
+    expect(session.stage.id).toBe('rocks');
+    expect(events).toEqual(['select']);
+  });
+
+  it('防衛中と報酬選びの間は受け付けない', () => {
+    const session = begin();
+    session.dispatch({ type: 'build', facility: 'archer', cell: at(2, 1) });
+    session.startBattle();
+    session.selectStage(stageOf('open'));
+    expect([session.phase, session.stage.id]).toEqual(['battle', 'small']);
+    const stage = stageOf('small');
+    const reward = GameSession.resume({
+      stage, seed: 1, state: createGame(stage.gold, stage.field), firstSortie: null,
+      progress: { waveIndex: 0, castleHp: 20, mana: 0, stats: begin().stats }, won: { castleHp: 20, mana: 0, kills: 8, leaks: 0, bounty: 0 },
+    });
+    reward.selectStage(stageOf('open'));
+    expect([reward.phase, reward.stage.id]).toEqual(['reward', 'small']);
+  });
+
+  it('確かめるのは、失うものがあるときだけ', () => {
+    const session = begin();
+    expect(session.inProgress).toBe(false);
+    session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
+    expect(session.inProgress).toBe(true);
+    expect(leaveMessage(session, stageOf('open'))).toBe('「小さな庭」の途中の状態（Wave 1）は消えます。「広い庭」を始めますか？');
+    session.dispatch({ type: 'undo' });
+    expect(session.inProgress).toBe(false);
+    expect(winning('small').inProgress).toBe(false);
+  });
+
+  it('建設中に今の庭を選ぶと続きに戻り、起動時なら始める。別の庭は、失うものがあるときだけ確かめる', () => {
+    const session = begin();
+    const [small, open] = [stageOf('small'), stageOf('open')];
+    expect([choiceOf(session, small, true), choiceOf(session, small, false), choiceOf(session, open, false)]).toEqual(['start', 'stay', 'start']);
+    session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
+    expect([choiceOf(session, small, false), choiceOf(session, open, false)]).toEqual(['stay', 'ask']);
+    expect(choiceOf(winning('small'), small, false)).toBe('start');
+  });
+
+  it('前の庭や最初の庭を選んでも、進んだところは戻らず、周も増えない', () => {
+    const { local, saved } = memory('1:beds');
+    const session = begin('beds');
+    saved.load();
+    saved.follow(session);
+    for (const id of ['small', 'open', 'small'] as const) session.selectStage(stageOf(id));
+    expect([local.value, saved.lap]).toEqual(['1:beds', 1]);
+  });
+
+  it('最後の庭をクリアした画面から選ぶと、次の周として数える', () => {
+    const { local, saved } = memory('2:small');
+    const session = winning('center');
+    saved.follow(session);
+    session.selectStage(stageOf('open'));
+    expect([local.value, saved.lap]).toEqual(['2:small', 2]);
+  });
+});
