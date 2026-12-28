@@ -1,6 +1,7 @@
 import { CASTLE_MAX_HP } from '../core/battle';
 import type { GameSession } from '../core/session';
 import type { Stage } from '../core/stages';
+import { TUTORIAL_STAGE } from '../core/tutorial';
 import type { BoardCover } from './boardCover';
 import { stageIcon } from './icons';
 import { stageNumber } from './messages';
@@ -17,8 +18,8 @@ export interface StageMap {
 const NOTE = '遊ぶ庭を選びます。HPは、クリアしたときの最高です';
 
 /** 途中の状態を捨てる前に確かめる文。 */
-export function leaveMessage(session: GameSession, next: Stage): string {
-  return `「${session.stage.name}」の途中の状態（Wave ${session.waveNumber}）は消えます。「${next.name}」を始めますか？`;
+export function leaveMessage(session: GameSession, next: Stage, guided = false): string {
+  return `「${session.stage.name}」の途中の状態（Wave ${session.waveNumber}）は消えます。${guided ? '遊び方の案内' : `「${next.name}」`}を始めますか？`;
 }
 
 /**
@@ -50,10 +51,12 @@ export function mapPath(count: number): string {
 export function mountStageMap(
   session: GameSession,
   progress: () => readonly StageProgress[],
-  { opener, map, close, list, body, confirm, onClose, onStay }: {
+  { opener, map, close, guide, list, body, confirm, onClose, onStay, onGuide }: {
     readonly opener: HTMLButtonElement;
     readonly map: HTMLElement;
     readonly close: HTMLElement;
+    /** 遊び方の案内を始めるボタン。 */
+    readonly guide: HTMLElement;
     readonly list: HTMLElement;
     /** 庭が並ぶ、スクロールする部分。 */
     readonly body: HTMLElement;
@@ -61,6 +64,8 @@ export function mountStageMap(
     readonly onClose: () => void;
     /** 今の庭をそのまま始めるとき。 */
     readonly onStay: () => void;
+    /** 案内で遊ぶ庭を始めた後。 */
+    readonly onGuide: () => void;
   },
   cover: BoardCover,
 ): StageMap {
@@ -70,20 +75,26 @@ export function mountStageMap(
   const front = [...map.children].filter((other) => other !== confirm);
   // 開いた直後や確認を出した直後の連打が、別の庭や「始める」に当たるのを防ぐ。
   const guard = new PhaseGuard();
-  let chosen: Stage | null = null;
+  /** 確かめている途中の選択。guided は、遊び方の案内を始めるか。 */
+  let chosen: { readonly stage: Stage; readonly guided: boolean } | null = null;
   let starting = false;
 
-  const ask = (stage: Stage | null) => {
+  const begin = ({ stage, guided }: NonNullable<typeof chosen>) => {
+    session.selectStage(stage);
+    if (guided) onGuide();
+  };
+
+  const ask = (next: typeof chosen) => {
     const asked = chosen !== null;
-    chosen = stage;
-    confirm.hidden = stage === null;
-    for (const part of front) part.toggleAttribute('inert', stage !== null);
+    chosen = next;
+    confirm.hidden = next === null;
+    for (const part of front) part.toggleAttribute('inert', next !== null);
     guard.phaseChanged(performance.now());
-    if (!stage) {
+    if (!next) {
       if (asked) close.focus({ preventScroll: true });
       return;
     }
-    question.textContent = leaveMessage(session, stage);
+    question.textContent = leaveMessage(session, next.stage, next.guided);
     stay!.focus({ preventScroll: true });
   };
 
@@ -96,10 +107,10 @@ export function mountStageMap(
         onStay();
         return;
       case 'ask':
-        ask(stage);
+        ask({ stage, guided: false });
         return;
       case 'start':
-        session.selectStage(stage);
+        begin({ stage, guided: false });
     }
   };
 
@@ -158,7 +169,12 @@ export function mountStageMap(
   }, { capture: true });
   close.addEventListener('click', () => self.setOpen(false));
   stay!.addEventListener('click', () => ask(null));
-  leave!.addEventListener('click', () => { if (chosen) session.selectStage(chosen); });
+  leave!.addEventListener('click', () => { if (chosen) begin(chosen); });
+  guide.addEventListener('click', () => {
+    const choice = { stage: TUTORIAL_STAGE, guided: true };
+    if (session.inProgress) ask(choice);
+    else begin(choice);
+  });
   confirm.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     event.stopPropagation();
