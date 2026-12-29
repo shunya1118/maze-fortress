@@ -9,6 +9,7 @@ import { SavedRuns, type RunStore } from '../src/ui/savedRuns';
 import { SavedStage } from '../src/ui/savedStage';
 import { SavedTutorial } from '../src/ui/savedTutorial';
 import { createQueue, type Turn } from '../src/ui/saveTurn';
+import { escapeStep } from '../src/ui/settings';
 import { stageProgress } from '../src/ui/stageProgress';
 import { startsTutorial } from '../src/ui/tutorial';
 import { at } from './helpers';
@@ -146,5 +147,14 @@ describe('進み具合と記録を消す', () => {
     expect(await erasing).toBe(false);
     await arrive();
     expect(state.value).toBe('まだある');
+  });
+});
+
+describe('設定の画面でのEscape', () => {
+  it('レビューP2: 確認、設定、マップの順に1段ずつ戻り、消している間は閉じない', () => {
+    expect(escapeStep({ open: true, asking: true, erasing: false })).toBe('cancel');
+    expect(escapeStep({ open: true, asking: false, erasing: false })).toBe('close');
+    expect(escapeStep({ open: false, asking: false, erasing: false })).toBe('pass');
+    expect(escapeStep({ open: true, asking: true, erasing: true })).toBe('ignore');
   });
 });

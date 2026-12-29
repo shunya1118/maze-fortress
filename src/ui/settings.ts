@@ -8,6 +8,18 @@ const ERASE_FAILED = '消せなかったものがあります。もう一度試�
 const MOTION_UNSAVED = '端末に残せませんでした。閉じるまでは、この設定で遊べます';
 const LICENSE_FAILED = '読み込めませんでした。開き直すと、もう一度読み込みます';
 
+/**
+ * Escape で、確認 → 設定 → マップと1段ずつ戻る。
+ * pass：マップに任せる、ignore：消し終えるまで閉じない、cancel：確認だけを取り消す、close：設定だけを閉じる。
+ */
+export function escapeStep(
+  { open, asking, erasing }: Readonly<Record<'open' | 'asking' | 'erasing', boolean>>,
+): 'pass' | 'ignore' | 'cancel' | 'close' {
+  if (!open) return 'pass';
+  if (erasing) return 'ignore';
+  return asking ? 'cancel' : 'close';
+}
+
 /** 庭のマップの上に重ねる、設定の画面。マップを開ける間だけ使える。 */
 export function mountSettings(
   { motion, onGuide, erase, restart }: {
@@ -62,14 +74,15 @@ export function mountSettings(
   }, { capture: true });
   opener.addEventListener('click', () => setOpen(true));
   close.addEventListener('click', () => setOpen(false));
-  sheet.addEventListener('keydown', (event) => {
+  // 余白を押すとフォーカスが親のマップへ移る。マップだけが先に閉じて確認が残らないように、マップより先に受け取る。
+  map.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    // マップまで一緒に閉じない。
-    event.stopPropagation();
-    if (accept!.disabled) return;
-    if (confirm.hidden) setOpen(false);
-    else ask(false);
-  });
+    const step = escapeStep({ open: !sheet.hidden, asking: !confirm.hidden, erasing: accept!.disabled });
+    if (step === 'pass') return;
+    event.stopImmediatePropagation();
+    if (step === 'cancel') ask(false);
+    if (step === 'close') setOpen(false);
+  }, { capture: true });
 
   for (const button of choices) {
     button.addEventListener('click', () => {
