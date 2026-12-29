@@ -1,6 +1,6 @@
 import { cellAt, isInside, type Cell, type Field } from './grid';
 import { stepCount } from './path';
-import { isTower, type Facilities, type FacilityKind, type TowerKind } from './facility';
+import { NO_LEVELS, isTower, type Facilities, type FacilityKind, type Levels, type TowerKind, type TowerLevel } from './facility';
 
 /**
  * 戦闘は1秒60回の固定刻みで進める。時間・距離・HPはすべて整数で持ち、
@@ -84,6 +84,27 @@ export const FROST = {
   duration: 120,
 } as const;
 
+/** 1発の強さ。duration は氷結塔が遅くする刻み数で、ほかの塔では0。 */
+export interface TowerPower {
+  readonly damage: number;
+  readonly duration: number;
+}
+
+/** 段階1から順に、段階1より増える分。報酬の強化に足す。射程と間隔は変わらない。数値は仮の値。 */
+const LEVEL_BONUS: Readonly<Record<TowerKind, readonly [TowerPower, TowerPower, TowerPower]>> = {
+  archer: [{ damage: 0, duration: 0 }, { damage: 8, duration: 0 }, { damage: 22, duration: 0 }],
+  cannon: [{ damage: 0, duration: 0 }, { damage: 8, duration: 0 }, { damage: 22, duration: 0 }],
+  // 30刻みで0.5秒。
+  frost: [{ damage: 0, duration: 0 }, { damage: 3, duration: 30 }, { damage: 8, duration: 60 }],
+};
+
+/** 報酬の強化と段階を合わせた、1発の強さ。 */
+export function towerPower(kind: TowerKind, level: TowerLevel, stats: BattleStats): TowerPower {
+  const bonus = LEVEL_BONUS[kind][level - 1]!;
+  const damage = { archer: stats.archerDamage, cannon: stats.cannonDamage, frost: FROST.damage }[kind];
+  return { damage: damage + bonus.damage, duration: kind === 'frost' ? stats.frostDuration + bonus.duration : 0 };
+}
+
 export interface Spawn {
   readonly kind: EnemyKind;
   readonly hp: number;
@@ -153,6 +174,7 @@ export interface Enemy {
 
 export interface Tower {
   readonly kind: TowerKind;
+  readonly level: TowerLevel;
   readonly cell: Cell;
   readonly cooldown: number;
 }
@@ -258,9 +280,10 @@ export function createBattle(
   facilities: Facilities,
   path: readonly Cell[],
   { field, stats, wave, castleHp, mana }: BattleSetup,
+  levels: Levels = NO_LEVELS,
 ): BattleState {
   // 置いた順番で結果が変わらないように、マスの順に並べる。
-  const placed = [...facilities].sort(([a], [b]) => a - b).map(([index, kind]) => ({ kind, cell: cellAt(index) }));
+  const placed = [...facilities].sort(([a], [b]) => a - b).map(([index, kind]) => ({ kind, cell: cellAt(index), level: levels.get(index) ?? 1 }));
   const cellsOf = (target: FacilityKind) => placed.filter(({ kind }) => kind === target).map(({ cell }) => cell);
   return {
     field,
@@ -268,7 +291,7 @@ export function createBattle(
     wave,
     mana,
     path,
-    towers: placed.flatMap(({ kind, cell }) => (isTower(kind) ? [{ kind, cell, cooldown: 0 }] : [])),
+    towers: placed.flatMap(({ kind, cell, level }) => (isTower(kind) ? [{ kind, level, cell, cooldown: 0 }] : [])),
     thorns: cellsOf('thorn'),
     ices: cellsOf('ice'),
     manaRegen: MANA_REGEN + Math.min(cellsOf('magic').length, MAGIC.limit) * MAGIC.regen,
@@ -514,27 +537,28 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
   const shots: Shot[] = [];
   const towers = state.towers.map((tower) => {
     const cooldown = Math.max(0, tower.cooldown - 1);
-    const { kind, cell } = tower;
+    const { kind, level, cell } = tower;
     const range = { archer: state.stats.archerRange, cannon: CANNON.range, frost: FROST.range }[kind];
     const target = cooldown === 0 ? findTarget(state, cell, range, enemies) : null;
     if (!target) return { ...tower, cooldown };
 
     const to = positionOnPath(state.path, target.progress);
     shots.push({ kind, from: cell, to });
+    const power = towerPower(kind, level, state.stats);
     if (kind === 'cannon') {
-      enemies = strike(state, enemies, to, CANNON.radius, state.stats.cannonDamage);
+      enemies = strike(state, enemies, to, CANNON.radius, power.damage);
       return { ...tower, cooldown: CANNON.interval };
     }
     if (kind === 'frost') {
       // 撃ち直すと残りが元に戻る。前の残りには足さない。
-      const chilledUntil = state.tick + 1 + state.stats.frostDuration;
+      const chilledUntil = state.tick + 1 + power.duration;
       enemies = affect(
-        state, strike(state, enemies, to, FROST.radius, FROST.damage),
+        state, strike(state, enemies, to, FROST.radius, power.damage),
         to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil }),
       );
       return { ...tower, cooldown: FROST.interval };
     }
-    enemies = enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, state.stats.archerDamage) : [enemy]));
+    enemies = enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, power.damage) : [enemy]));
     return { ...tower, cooldown: ARCHER.interval };
   });
   return { towers, enemies, shots };

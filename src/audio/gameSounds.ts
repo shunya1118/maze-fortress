@@ -43,7 +43,9 @@ export class GameSounds {
       case 'action': {
         const { action, result, before, after } = event;
         if (!result.ok) play('reject');
-        else if (before !== after) play(action.type === 'build' || action.type === 'build-line' ? 'build' : 'remove');
+        else if (before !== after) {
+          play(action.type.startsWith('build') ? 'build' : action.type.startsWith('upgrade') ? 'upgrade' : 'remove');
+        }
         return;
       }
       case 'cast':

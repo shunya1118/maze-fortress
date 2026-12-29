@@ -12,6 +12,7 @@ const EFFECTS = {
     { seconds: 0.08, gain: 1.2, decay: 0.02, cutoff: [3500, 1200] },
   ] },
   remove: { peak: 0.35, layers: [{ seconds: 0.16, gain: 1, decay: 0.08, attack: 0.03, cutoff: [900, 5000] }] },
+  upgrade: { peak: 0.4, layers: melody([72, 79], 0.08, 0.4) },
   reject: { peak: 0.3, layers: [
     { seconds: 0.09, gain: 1, decay: 0.06, from: 196, overtone: 0.4 },
     { at: 0.11, seconds: 0.13, gain: 1, decay: 0.07, from: 165, overtone: 0.4 },

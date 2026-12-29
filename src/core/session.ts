@@ -12,8 +12,8 @@ import { saveRun, type Progress, type Run, type SavedRun } from './savedRun';
 import { DEFAULT_STAGE, STAGES, type Stage } from './stages';
 import { CLEAR_GOLD } from './waves';
 
-/** 盤面をタップしたときの操作。施設の種類なら建設、remove なら撤去。 */
-export type Tool = FacilityKind | 'remove';
+/** 盤面をタップしたときの操作。施設の種類なら建設、upgrade なら塔の強化、remove なら撤去。 */
+export type Tool = FacilityKind | 'upgrade' | 'remove';
 export type Speed = 1 | 2;
 /** build：建設中、battle：戦闘中、reward：守り切った後の報酬選び、result：最後の勝敗の表示。 */
 export type Phase = 'build' | 'battle' | 'reward' | 'result';
@@ -247,8 +247,8 @@ export class GameSession {
 
   #createBattle(): BattleState {
     const { castleHp, mana, stats } = this.#progress;
-    const { field, facilities, path } = this.#state;
-    return createBattle(facilities, path, { field, stats, wave: this.wave, castleHp, mana });
+    const { field, facilities, levels, path } = this.#state;
+    return createBattle(facilities, path, { field, stats, wave: this.wave, castleHp, mana }, levels);
   }
 
   /**
@@ -305,7 +305,8 @@ export class GameSession {
     this.#stage = stage;
     this.#seed = nextSeed(this.#seed);
     this.#firstSortie = null;
-    if (isSpecialWall(this.#tool)) this.#tool = 'wall';
+    // 何もない盤面から始まるので、強化も選んだままにしない。
+    if (isSpecialWall(this.#tool) || this.#tool === 'upgrade') this.#tool = 'wall';
     this.#enter({ type: 'scene', change }, NEW_RUN, createGame(stage.gold, stage.field), null);
   }
 
@@ -426,8 +427,10 @@ export class GameSession {
   #cellsAction(cells: readonly Cell[]): Action {
     const tool = this.#tool;
     const [cell] = cells;
-    if (cell && cells.length === 1) return tool === 'remove' ? { type: 'remove', cell } : { type: 'build', facility: tool, cell };
-    return tool === 'remove' ? { type: 'remove-line', cells } : { type: 'build-line', facility: tool, cells };
+    const single = cells.length === 1 ? cell : undefined;
+    if (tool === 'remove') return single ? { type: 'remove', cell: single } : { type: 'remove-line', cells };
+    if (tool === 'upgrade') return single ? { type: 'upgrade', cell: single } : { type: 'upgrade-line', cells };
+    return single ? { type: 'build', facility: tool, cell: single } : { type: 'build-line', facility: tool, cells };
   }
 
   #emit(event: SessionEvent): void {

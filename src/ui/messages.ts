@@ -1,9 +1,9 @@
-import { MANA_UNITS, SPELLS, TICKS_PER_SECOND, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
+import { MANA_UNITS, SPELLS, TICKS_PER_SECOND, towerPower, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
-  FACILITY_COST, isSpecialWall, isTower, type FacilityKind,
+  FACILITY_COST, MAX_LEVEL, isSpecialWall, isTower, nextUpgradeCost, type FacilityKind,
 } from '../core/facility';
-import { canAfford, type Action, type GameState, type RejectReason } from '../core/game';
-import { cellIndex } from '../core/grid';
+import { canAfford, cheapestUpgrade, type Action, type GameState, type RejectReason } from '../core/game';
+import { cellIndex, type Cell } from '../core/grid';
 import { stepCount } from '../core/path';
 import { REWARDS, repairedHp, upgradeLimit, type RewardId } from '../core/rewards';
 import { STAGES } from '../core/stages';
@@ -26,6 +26,7 @@ export const SHORT_REASON: Partial<Record<RejectReason, string>> = {
   blocked: '封鎖になる',
   'insufficient-gold': '資金不足',
   'no-stock': '手持ちなし',
+  'max-level': '最大まで強化済み',
 };
 
 /** 盤面の予告に出す理由。なぞった結果の案内には、直せない岩と花壇は書かない。 */
@@ -35,7 +36,8 @@ export function previewReason(reason: RejectReason, removing = false): string | 
   return SHORT_REASON[reason];
 }
 
-export function rejectMessage(reason: RejectReason, action?: Action): string {
+/** state は、強化の価格を伝えるための、操作する前の盤面。 */
+export function rejectMessage(reason: RejectReason, action?: Action, state?: GameState): string {
   switch (reason) {
     case 'outside':
       return '盤面の外は選べません';
@@ -51,7 +53,15 @@ export function rejectMessage(reason: RejectReason, action?: Action): string {
       return 'ここにはもう施設があります';
     case 'empty':
       return 'ここには撤去する施設がありません';
+    case 'not-tower':
+      return '強化できるのは塔だけです';
+    case 'max-level':
+      return `この塔は最大のLv${MAX_LEVEL}です`;
     case 'insufficient-gold':
+      if (action?.type === 'upgrade' && state) {
+        const next = nextUpgrade(state, action.cell);
+        return next ? `資金が足りません（Lv${next.level}への強化は${next.cost}G）` : '資金が足りません';
+      }
       return action?.type === 'build' || action?.type === 'build-line'
         ? `資金が足りません（${FACILITY_NAME[action.facility]}は${FACILITY_COST[action.facility]}G）`
         : '資金が足りません';
@@ -64,6 +74,20 @@ export function rejectMessage(reason: RejectReason, action?: Action): string {
     case 'in-battle':
       return '防衛中は配置を変えられません';
   }
+}
+
+/** そのマスの塔の、次の段階と価格。塔がないか、最大なら null。 */
+export function nextUpgrade({ facilities, levels }: GameState, cell: Cell): { level: number; cost: number } | null {
+  const kind = facilities.get(cellIndex(cell));
+  const level = levels.get(cellIndex(cell)) ?? 1;
+  const cost = kind && isTower(kind) ? nextUpgradeCost(kind, level) : null;
+  return cost === null ? null : { level: level + 1, cost };
+}
+
+/** 強化のボタンに出す、最も安い強化の価格。 */
+export function upgradeLabel(state: GameState): string {
+  const cost = cheapestUpgrade(state);
+  return cost === null ? '−' : `${cost}G〜`;
 }
 
 /** 符号を必ず付け、色が見分けられなくても増減が分かるようにする。 */
@@ -92,6 +116,11 @@ const TOOL_NOTE: Readonly<Record<FacilityKind, string>> = {
 
 export function toolMessage(state: GameState, tool: Tool): string {
   if (tool === 'remove') return 'タップかなぞって撤去（資金か手持ちに戻る）';
+  if (tool === 'upgrade') {
+    const cost = cheapestUpgrade(state);
+    if (cost !== null) return `強化（${cost}G〜${state.gold < cost ? '・資金不足' : ''}）：塔をタップかなぞる`;
+    return [...state.facilities.values()].some(isTower) ? '強化：どの塔も最大です' : '強化：塔を建てると使えます';
+  }
   const short = canAfford(state, tool) ? '' : isSpecialWall(tool) ? '・手持ちなし' : '・資金不足';
   return `${FACILITY_NAME[tool]}（${priceLabel(state, tool)}${short}）：${TOOL_NOTE[tool]}`;
 }
@@ -266,7 +295,7 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
 
 export function describeEvent(session: GameSession, event: SessionEvent): Message {
   if (event.type === 'action' && !event.result.ok) {
-    return { text: rejectMessage(event.result.reason, event.action), rejected: true };
+    return { text: rejectMessage(event.result.reason, event.action, event.before), rejected: true };
   }
   if (event.type === 'cast' && !event.result.ok) {
     return { text: castRejection(event.kind, event.result.reason), rejected: true };
@@ -301,7 +330,8 @@ function describeSuccess(session: GameSession, event: SessionEvent): string {
   const to = stepCount(after.path);
   const change = from === to ? `${to}歩のまま（±0）` : `${from}歩 → ${to}歩（${formatDelta(to - from)}）`;
   if (action.type === 'undo') return `1つ戻しました：${change}`;
-  if (action.type === 'build-line' || action.type === 'remove-line') return describeLine(event);
+  if ('cells' in action) return describeLine(event);
+  if (action.type === 'upgrade') return describeUpgrade(session, action.cell);
   if (action.type === 'build') {
     const name = FACILITY_NAME[action.facility];
     return before.facilities.has(cellIndex(action.cell)) ? `生け垣を${name}に建て替え：${change}` : `${name}を建設：${change}`;
@@ -310,14 +340,24 @@ function describeSuccess(session: GameSession, event: SessionEvent): string {
   return `${removed ? FACILITY_NAME[removed] : '施設'}を撤去：${change}`;
 }
 
+/** 強化した塔の段階と、1発の強さ。 */
+function describeUpgrade({ state: { facilities, levels }, stats }: GameSession, cell: Cell): string {
+  const kind = facilities.get(cellIndex(cell));
+  if (!kind || !isTower(kind)) return '';
+  const level = levels.get(cellIndex(cell)) ?? 1;
+  const { damage, duration } = towerPower(kind, level, stats);
+  return `${FACILITY_NAME[kind]}をLv${level}に強化：攻撃力${damage}${duration ? `・効果${duration / TICKS_PER_SECOND}秒` : ''}`;
+}
+
 /** なぞった操作の結果。飛ばしたマスは、最初に見つかった直せる理由だけを添える。 */
-function describeLine({ action, after, result }: Extract<SessionEvent, { type: 'action' }>): string {
+function describeLine({ action, before, after, result }: Extract<SessionEvent, { type: 'action' }>): string {
   if (!result.ok || !('cells' in action)) return '';
   const skipped = result.skipped ?? [];
   const count = action.cells.length - skipped.length;
-  const what = action.type === 'build-line'
-    ? `${FACILITY_NAME[action.facility]}を${count}${isTower(action.facility) ? '基' : '個'}建設` : `${count}マスを撤去`;
   const reasons = skipped.flatMap(({ reason }) => SHORT_REASON[reason] ?? []);
   const rest = reasons[0] ? `。${reasons.filter((r) => r === reasons[0]).length}マスは${reasons[0]}` : '';
+  if (action.type === 'upgrade-line') return `${count}基を強化（${formatDelta(after.gold - before.gold)}G）${rest}`;
+  const what = action.type === 'build-line'
+    ? `${FACILITY_NAME[action.facility]}を${count}${isTower(action.facility) ? '基' : '個'}建設` : `${count}マスを撤去`;
   return `${what}（${formatDelta(after.stepDelta ?? 0)}歩）${rest}`;
 }

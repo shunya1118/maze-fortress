@@ -29,12 +29,16 @@ export interface PointerInput {
 const TRACE_DISTANCE = 0.5;
 /** 端までなぞった指が、このマス数まで盤外へはみ出しても、端のマスとみなす。それより離せば取り消す。 */
 const EDGE_SLACK = 1;
+/** 強化した塔を続けて押したとき、この時間（ミリ秒）は受け付けない。 */
+const REPEAT_MS = 500;
 
 /** 押す・動かす・離すの流れから、確定するマスと予告を出すマスを決める。1マスならタップ、2マス以上ならなぞり。 */
 export class TapGesture {
   #press: PointerInput | null = null;
   #previewCells: readonly Cell[] | null = null;
   readonly #guard = new PhaseGuard();
+  /** 強化したばかりのマスと、そこを最後に押した時刻。 */
+  #upgraded: { readonly cells: readonly Cell[]; readonly time: number } | null = null;
 
   /** 結果を予告するマス。押したマスから順に並ぶ。予告しないときは null。 */
   get previewCells(): readonly Cell[] | null {
@@ -47,15 +51,28 @@ export class TapGesture {
     this.#guard.phaseChanged(now);
   }
 
+  /** 塔を強化したときに呼ぶ。同じ塔の連打で、続けて次の段階へ進まないようにする。空なら、覚えていた分を忘れる。 */
+  upgraded(cells: readonly Cell[], now: number): void {
+    this.#upgraded = cells.length > 0 ? { cells, time: now } : null;
+  }
+
   /** 盤面が画面の中で動いていたら、押していた分を取り消す。指を動かさなくても、別のマスを指すようになるため。 */
   boardPlaced(frame: string): void {
     if (this.#press && this.#press.frame !== frame) this.cancel();
   }
 
   down(input: PointerInput): void {
-    if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time)) return;
+    if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time) || this.#repeats(input)) return;
     this.#press = input;
     this.#previewCells = insideOrNull(input);
+  }
+
+  /** 連打が続く間は、最後に押した時刻から数え直す。長く連打しても、途中の1回が通らないようにするため。 */
+  #repeats({ cell, time }: PointerInput): boolean {
+    const last = this.#upgraded;
+    if (!last || time - last.time >= REPEAT_MS || !last.cells.some((other) => sameCell(other, cell))) return false;
+    this.#upgraded = { cells: last.cells, time };
+    return true;
   }
 
   move(input: PointerInput): void {
