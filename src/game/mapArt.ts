@@ -7,6 +7,8 @@ import { STAGE_THEME } from './stageTheme';
 export const MAP_TOP = 150;
 /** 庭1つ分の丘の高さ。 */
 export const MAP_STEP = 124;
+/** 丘の端の波が、隣の庭の範囲へ入り込む分。 */
+export const MAP_REACH = 30;
 /** 紙のむらと影の細かさ。絵の1単位が画面のどれだけかで表す。 */
 const GRAIN = 0.45;
 const SHADE = 0.4;
@@ -33,6 +35,39 @@ export const mapHeight = (count: number): number => MAP_TOP + MAP_STEP * count;
 /** 目印の中心。左右に振り分け、札は反対側に置く。 */
 export const landmarkSpot = (index: number, width: number): readonly [number, number] =>
   [width * (index % 2 ? 0.72 : 0.28), MAP_TOP + MAP_STEP * index + 52];
+
+/** 丘の上の端。2つの曲線をつなぐ点で、横は幅に対する割合、縦は波の高さに対する割合。左右の縁が見えないように、少しはみ出させる。 */
+const EDGE = [[-0.025, 0], [0.2, -1], [0.36, 1], [0.55, 0], [0.74, -1], [0.86, -1], [1.025, 0.3]] as const;
+
+/** 庭の丘の、上の端の高さと波の高さ。 */
+const hillTop = (index: number) => [MAP_TOP + MAP_STEP * index - 6, index % 2 ? -20 : 20] as const;
+
+/** 上の端が波打ち、下まで続く紙。 */
+function slope(width: number, height: number, y: number, depth: number): string {
+  const [start, ...rest] = EDGE.map(([dx, dy]) => `${width * dx} ${y + depth * dy}`);
+  return `M${start} C${rest.join(' ')} V${height + 9} H${width * EDGE[0][0]}Z`;
+}
+
+/** 丘の上の端を通る点。横は幅に対する割合、縦は地図の上からの高さ。 */
+export function hillEdge(index: number): readonly (readonly [number, number])[] {
+  const [y, depth] = hillTop(index);
+  return [0, 3].flatMap((from) => Array.from({ length: 13 }, (_, i) => {
+    const t = i / 12;
+    const weights = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+    const sum = (axis: 0 | 1) => weights.reduce((total, weight, k) => total + weight * EDGE[from + k]![axis], 0);
+    return [sum(0), y + depth * sum(1)] as const;
+  }));
+}
+
+/** 押す範囲を、見えている丘の形に切り抜く指定。上と下に MAP_REACH ずつ広げたボタンに使う。長い守りの丘は index を -1 とする。 */
+export function hillClip(index: number, count: number): string {
+  const top = index < 0 ? 0 : MAP_TOP + MAP_STEP * index;
+  const bottom = MAP_TOP + MAP_STEP * (index + 1);
+  const upper = index < 0 ? [[0, 0], [1, 0]] as const : hillEdge(index);
+  const lower = index + 1 < count ? hillEdge(index + 1) : [[0, bottom], [1, bottom]] as const;
+  const point = ([x, y]: readonly [number, number]) => `${(x * 100).toFixed(2)}% ${(y - top + MAP_REACH).toFixed(1)}px`;
+  return `polygon(${[...upper, ...[...lower].reverse()].map(point).join(', ')})`;
+}
 
 /** 上から下へ、点をなめらかに結ぶ。 */
 export function winding(points: readonly (readonly [number, number])[]): string {
@@ -86,7 +121,7 @@ export function drawMap(canvas: HTMLCanvasElement, view: MapView): void {
   for (const [i, { id }] of hills.entries()) {
     const theme = STAGE_THEME[id];
     const top = MAP_TOP + MAP_STEP * i;
-    paper(top - 6, i % 2 ? -20 : 20, [theme.sheets[1], theme.sheets[2]]);
+    paper(...hillTop(i), [theme.sheets[1], theme.sheets[2]]);
     shaded(0.45, () => drawBushes(pen, width, top, i, theme.bushes, theme.flowers));
   }
 
@@ -114,10 +149,6 @@ export function drawMap(canvas: HTMLCanvasElement, view: MapView): void {
   }
   coverWithGrain(ctx, ratio, width, height);
 }
-
-/** 上の端が波打ち、下まで続く紙。左右の縁が画面に出ないように、少しはみ出させる。 */
-const slope = (width: number, height: number, y: number, depth: number) =>
-  `M-9 ${height + 9} V${y} C${width * 0.2} ${y - depth} ${width * 0.36} ${y + depth} ${width * 0.55} ${y} S${width * 0.86} ${y - depth} ${width + 9} ${y + depth * 0.3} V${height + 9}Z`;
 
 /** 札を置く側に散らす茂みと花。描き直しても同じ場所に出す。 */
 function drawBushes(

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LONG_STAGE, STAGES } from '../src/core/stages';
 import { LANDMARK } from '../src/game/landmarkArt';
-import { MAP_STEP, MAP_TOP, drawMap, landmarkSpot, mapHeight, winding, type MapHill } from '../src/game/mapArt';
+import { MAP_REACH, MAP_STEP, MAP_TOP, drawMap, hillClip, hillEdge, landmarkSpot, mapHeight, winding, type MapHill } from '../src/game/mapArt';
 import type { Context } from '../src/game/paper';
 
 /** 描画の命令を受け取るだけの、画面の代わり。地図に置いた絵の位置と、線の破線を残す。 */
@@ -47,6 +47,45 @@ describe('庭のマップの絵', () => {
       expect(y).toBeLessThan(MAP_TOP + MAP_STEP * (i + 1));
     }
     expect(mapHeight(12)).toBe(MAP_TOP + MAP_STEP * 12);
+  });
+
+  /** 押す範囲の切り抜きを、地図の上の点に戻したもの。 */
+  const area = (index: number, width: number, count = 8) =>
+    [...hillClip(index, count).matchAll(/(-?[\d.]+)% (-?[\d.]+)px/g)].map(([, x, y]) =>
+      [(Number(x) / 100) * width, Number(y) - MAP_REACH + (index < 0 ? 0 : MAP_TOP + MAP_STEP * index)] as const);
+  const contains = (points: readonly (readonly [number, number])[], x: number, y: number) =>
+    points.reduce((inside, [ax, ay], i) => {
+      const [bx, by] = points.at(i - 1)!;
+      return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !inside : inside;
+    }, false);
+  const pressed = (x: number, y: number, width: number) =>
+    [-1, ...STAGES.keys()].filter((index) => contains(area(index, width), x, y));
+
+  it('丘の境目の波のどちら側を押しても、見えている丘の庭だけが選ばれる', () => {
+    for (const width of [320, 390, 560]) {
+      for (const index of STAGES.keys()) {
+        for (const [dx, y] of hillEdge(index).filter(([x]) => x > 0.01 && x < 0.99)) {
+          expect(pressed(dx * width, y - 2, width), `${width}px ${index}の上`).toEqual([index - 1]);
+          expect(pressed(dx * width, y + 2, width), `${width}px ${index}の下`).toEqual([index]);
+        }
+      }
+    }
+    // 茶色い岩の庭が見えているのに、広い庭が始まっていた場所。
+    expect(pressed(256, 393, 320)).toEqual([STAGES.findIndex(({ id }) => id === 'rocks')]);
+  });
+
+  it('波がいちばん高い所でも、広げたボタンに収まり、目印と札を切り落とさない', () => {
+    for (const index of STAGES.keys()) {
+      const top = MAP_TOP + MAP_STEP * index;
+      for (const [, y] of hillEdge(index)) expect(Math.abs(y - top)).toBeLessThan(MAP_REACH);
+      for (const width of [320, 560]) {
+        const [x, y] = landmarkSpot(index, width);
+        for (const [dx, dy] of [[-40, -36], [40, -36], [-40, 36], [40, 36]] as const) expect(pressed(x + dx, y + dy, width)).toEqual([index]);
+        for (const [dx, dy] of [[-66, -37], [66, -37], [-66, 37], [66, 37]] as const) {
+          expect(pressed(width * (index % 2 ? 0.27 : 0.73) + dx, top + 58 + dy, width)).toEqual([index]);
+        }
+      }
+    }
   });
 
   it('画面の細かさに合わせた画素で描く', () => {

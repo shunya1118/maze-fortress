@@ -3,7 +3,7 @@ import type { GameSession } from '../core/session';
 import { LONG_STAGE, type Stage } from '../core/stages';
 import { starsOf } from '../core/stars';
 import { TUTORIAL_STAGE } from '../core/tutorial';
-import { MAP_STEP, MAP_TOP, drawMap, mapHeight, type MapHill } from '../game/mapArt';
+import { MAP_REACH, MAP_STEP, MAP_TOP, drawMap, hillClip, mapHeight, type MapView } from '../game/mapArt';
 import type { BoardCover } from './boardCover';
 import { RUN_UNREADABLE_NOW, STAR_RULE, stageLabel, starMarks, resumeLabel } from './messages';
 import { PhaseGuard } from './phaseGuard';
@@ -91,6 +91,7 @@ export function mountStageMap(
   const picture = land.querySelector('canvas')!;
   land.style.setProperty('--map-top', `${MAP_TOP}px`);
   land.style.setProperty('--map-step', `${MAP_STEP}px`);
+  land.style.setProperty('--map-reach', `${MAP_REACH}px`);
   const [question, stay, leave] = [confirm.querySelector('p')!, ...confirm.querySelectorAll('button')] as const;
   const behind = [...map.parentElement!.children].filter((other) => other !== map);
   const front = [...map.children].filter((other) => other !== confirm);
@@ -163,13 +164,14 @@ export function mountStageMap(
     }
   };
 
-  let hills: readonly MapHill[] = [];
+  /** 札を作ったときの庭の開き方。大きさが変わって描き直すときも、札と食い違わせない。 */
+  let shownLand: Pick<MapView, 'hills' | 'longOpen'> | null = null;
   let drawn = '';
   /** 絵は大きいので、大きさか、庭の開き方が変わったときだけ描き直す。 */
   const paint = () => {
     const { clientWidth: width, clientHeight: height } = land;
-    if (width === 0 || hills.length === 0) return;
-    const view = { width, height, ratio: Math.min(window.devicePixelRatio || 1, MAX_RATIO), hills, longOpen: longOpen() };
+    if (width === 0 || !shownLand) return;
+    const view = { width, height, ratio: Math.min(window.devicePixelRatio || 1, MAX_RATIO), ...shownLand };
     const key = JSON.stringify(view);
     if (key === drawn) return;
     drawn = key;
@@ -178,11 +180,12 @@ export function mountStageMap(
   new ResizeObserver(paint).observe(land);
 
   /** 1つの庭。丘のどこを押しても選べる。 */
-  const spot = (label: string, open: boolean, stage: Stage, next: boolean, ...text: Node[]) => {
+  const spot = (label: string, open: boolean, stage: Stage, next: boolean, clip: string, ...text: Node[]) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `map-spot${next ? ' next' : ''}`;
     button.disabled = !open;
+    button.style.clipPath = clip;
     button.setAttribute('aria-label', label);
     button.append(node('span', 'map-tag', ...text));
     button.addEventListener('click', () => void choose(stage));
@@ -205,7 +208,7 @@ export function mountStageMap(
     const label = longLabel(open, long.best());
     const badge = open ? markOf(LONG_STAGE) : '';
     const name = `${LONG_STAGE.name}（全${LONG_STAGE.waves.length}Wave）`;
-    longBox.replaceChildren(spot(`${name}。${label}${badge ? `。${badge}` : ''}`, open, LONG_STAGE, false,
+    longBox.replaceChildren(spot(`${name}。${label}${badge ? `。${badge}` : ''}`, open, LONG_STAGE, false, hillClip(-1, 1),
       node('b', '', name), node('small', '', label), ...(badge ? [node('small', 'map-badge', badge)] : [])));
   };
 
@@ -214,7 +217,7 @@ export function mountStageMap(
     renderLong();
     const rows = progress();
     const next = nextToPlay(rows, session);
-    hills = rows.map((row) => ({ id: row.stage.id, open: row.open, next: row === next }));
+    shownLand = { hills: rows.map((row) => ({ id: row.stage.id, open: row.open, next: row === next })), longOpen: longOpen() };
     land.style.minHeight = `max(100%, ${mapHeight(rows.length)}px)`;
     paint();
     list.replaceChildren(...rows.map((row, i) => {
@@ -222,7 +225,7 @@ export function mountStageMap(
       const stars = open && best !== null ? starsOf(best) : null;
       const badge = (open ? markOf(stage) : '') || (row === next ? '次の庭' : '');
       const label = `ステージ${i + 1} ${stage.name}。${stars ? `星${stars}、` : ''}${open ? progressLabel(row) : '前の庭をクリアすると選べます'}${badge ? `。${badge}` : ''}`;
-      return node('li', '', spot(label, open, stage, row === next,
+      return node('li', '', spot(label, open, stage, row === next, hillClip(i, rows.length),
         node('b', '', `${i + 1} ${stage.name}`),
         node('small', 'map-record', ...(stars ? [node('span', 'stars', starMarks(stars))] : []), progressLabel(row)),
         ...(badge ? [node('small', 'map-badge', badge)] : [])));
