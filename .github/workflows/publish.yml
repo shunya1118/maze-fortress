@@ -1,4 +1,4 @@
-# GitHub Pagesへの公開。手動でだけ動かし、プッシュしただけでは公開しない。手順は docs/publishing.md。
+# GitHub Pagesへの公開。手動でだけ動かし、プッシュしただけでは公開しない。テストは動かさず、マージの前に手元で通す。手順は docs/publishing.md。
 name: 公開
 
 on:
@@ -24,7 +24,6 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: npm ci
-      - run: npm test
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5
         with:

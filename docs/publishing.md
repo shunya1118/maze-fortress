@@ -8,7 +8,7 @@
    - 公開リポジトリにすると、コード、`docs/` の文書と画像、コミットの履歴も見える。履歴のメールアドレスは、GitHubの非公開用（`users.noreply.github.com`）に書き換えてある（2026-12-29）。別の環境でコミットするときも、`git config user.email` を同じものにする。一度公開した内容は、消しても写しが残ることがある
 2. mainをプッシュする
 3. GitHubのリポジトリの Settings → Pages → Build and deployment の Source で「GitHub Actions」を選ぶ
-4. Actions → 「公開」 → Run workflow を、mainで実行する。テストとビルドが通ったときだけ公開される
+4. Actions → 「公開」 → Run workflow を、mainで実行する。型検査とビルドが通ったときだけ公開される。テストはここでは動かさないので、マージの前に手元で通しておく
 
 「Set up job」で部品のダウンロードが時間切れになったら、設定は変えずに Re-run all jobs でやり直す（初回に1度起きた）。
 
