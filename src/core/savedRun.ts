@@ -7,7 +7,7 @@ import { cellAt, type Field } from './grid';
 import { findPath } from './path';
 import { SEED_LIMIT } from './random';
 import { BASE_STATS, REWARDS, upgradeLimit } from './rewards';
-import { STAGES, type Stage } from './stages';
+import { findStage, type Stage } from './stages';
 
 /** 形を変えたら上げる。知らない版の記録は使わず、ステージの最初から始める。 */
 const VERSION = 1;
@@ -80,7 +80,7 @@ export function restoreRun(value: unknown): Run | null {
   try {
     const saved = value as SavedRun;
     if (saved.version !== VERSION) return null;
-    const stage = STAGES.find(({ id }) => id === saved.stage);
+    const stage = findStage(saved.stage);
     if (!stage) return null;
     const { waveIndex, castleHp, mana, stats } = saved.progress;
     check(isCount(saved.seed, SEED_LIMIT - 1));

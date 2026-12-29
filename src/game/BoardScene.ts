@@ -245,7 +245,7 @@ export class BoardScene extends Phaser.Scene {
   #onSessionEvent(event: SessionEvent): void {
     switch (event.type) {
       case 'scene': {
-        const moved = event.change === 'stage' || event.change === 'select';
+        const moved = event.change === 'stage' || event.change === 'select' || event.change === 'resume';
         this.#onSceneChange();
         // ステージが変わると、マスの大きさと位置も変わる。
         if (moved) this.#relayout();

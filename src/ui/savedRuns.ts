@@ -31,6 +31,10 @@ export class SavedRuns {
   readonly #turn: Turn;
   /** このタブで最後に残そうとしたもの。 */
   #latest: StoredRun | null = null;
+  /** #latest を書き終えたか。 */
+  #written = true;
+  /** 端末に残っているはずの続き。 */
+  #kept: SavedRun | null = null;
   #working: Promise<void> = Promise.resolve();
   #failed = false;
   #found = false;
@@ -45,24 +49,34 @@ export class SavedRuns {
     return this.#found;
   }
 
+  /** 最後に読み取ったか、このタブで残した続き。続きがないときと、使えない記録のときは null。 */
+  get kept(): SavedRun | null {
+    return this.#kept;
+  }
+
+  /** このタブで残そうとして、まだ書けていないものがあれば、それを使う。 */
   async load(): Promise<LoadedRun> {
     try {
-      const stored = await this.#store.read();
+      const stored = this.#latest && !this.#written ? this.#latest : await this.#store.read();
       this.#found = stored != null;
       const { run: saved, lap } = (stored ?? {}) as Partial<StoredRun>;
       const run = restoreRun(saved);
-      return { ok: true, saved: run && Number.isSafeInteger(lap) && lap! > 0 ? { run, lap: lap! } : null };
+      const usable = run && Number.isSafeInteger(lap) && lap! > 0 ? { run, lap: lap! } : null;
+      this.#kept = usable && saved!;
+      return { ok: true, saved: usable };
     } catch {
       return { ok: false };
     }
   }
 
-  /** 建設の操作のたびと、場面が変わるたびに残す。防衛中は、出撃前の状態を残したままにする。lap は今の周を返す。 */
-  follow(session: GameSession, lap: () => number, onFailure: () => void): void {
+  /** 建設の操作のたびと、場面が変わるたびに残す。防衛中は、出撃前の状態を残したままにする。lap は今の周を返す。ours は、今の庭をここに残すかを返す。 */
+  follow(session: GameSession, lap: () => number, onFailure: () => void, ours: () => boolean = () => true): void {
     session.subscribe((event) => {
       const changed = event.type === 'scene' || event.type === 'battle' || (event.type === 'action' && event.result.ok);
-      if (!changed || session.phase === 'battle') return;
+      if (!changed || session.phase === 'battle' || !ours()) return;
       this.#latest = { lap: lap(), run: session.savedRun };
+      this.#written = false;
+      this.#kept = this.#latest.run;
       this.#working = this.#save(this.#latest, onFailure);
     });
   }
@@ -70,6 +84,7 @@ export class SavedRuns {
   /** 残した状態を消す。待っている書き込みはやめる。順番が来ないまま時間が過ぎたら失敗とし、後から消さない。 */
   async clear(): Promise<void> {
     this.#latest = null;
+    this.#kept = null;
     let expired = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waiting = new Promise<never>((_, reject) => {
@@ -109,6 +124,7 @@ export class SavedRuns {
         // このタブで次の操作をしていたら、そちらの順番で書く。
         if (entry !== this.#latest) return;
         await this.#store.write(entry);
+        if (entry === this.#latest) this.#written = true;
         this.#failed = false;
       });
     } catch {

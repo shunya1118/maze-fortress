@@ -96,6 +96,19 @@ describe('途中の状態のIndexedDB', () => {
     expect(await new RunDatabase().read()).toBeUndefined();
   });
 
+  it('枠ごとに分けて置き、最後に書いた枠を同じ取引で残す。庭の枠は、前の版の続きをそのまま読む', async () => {
+    fake.data.set('current', entry('前の版'));
+    const [garden, long] = [new RunDatabase('garden'), new RunDatabase('long')];
+    expect([await garden.read(), await long.read(), await garden.readLast()]).toEqual([entry('前の版'), undefined, undefined]);
+    await long.write(entry('b'));
+    expect([await garden.read(), await long.read(), await garden.readLast()]).toEqual([entry('前の版'), entry('b'), 'long']);
+    await garden.write(entry('c'));
+    expect(await long.readLast()).toBe('garden');
+    expect(fake.log.filter((mode) => mode === 'readwrite')).toHaveLength(2);
+    await garden.clear();
+    expect([await garden.read(), await long.read(), await garden.readLast()]).toEqual([undefined, entry('b'), undefined]);
+  });
+
   it('レビューP1-1: 期限の切れた書き込みは、後から接続できても取引を始めない', async () => {
     const [a, b] = [new RunDatabase(), new RunDatabase()];
     await b.read();

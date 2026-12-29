@@ -57,11 +57,11 @@ export class SavedStage {
     if (isAhead(position, this.#own)) this.#own = position;
   }
 
-  /** クリアするたびに、次のステージを残す。決着の画面で閉じても、次に開いたときは次のステージから始まる。 */
+  /** クリアするたびに、次のステージを残す。長く続けるモードでは進まない。決着の画面で閉じても、次に開いたときは次のステージから始まる。 */
   follow(session: GameSession): void {
     let cleared = false;
     session.subscribe((event) => {
-      if (session.cleared && !cleared) {
+      if (session.cleared && !cleared && !session.isLong) {
         this.#save(session.nextStage ? { lap: this.#lap, stage: session.nextStage } : { lap: this.#lap + 1, stage: START.stage });
       }
       cleared = session.cleared;

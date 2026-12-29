@@ -1,9 +1,13 @@
+import type { SlotId } from './runSlots';
 import type { RunStore, StoredRun } from './savedRuns';
 
 /** 同じ配信元の別のページと重ならない名前にする。 */
 const DATABASE = 'maze-fortress';
 const TABLE = 'run';
-const KEY = 'current';
+/** 枠ごとの置き場所。庭の枠は、枠を分ける前の版と同じ名前にして、残っている続きをそのまま使う。 */
+const KEYS: Readonly<Record<SlotId, string>> = { garden: 'current', long: 'long' };
+/** 最後に残した枠。 */
+const LAST = 'last';
 /** 応答が返らない端末で、起動や保存を待ち続けないための上限。 */
 const TIMEOUT_MS = 2000;
 
@@ -13,23 +17,44 @@ interface Attempt {
   transaction: IDBTransaction | null;
 }
 
-/** 途中の状態を1件だけ置くIndexedDB。 */
+/** 途中の状態を、枠ごとに1件だけ置くIndexedDB。 */
 export class RunDatabase implements RunStore {
+  readonly #slot: SlotId;
   #connection: Promise<IDBDatabase> | null = null;
 
+  constructor(slot: SlotId = 'garden') {
+    this.#slot = slot;
+  }
+
   read(): Promise<unknown> {
+    return this.#get(KEYS[this.#slot]);
+  }
+
+  /** 最後に残した枠。どの枠から呼んでも同じ。 */
+  readLast(): Promise<unknown> {
+    return this.#get(LAST);
+  }
+
+  #get(key: string): Promise<unknown> {
     return this.#request('readonly', (table, done) => {
-      const request = table.get(KEY);
+      const request = table.get(key);
       request.onsuccess = () => done(request.result);
     });
   }
 
   write(entry: StoredRun): Promise<void> {
-    return this.#request('readwrite', (table) => { table.put(entry, KEY); });
+    return this.#request('readwrite', (table) => {
+      // 続きと最後の枠が食い違わないように、1つの取引で書く。
+      table.put(entry, KEYS[this.#slot]);
+      table.put(this.#slot, LAST);
+    });
   }
 
   clear(): Promise<void> {
-    return this.#request('readwrite', (table) => { table.delete(KEY); });
+    return this.#request('readwrite', (table) => {
+      table.delete(KEYS[this.#slot]);
+      table.delete(LAST);
+    });
   }
 
   /** 裏に回っている間に接続が切れることがあるので、失敗したら1回だけつなぎ直す。 */

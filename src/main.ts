@@ -4,6 +4,7 @@ import { SoundPlayer } from './audio/player';
 import { createGame } from './core/game';
 import { SEED_LIMIT } from './core/random';
 import { GameSession } from './core/session';
+import { LONG_STAGE } from './core/stages';
 import { createBoard } from './game/createBoard';
 import { BoardCover } from './ui/boardCover';
 import { eraseProgress } from './ui/eraseProgress';
@@ -11,16 +12,28 @@ import { RUN_UNREADABLE, RUN_UNSAVED, resumeMessage, stageMessage } from './ui/m
 import { MotionSetting } from './ui/motionSetting';
 import { mountPanel } from './ui/panel';
 import { RunDatabase } from './ui/runDatabase';
+import { RunSlots, slotOf } from './ui/runSlots';
 import { SavedRecords } from './ui/savedRecords';
 import { SavedRuns } from './ui/savedRuns';
 import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
 import { SavedTutorial } from './ui/savedTutorial';
+import { SavedWaves } from './ui/savedWaves';
 import { mountSettings } from './ui/settings';
 import { SoundSetting } from './ui/soundSetting';
+import type { LongMode } from './ui/stageMap';
 import { stageProgress } from './ui/stageProgress';
 import { readStartOptions } from './ui/startOptions';
 import { GUIDE_SKIPPED, Tutorial, mountTutorial, startsTutorial } from './ui/tutorial';
+
+function openSlots(): RunSlots {
+  // 同じ順番待ちを使い、枠が違っても操作した順に書く。最後に遊んだ枠も、その順に決まる。
+  const turn = tabTurn();
+  const garden = new RunDatabase('garden');
+  return new RunSlots(
+    { garden: new SavedRuns(garden, turn), long: new SavedRuns(new RunDatabase('long'), turn) }, () => garden.readLast(),
+  );
+}
 
 async function start(): Promise<void> {
   const container = document.getElementById('board');
@@ -30,11 +43,13 @@ async function start(): Promise<void> {
   const saved = new SavedStage(() => window.localStorage);
   const records = new SavedRecords(() => window.localStorage);
 
-  const runs = options.keepsRun ? new SavedRuns(new RunDatabase(), tabTurn()) : null;
-  const loaded = await runs?.load();
+  const waves = new SavedWaves(() => window.localStorage);
+
+  const runs = options.keepsRun ? openSlots() : null;
+  const loaded = await runs?.open();
   const resumed = loaded?.ok ? loaded.saved : null;
   const stage = options.stage ?? saved.load();
-  if (resumed) saved.resume({ lap: resumed.lap, stage: resumed.run.stage });
+  if (resumed && resumed.run.stage !== LONG_STAGE) saved.resume({ lap: resumed.lap, stage: resumed.run.stage });
   const session = resumed
     ? GameSession.resume(resumed.run)
     : new GameSession(createGame(stage.gold, stage.field), options.seed ?? Math.floor(Math.random() * SEED_LIMIT), stage);
@@ -44,6 +59,7 @@ async function start(): Promise<void> {
     saved.follow(session);
     // 決着の画面に結果を出すため、パネルより先に記録する。
     records.follow(session);
+    waves.follow(session);
   }
   const unreadable = loaded?.ok === false;
   const opening = unreadable ? RUN_UNREADABLE : resumed ? resumeMessage(session) : stageMessage(session);
@@ -51,8 +67,23 @@ async function start(): Promise<void> {
   const guided = new SavedTutorial(() => window.localStorage);
   // 確認用のURLで開いたときは、案内を見たことも残さない。
   const tutorial = new Tutorial(session, options.keepsRun ? guided : null);
+  const long: LongMode = {
+    best: () => waves.best(),
+    kept: () => (loaded?.ok ? runs!.kept(session) : null),
+    resume: async (target, wanted) => {
+      const kept = await runs!.read(slotOf(target));
+      if (!wanted()) return 'done';
+      if (!kept.ok) return 'failed';
+      // 読み直したら、ほかのタブで決着しているか、別の庭に替わっていることがある。
+      if (kept.saved?.run.stage !== target) return 'gone';
+      const { run, lap } = kept.saved;
+      if (target !== LONG_STAGE) saved.resume({ lap, stage: target });
+      session.switchTo(run);
+      return 'done';
+    },
+  };
   const { show, map } = mountPanel(
-    session, cover, records, progress, { text: opening, rejected: unreadable }, () => tutorial.start(),
+    session, cover, records, waves, progress, long, { text: opening, rejected: unreadable }, () => tutorial.start(),
   );
   mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
   if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
@@ -79,8 +110,8 @@ async function start(): Promise<void> {
   // 案内が入る前から遊んでいる人には、急に始めない。途中の状態を読めないときは、初めてかどうかが分からないので始めない。
   const played = runs?.found === true || progress().some(({ cleared }) => cleared);
   if (!unreadable && startsTutorial(guided.load(), played, session)) tutorial.start();
-  // 続きがなければ、遊ぶ庭を選ぶところから始める。URLで指定したときは、すぐに始める。
-  else if (!resumed) map.openAtStart(unreadable ? RUN_UNREADABLE : undefined);
+  // 続きがないか、最後に遊んだ方が決着していれば、遊ぶ庭を選ぶところから始める。URLで指定したときは、すぐに始める。
+  else if (!resumed || (loaded?.ok && loaded.closed && session.phase === 'build')) map.openAtStart(unreadable ? RUN_UNREADABLE : undefined);
 }
 
 void start();
