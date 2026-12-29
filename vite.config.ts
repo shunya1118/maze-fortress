@@ -5,5 +5,6 @@ export default defineConfig({
   base: './',
   // Phaser本体だけで1MBを超えるため、警告のしきい値を実態に合わせる。
   build: { chunkSizeWarningLimit: 1600 },
-  test: { include: ['tests/**/*.test.ts'], environment: 'node' },
+  // GitHub Actionsは回によって約2倍遅く、重いテストが初期値の5秒を超えるので、余裕を持たせる。
+  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
 });
