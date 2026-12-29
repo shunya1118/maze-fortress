@@ -1,14 +1,26 @@
-import { ARCHER, METEOR } from './battle';
+import { ARCHER, CANNON, CASTLE_MAX_HP, FROST, MAGIC, METEOR } from './battle';
 import type { BattleStats } from './battle';
-import type { FacilityKind, SpecialWall } from './facility';
+import { ownedCount, type Facilities, type FacilityCounts, type FacilityKind, type SpecialWall, type TowerKind } from './facility';
 import { seededRandom } from './random';
 
-export type RewardId = SpecialWall | 'wall' | 'archer-damage' | 'archer-range' | 'meteor-damage';
+export type RewardId = SpecialWall | 'wall'
+  | 'archer-damage' | 'archer-range' | 'cannon-damage' | 'frost-duration' | 'meteor-damage' | 'castle-repair';
 
-/** 施設の支給か、戦闘の能力の強化。 */
+/** 能力の強化。limit 回まで受け取れる。 */
+export interface Upgrade {
+  readonly type: 'upgrade';
+  readonly stat: keyof BattleStats;
+  readonly amount: number;
+  readonly limit: number;
+  /** 効く塔。塔に関わらない強化にはない。 */
+  readonly tower?: TowerKind;
+}
+
+/** 施設の支給、戦闘の能力の強化、城のHPの回復のどれか。 */
 export type Reward =
   | { readonly type: 'supply'; readonly facility: FacilityKind; readonly amount: number }
-  | { readonly type: 'upgrade'; readonly stat: keyof BattleStats; readonly amount: number };
+  | Upgrade
+  | { readonly type: 'repair'; readonly amount: number };
 
 /** 数値は仮の値。 */
 export const REWARDS: Readonly<Record<RewardId, Reward>> = {
@@ -16,9 +28,13 @@ export const REWARDS: Readonly<Record<RewardId, Reward>> = {
   ice: { type: 'supply', facility: 'ice', amount: 3 },
   magic: { type: 'supply', facility: 'magic', amount: 2 },
   wall: { type: 'supply', facility: 'wall', amount: 15 },
-  'archer-damage': { type: 'upgrade', stat: 'archerDamage', amount: 3 },
-  'archer-range': { type: 'upgrade', stat: 'archerRange', amount: 0.5 },
-  'meteor-damage': { type: 'upgrade', stat: 'meteorDamage', amount: 30 },
+  'archer-damage': { type: 'upgrade', stat: 'archerDamage', amount: 3, limit: 3, tower: 'archer' },
+  'archer-range': { type: 'upgrade', stat: 'archerRange', amount: 0.5, limit: 2, tower: 'archer' },
+  'cannon-damage': { type: 'upgrade', stat: 'cannonDamage', amount: 3, limit: 3, tower: 'cannon' },
+  // 60刻みで1秒。
+  'frost-duration': { type: 'upgrade', stat: 'frostDuration', amount: 60, limit: 2, tower: 'frost' },
+  'meteor-damage': { type: 'upgrade', stat: 'meteorDamage', amount: 30, limit: 2 },
+  'castle-repair': { type: 'repair', amount: 5 },
 };
 
 export const REWARD_CHOICES = 3;
@@ -26,15 +42,61 @@ export const REWARD_CHOICES = 3;
 export const BASE_STATS: BattleStats = {
   archerDamage: ARCHER.damage,
   archerRange: ARCHER.range,
+  cannonDamage: CANNON.damage,
+  frostDuration: FROST.duration,
   meteorDamage: METEOR.damage,
 };
 
+/** 候補を決めるときの、守り切った時点の状態。どれも途中保存に残る。 */
+export interface RewardSituation {
+  readonly facilities: Facilities;
+  readonly stock: FacilityCounts;
+  readonly stats: BattleStats;
+  readonly castleHp: number;
+}
+
+/** 上限まで強化した能力の値。 */
+export function upgradeLimit({ stat, amount, limit }: Upgrade): number {
+  return BASE_STATS[stat] + amount * limit;
+}
+
+export function repairedHp(castleHp: number, amount: number): number {
+  return Math.min(CASTLE_MAX_HP, castleHp + amount);
+}
+
+/** 受け取ると役に立つか。上限がなかった版の記録では、強化が上限を超えていることがある。 */
+function isUseful(id: RewardId, { facilities, stock, stats, castleHp }: RewardSituation): boolean {
+  const reward = REWARDS[id];
+  if (reward.type === 'repair') return castleHp < CASTLE_MAX_HP;
+  if (reward.type === 'upgrade') return stats[reward.stat] < upgradeLimit(reward);
+  // 効く数の上限まで持っている魔力の壁は、もらっても役に立たない。
+  return reward.facility !== 'magic' || ownedCount(facilities, stock, 'magic') < MAGIC.limit;
+}
+
+/** 1基も持っていない塔の強化か。 */
+function isForMissingTower(id: RewardId, { facilities, stock }: RewardSituation): boolean {
+  const reward = REWARDS[id];
+  return reward.type === 'upgrade' && reward.tower !== undefined && ownedCount(facilities, stock, reward.tower) === 0;
+}
+
 /**
  * Waveを守り切ったときに出す候補。互いに異なる3つを選ぶ。
- * シードとWaveと、上限に達して除いた報酬だけで決まり、戦い方や操作の回数では変わらない。
+ * シードとWaveで決まる順番に見て、役に立たないものと、持っていない塔の強化の2つ目からを飛ばす。
+ * 棘、氷、石壁はいつも残るので、3つに足りなくなることはない。
  */
-export function rewardOffers(seed: number, waveIndex: number, excluded: readonly RewardId[] = []): readonly RewardId[] {
+export function rewardOffers(seed: number, waveIndex: number, situation: RewardSituation): readonly RewardId[] {
   const random = seededRandom(seed + (waveIndex + 1) * 7919);
-  const pool = (Object.keys(REWARDS) as RewardId[]).filter((id) => !excluded.includes(id));
-  return Array.from({ length: REWARD_CHOICES }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]!);
+  const pool = Object.keys(REWARDS) as RewardId[];
+  const offers: RewardId[] = [];
+  let missingTower = false;
+  while (offers.length < REWARD_CHOICES && pool.length > 0) {
+    const id = pool.splice(Math.floor(random() * pool.length), 1)[0]!;
+    if (!isUseful(id, situation)) continue;
+    if (isForMissingTower(id, situation)) {
+      if (missingTower) continue;
+      missingTower = true;
+    }
+    offers.push(id);
+  }
+  return offers;
 }

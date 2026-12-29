@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGame } from '../src/core/game';
 import { restoreRun } from '../src/core/savedRun';
-import { rewardOffers } from '../src/core/rewards';
+import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from '../src/core/rewards';
 import { GameSession } from '../src/core/session';
 import { STAGES, type Stage } from '../src/core/stages';
 import { currentMessage, resumeMessage } from '../src/ui/messages';
@@ -10,7 +10,7 @@ import { createQueue, tabTurn, type Turn } from '../src/ui/saveTurn';
 import { SavedStage } from '../src/ui/savedStage';
 import { choiceOf } from '../src/ui/stageMap';
 import { stageProgress } from '../src/ui/stageProgress';
-import { at, row } from './helpers';
+import { ARCHER_ONLY, at, row } from './helpers';
 
 const open = (stage: Stage = STAGES[1]!, seed = 84) => new GameSession(createGame(stage.gold, stage.field), seed, stage);
 /** 端末に残して、開き直す。IndexedDBと同じ方法で複製する。 */
@@ -149,6 +149,67 @@ describe('途中の状態の保存と再開', () => {
   });
 });
 
+describe('増やした報酬と途中の状態（#8）', () => {
+  /** v0.8.0が残した形。かぼちゃ砲と霧吹きの塔の強化がない。 */
+  const old = (session: GameSession, stats = { archerDamage: 10, archerRange: 2.5, meteorDamage: 30 }) => {
+    const saved = structuredClone(session.savedRun!);
+    return { ...saved, progress: { ...saved.progress, stats } };
+  };
+
+  it('塔の種類、強化の回数、温室のHPが違っても、開き直すと同じ候補が出る', () => {
+    for (let seed = 0; seed < 60; seed++) {
+      const session = open(STAGES[1], seed);
+      session.setTool((['archer', 'cannon', 'frost'] as const)[seed % 3]!);
+      session.tapCell(at(2, 5));
+      while (session.phase !== 'result') {
+        defend(session, seed % 2 ? 20 : 9);
+        if (session.phase !== 'reward') break;
+        const resumed = reopen(session);
+        expect(look(resumed), `${seed} ${session.waveNumber}`).toEqual(look(session));
+        const id = session.offers.find((offer) => REWARDS[offer].type !== 'supply') ?? session.offers[0]!;
+        for (const s of [session, resumed]) s.chooseReward(id);
+        expect(look(reopen(session))).toEqual(look(resumed));
+      }
+    }
+  });
+
+  it('前の版の建設中と報酬選びの記録を続けられ、ない強化は最初の値になる', () => {
+    const session = second();
+    const building = GameSession.resume(restoreRun(old(session))!);
+    expect([building.phase, building.stats]).toEqual(['build', BASE_STATS]);
+    defend(session);
+    const choosing = GameSession.resume(restoreRun(old(session))!);
+    expect([choosing.phase, choosing.offers.length]).toEqual(['reward', 3]);
+    choosing.chooseReward(choosing.offers[0]!);
+    while (choosing.phase !== 'result') {
+      defend(choosing);
+      if (choosing.phase === 'reward') choosing.chooseReward(choosing.offers[0]!);
+    }
+    expect(choosing.cleared).toBe(true);
+  });
+
+  it('前の版で上限より多く強化した記録は、その値のまま続き、同じ強化は候補に出ない', () => {
+    const session = second();
+    defend(session);
+    const full: readonly RewardId[] = ['archer-damage', 'archer-range', 'meteor-damage'];
+    for (let seed = 0; seed < 100; seed++) {
+      const run = restoreRun({ ...old(session, { archerDamage: 22, archerRange: 4.5, meteorDamage: 150 }), seed })!;
+      const resumed = GameSession.resume(run);
+      expect(resumed.stats).toEqual({ ...BASE_STATS, archerDamage: 22, archerRange: 4.5, meteorDamage: 150 });
+      expect(new Set(resumed.offers).size).toBe(3);
+      expect(resumed.offers.filter((id) => full.includes(id))).toEqual([]);
+    }
+  });
+
+  it('増やした強化の値が壊れた記録は使わない', () => {
+    const saved = structuredClone(second().savedRun!);
+    for (const stats of [{ cannonDamage: NaN }, { cannonDamage: 9 }, { frostDuration: '180' }, { frostDuration: null }]) {
+      const broken = { ...saved, progress: { ...saved.progress, stats: { ...saved.progress.stats, ...stats } } };
+      expect(restoreRun(broken), JSON.stringify(stats)).toBeNull();
+    }
+  });
+});
+
 describe('報酬選びの記録の検証', () => {
   it('再レビューP2-3: 撃破数と撃破金がWaveの敵と合わなければ使わない', () => {
     const session = open();
@@ -209,7 +270,7 @@ describe('報酬選びの記録の検証', () => {
 describe('正常な記録の検証', () => {
   it('特殊な壁の支給を受け取って置いた後も復元できる', () => {
     for (const kind of ['thorn', 'ice', 'magic'] as const) {
-      const seed = Array.from({ length: 200 }, (_, i) => i).find((i) => rewardOffers(i, 0).includes(kind))!;
+      const seed = Array.from({ length: 200 }, (_, i) => i).find((i) => rewardOffers(i, 0, { ...ARCHER_ONLY, castleHp: 14 }).includes(kind))!;
       const session = open(STAGES[1], seed);
       build(session);
       defend(session);
@@ -228,7 +289,7 @@ describe('正常な記録の検証', () => {
   });
 
   it('支給と購入の壁の混在、建て替え、撤去、リセットをした後も復元できる', () => {
-    const seed = Array.from({ length: 100 }, (_, i) => i).find((i) => rewardOffers(i, 0).includes('wall'))!;
+    const seed = Array.from({ length: 100 }, (_, i) => i).find((i) => rewardOffers(i, 0, { ...ARCHER_ONLY, castleHp: 14 }).includes('wall'))!;
     const session = open(STAGES[1], seed);
     const same = () => {
       const resumed = reopen(session);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, TORNADO, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castSpell, createBattle, isBurrowed, isCharging, positionOnPath, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
+  castSpell, createBattle, isBurrowed, isCharging, isChilled, positionOnPath, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -985,6 +985,29 @@ describe('報酬による強化', () => {
     expect(stepBattle(upgraded({ archerDamage: 13 }, [at(5, 6)], 6)).enemies[0]?.hp).toBe(37);
     const cast = castSpell(upgraded({ meteorDamage: 45 }, [], 6), 'meteor', at(4, 6));
     expect(cast.ok && stepBattle(cast.state).enemies[0]?.hp).toBe(5);
+  });
+
+  it('砲塔の攻撃力が、巻き込んだ敵へのダメージにも反映される。弓塔には効かない', () => {
+    const stats = { ...BASE_STATS, cannonDamage: 13 };
+    const { facilities, path } = createGame();
+    const hit = (kind: 'archer' | 'cannon') => {
+      const battle = createBattle(new Map([...facilities, [cellIndex(at(5, 6)), kind]]), path, {
+        stats, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0,
+      });
+      const enemies = [6, 5.5].map((cells, id) => ({ id, hp: 50, progress: cells * UNITS_PER_CELL }));
+      return stepBattle({ ...battle, spawned: COUNT, enemies }).enemies.map(({ hp }) => hp);
+    };
+    expect([hit('cannon'), hit('archer')]).toEqual([[37, 37], [40, 50]]);
+  });
+
+  it('氷結塔の効果時間が伸びると、その刻みだけ長く遅くなる', () => {
+    const { facilities, path } = createGame();
+    const battle = createBattle(new Map([...facilities, [cellIndex(at(5, 6)), 'frost']]), path, {
+      stats: { ...BASE_STATS, frostDuration: 180 }, field: OPEN_FIELD, wave: WAVE, castleHp: CASTLE_MAX_HP, mana: 0,
+    });
+    const next = stepBattle({ ...battle, spawned: COUNT, enemies: [{ id: 0, hp: 50, progress: 6 * UNITS_PER_CELL }] });
+    expect(next.enemies[0]?.chilledUntil).toBe(181);
+    expect([isChilled({ ...next, tick: 180 }, next.enemies[0]!), isChilled({ ...next, tick: 181 }, next.enemies[0]!)]).toEqual([true, false]);
   });
 
   it('射程が伸びると、届かなかった敵に届く', () => {

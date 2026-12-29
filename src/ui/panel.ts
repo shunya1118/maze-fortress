@@ -158,11 +158,11 @@ export function mountPanel(
   /** 候補が変わったときだけ作り直す。押している途中のボタンを消さないため。 */
   let shown = '';
   const renderRewards = () => {
-    const { offers, stats } = session;
+    const { offers } = session;
     if (offers.join() === shown) return;
     shown = offers.join();
     rewards.replaceChildren(...offers.map((id) => {
-      const { name, effect } = describeReward(id, stats);
+      const { name, effect } = describeReward(id, session);
       const card = document.createElement('button');
       card.type = 'button';
       card.dataset.reward = id;

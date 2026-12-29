@@ -124,8 +124,11 @@ function restoreWin({ castleHp, mana, kills, leaks, bounty }: WonBattle, wave: W
   return { castleHp, mana, kills, leaks, bounty };
 }
 
-function restoreStats({ archerDamage, archerRange, meteorDamage }: BattleStats): BattleStats {
-  const stats = { archerDamage, archerRange, meteorDamage };
+/** v0.8.0までの記録には、かぼちゃ砲と霧吹きの塔の強化がない。そのときは最初の値にする。 */
+function restoreStats({
+  archerDamage, archerRange, cannonDamage = BASE_STATS.cannonDamage, frostDuration = BASE_STATS.frostDuration, meteorDamage,
+}: BattleStats): BattleStats {
+  const stats = { archerDamage, archerRange, cannonDamage, frostDuration, meteorDamage };
   check((Object.keys(BASE_STATS) as (keyof BattleStats)[]).every((key) => Number.isFinite(stats[key]) && stats[key] >= BASE_STATS[key]));
   return stats;
 }

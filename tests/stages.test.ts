@@ -16,10 +16,16 @@ import { TapGesture, type PointerInput } from '../src/game/tapGesture';
 import { previewReason, recordMessage, rejectMessage } from '../src/ui/messages';
 import { SavedRecords } from '../src/ui/savedRecords';
 import { SavedStage } from '../src/ui/savedStage';
-import { at, mustApply, row, seededRandom } from './helpers';
+import { rewardOffers, type RewardId } from '../src/core/rewards';
+import { ARCHER_ONLY, at, mustApply, row, seededRandom } from './helpers';
 
 const stageOf = (id: StageId): Stage => STAGES.find((stage) => stage.id === id)!;
-const start = ({ field, gold }: Stage, seed = 0) => new GameSession(createGame(gold, field), seed, STAGES.find((s) => s.field === field)!);
+/** 勝てる配置で受け取る報酬。Wave 1から順に4つ。 */
+const WINNING_REWARDS: readonly RewardId[] = ['archer-damage', 'archer-range', 'meteor-damage', 'archer-range'];
+/** 温室が傷ついていてもいなくても、上の報酬が順に候補に出る番号。 */
+const WINNING_SEED = Array.from({ length: 10_000 }, (_, seed) => seed).find((seed) => WINNING_REWARDS.every((id, wave) => (
+  [18, 20].every((castleHp) => rewardOffers(seed, wave, { ...ARCHER_ONLY, castleHp }).includes(id)))))!;
+const start = ({ field, gold }: Stage, seed = WINNING_SEED) => new GameSession(createGame(gold, field), seed, STAGES.find((s) => s.field === field)!);
 const cellsOf = ({ cols, rows }: Field) => Array.from({ length: cols * rows }, (_, i) => at(i % cols, Math.floor(i / cols)));
 
 describe('ステージの定義', () => {
@@ -196,10 +202,10 @@ function fight(session: GameSession): void {
   }
 }
 
-/** 弓塔の強化を優先し、なければ最初の候補を受け取る。 */
+/** 決めた報酬があれば選び、なければ最初の候補を受け取る。 */
 function reward(session: GameSession): void {
-  const { offers } = session;
-  session.chooseReward(offers.find((id) => id === 'archer-damage') ?? offers.find((id) => id === 'archer-range') ?? offers[0]!);
+  const { offers, waveNumber } = session;
+  session.chooseReward(offers.find((id) => id === WINNING_REWARDS[waveNumber - 1]) ?? offers[0]!);
 }
 
 const WINNING: Readonly<Record<Exclude<StageId, 'open'>, readonly (readonly (readonly [number, string])[])[]>> = {

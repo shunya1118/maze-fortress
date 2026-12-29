@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
 import { GameSession, type Tool } from '../src/core/session';
-import { currentMessage, describeEvent, formatDelta, isPassing, toolMessage } from '../src/ui/messages';
-import { BOSS_GOLD, KILL_GOLD, MANA_UNITS, METEOR, positionOnPath } from '../src/core/battle';
+import { currentMessage, describeEvent, describeReward, formatDelta, isPassing, toolMessage } from '../src/ui/messages';
+import { BOSS_GOLD, KILL_GOLD, MANA_UNITS, MAX_MANA, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
-import { NO_FACILITIES } from '../src/core/facility';
+import { NO_FACILITIES, type FacilityKind } from '../src/core/facility';
 import { cellIndex, type Cell } from '../src/core/grid';
 import { SEED_LIMIT, nextSeed } from '../src/core/random';
-import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from '../src/core/rewards';
+import { BASE_STATS, REWARDS, rewardOffers, upgradeLimit, type RewardId, type RewardSituation } from '../src/core/rewards';
 import { CLEAR_GOLD } from '../src/core/waves';
 import { STAGES } from '../src/core/stages';
-import { at, buildAll, row } from './helpers';
+import { ARCHER_ONLY, at, buildAll, row } from './helpers';
 
 describe('GameSession', () => {
   it('プレビューは状態を変えず、確定したときと同じ結果を返す', () => {
@@ -123,7 +123,7 @@ const sturdy = ({ offers }: GameSession): RewardId | undefined => offers.find((i
 /** Wave 1と2の候補に、指定した報酬がそれぞれ含まれるシードを探す。 */
 function seedOffering(first: RewardId, second: RewardId): number {
   for (let seed = 0; seed < 1000; seed++) {
-    if (rewardOffers(seed, 0).includes(first) && rewardOffers(seed, 1).includes(second)) return seed;
+    if (rewardOffers(seed, 0, ARCHER_ONLY).includes(first) && rewardOffers(seed, 1, ARCHER_ONLY).includes(second)) return seed;
   }
   throw new Error('シードが見つからない');
 }
@@ -210,7 +210,7 @@ describe('最後のWaveまでの進行（M3、M4）', () => {
   });
 
   it('P1: 砲撃の境界の1体が勝敗を分ける配置で、Wave 2を城HP 2で守り切る', () => {
-    const session = new GameSession(createGame(), 0);
+    const session = new GameSession(createGame(), seedOffering('archer-damage', 'archer-damage'));
     draw(session, MAZES[0]!);
     session.startBattle();
     finish(session);
@@ -269,22 +269,26 @@ describe('報酬3択（M4）', () => {
     return session;
   }
   const all = Object.keys(REWARDS) as RewardId[];
+  /** 3種類の塔を持ち、どの報酬も役に立つ状態。 */
+  const EVERYTHING: RewardSituation = {
+    ...ARCHER_ONLY, castleHp: 12, facilities: new Map<number, FacilityKind>([[0, 'archer'], [1, 'cannon'], [2, 'frost']]),
+  };
 
   it('どのシードでも互いに異なる3つを出し、すべての報酬に出番がある', () => {
     const seen = new Map(all.map((id) => [id, 0]));
     for (let seed = 0; seed < 1000; seed++) {
       for (const wave of [0, 1]) {
-        const offers = rewardOffers(seed, wave);
+        const offers = rewardOffers(seed, wave, EVERYTHING);
         expect(new Set(offers).size).toBe(3);
         for (const id of offers) seen.set(id, seen.get(id)! + 1);
       }
     }
-    // 7種類から3つなので、それぞれ約43%。
-    expect(seen.size).toBe(7);
-    for (const count of seen.values()) expect(count / 2000).toBeCloseTo(3 / 7, 1);
+    // 10種類から3つなので、それぞれ約30%。
+    expect(seen.size).toBe(10);
+    for (const count of seen.values()) expect(count / 2000).toBeCloseTo(3 / 10, 1);
   });
 
-  it('候補はシードとWaveだけで決まり、操作の回数や何度見たかでは変わらない', () => {
+  it('同じ配置とHPで守り切れば、操作の回数や何度見たかでは候補が変わらない', () => {
     const a = atReward(7);
     const b = new GameSession(createGame(), 7);
     for (let n = 0; n < 5; n++) b.tapCell(at(0, 0));
@@ -296,10 +300,11 @@ describe('報酬3択（M4）', () => {
     finish(b, densest);
     expect(b.offers).toEqual(a.offers);
     expect(a.offers).toEqual(a.offers);
-    expect(new Set([0, 1, 2, 3, 4].map((seed) => rewardOffers(seed, 0).join())).size).toBeGreaterThan(1);
+    expect(new Set([0, 1, 2, 3, 4].map((seed) => rewardOffers(seed, 0, ARCHER_ONLY).join())).size).toBeGreaterThan(1);
   });
 
-  it.each(all)('%s は1回だけ受け取れる', (id) => {
+  // 温室の修理は、無傷では候補に出ないので別に確かめる。
+  it.each(all.filter((id) => id !== 'castle-repair'))('%s は1回だけ受け取れる', (id) => {
     const session = atReward(seedOffering(id, id));
     const { gold } = session.state;
     const { earnedGold } = session;
@@ -315,13 +320,81 @@ describe('報酬3択（M4）', () => {
     );
   });
 
+  it('どの塔を持ち、どこまで強化し、温室のHPがいくつでも、異なる3つを出す。持っていない塔の強化は1つまで', () => {
+    const towers = ['archer', 'cannon', 'frost'] as const;
+    const upgrades = all.flatMap((id) => { const reward = REWARDS[id]; return reward.type === 'upgrade' ? [{ id, reward }] : []; });
+    for (let owned = 0; owned < 8; owned++) {
+      const have = towers.filter((_, i) => owned & (1 << i));
+      for (let maxed = 0; maxed < 1 << upgrades.length; maxed++) {
+        const done = upgrades.filter((_, i) => maxed & (1 << i));
+        const stats = { ...BASE_STATS, ...Object.fromEntries(done.map(({ reward }) => [reward.stat, upgradeLimit(reward)])) };
+        for (const [castleHp, magic] of [[20, 4], [20, 0], [1, 4]] as const) {
+          for (let seed = 0; seed < 20; seed++) {
+            const offers = rewardOffers(seed, seed % 4, {
+              facilities: new Map(have.map((kind, i) => [i, kind])), stock: { ...NO_FACILITIES, magic }, stats, castleHp,
+            });
+            const missing = offers.filter((id) => {
+              const reward = REWARDS[id];
+              return reward.type === 'upgrade' && reward.tower && !have.includes(reward.tower);
+            });
+            expect(new Set(offers).size).toBe(3);
+            expect(missing.length).toBeLessThanOrEqual(1);
+            expect(offers.filter((id) => done.some((upgrade) => upgrade.id === id))).toEqual([]);
+            if (castleHp === 20) expect(offers).not.toContain('castle-repair');
+            if (magic === 4) expect(offers).not.toContain('magic');
+          }
+        }
+      }
+    }
+  });
+
+  it('強化は決めた回数まで受け取れ、上限に達すると候補から消える', () => {
+    const counts = { 'archer-damage': 3, 'archer-range': 2, 'cannon-damage': 3, 'frost-duration': 2, 'meteor-damage': 2 } as const;
+    for (const [id, limit] of Object.entries(counts) as [keyof typeof counts, number][]) {
+      const reward = REWARDS[id];
+      if (reward.type !== 'upgrade') throw new Error('強化ではない');
+      const offered = (times: number) => Array.from({ length: 200 }, (_, seed) => rewardOffers(seed, 0, {
+        ...EVERYTHING, stats: { ...BASE_STATS, [reward.stat]: BASE_STATS[reward.stat] + reward.amount * times },
+      })).some((offers) => offers.includes(id));
+      expect([offered(limit - 1), offered(limit)], id).toEqual([true, false]);
+    }
+  });
+
+  it('温室の修理は、傷ついたときだけ出て、HPを5回復する。20は超えない', () => {
+    for (const [hp, after] of [[9, 14], [18, 20]] as const) {
+      const seed = Array.from({ length: 200 }, (_, i) => i).find((i) => rewardOffers(i, 0, { ...ARCHER_ONLY, castleHp: hp }).includes('castle-repair'))!;
+      const session = new GameSession(createGame(), seed);
+      draw(session, MAZES[0]!);
+      session.startBattle();
+      while (session.phase === 'battle') {
+        Object.assign(session.battle!, { castleHp: hp });
+        session.tickBattle();
+      }
+      expect(describeReward('castle-repair', session)).toEqual({ name: '温室の修理', effect: `HP ${hp} → ${after}` });
+      const { mana } = session;
+      session.chooseReward('castle-repair');
+      session.chooseReward('castle-repair');
+      expect([session.waveNumber, session.castleHp, session.mana, session.stats]).toEqual([2, after, mana, BASE_STATS]);
+      session.startBattle();
+      expect(session.battle?.castleHp).toBe(after);
+    }
+    expect(atReward(0).castleHp).toBe(20);
+  });
+
+  it('強化の札に、今の値、受け取った後の値、上限を書く', () => {
+    const now = { stats: BASE_STATS, castleHp: 20 };
+    expect(describeReward('cannon-damage', now)).toEqual({ name: 'かぼちゃ砲の攻撃力アップ', effect: '10 → 13（最大19）' });
+    expect(describeReward('frost-duration', now)).toEqual({ name: '霧吹きの効果時間アップ', effect: '2秒 → 3秒（最大4秒）' });
+    expect(describeReward('archer-range', now).effect).toBe('2.5 → 3（最大3.5）');
+  });
+
   it('候補にない報酬と、報酬選び以外での受け取りは無視する', () => {
     const session = atReward(7);
     const missing = all.find((id) => !session.offers.includes(id))!;
     session.chooseReward(missing);
     expect(session.phase).toBe('reward');
     const building = new GameSession(createGame(), 7);
-    building.chooseReward(rewardOffers(7, 0)[0]!);
+    building.chooseReward(rewardOffers(7, 0, ARCHER_ONLY)[0]!);
     expect([building.waveNumber, building.stats]).toEqual([1, BASE_STATS]);
   });
 
@@ -808,6 +881,8 @@ describe('ボスのWave（M4）', () => {
 
   it('P2: 目標を選んでいる間に突進が始まっても伝え、唱えた後の案内にも残す', () => {
     const { session, messages } = charging();
+    // 前のWaveでの魔法の使い方によらず、唱えられるようにする。
+    Object.assign(session.battle!, { mana: MAX_MANA });
     session.toggleAim('blizzard');
     tickUntilCharge(session);
     expect(messages.at(-1)).toBe('鍋イノシシが突進中！ 霜おろしのマスをタップ');
@@ -898,7 +973,7 @@ describe('ボスのWave（M4）', () => {
       expect(session.phase).toBe('reward');
       return session.offers;
     };
-    expect(offers(3)).toEqual(rewardOffers(seed, 0));
+    expect(offers(3)).toEqual(rewardOffers(seed, 0, ARCHER_ONLY));
     expect(offers(3)).toContain('magic');
     expect(offers(4)).not.toContain('magic');
     expect(new Set(offers(4)).size).toBe(3);
