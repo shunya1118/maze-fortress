@@ -447,39 +447,72 @@ body {
   outline: none;
 }
 
+/* 庭のマップは、上の見出しを操作パネルと同じ紙にして、絵地図を画面の幅いっぱいに出す。 */
+#map {
+  padding-inline: 0;
+  background: var(--grain) var(--sheet);
+}
+
+#map > .sheet-head,
+#map > .sheet-note,
+#map > .map-resume {
+  width: calc(100% - 20px);
+  color: var(--ink);
+}
+
+#map > .sheet-note.rejected {
+  color: #a3271c;
+}
+
+#map > .map-resume {
+  color: #fff;
+}
+
+#map > .sheet-head button:focus-visible,
+#map > .map-resume:focus-visible {
+  outline-color: var(--green-light);
+}
+
 .map-body {
-  display: grid;
   flex: 1;
-  width: 100%;
-  max-width: 420px;
   min-height: 0;
-  margin: 6px auto 0;
+  margin-top: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  background: #bfe0ea;
+  border-top: 3px solid var(--edge);
+  box-shadow: 0 -1px 3px rgb(48 44 36 / 45%);
+}
+
+/* 高さと、庭1つ分の間隔（--map-top、--map-step）は、絵に合わせて mapArt.ts で決める。 */
+.map-land {
+  position: relative;
+}
+
+.map-land canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.map-long {
+  position: relative;
+  height: var(--map-top);
 }
 
 .map-list {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  grid-area: 1 / 1;
-  min-width: 0;
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
 .map-list li {
-  display: flex;
-  flex: 1 0 74px;
-  align-items: center;
+  height: var(--map-step);
 }
 
-.map-list li:nth-child(even) {
-  justify-content: flex-end;
-}
-
-/* 起動したときに、途中の状態へ戻るボタン。スクロールしない所に置く。 */
+/* 起動したときだけ出す、途中の状態に戻るボタン。 */
 .map-resume {
   flex: none;
   width: 100%;
@@ -493,87 +526,87 @@ body {
   font-size: 13px;
 }
 
-/* 長く続けるモードは、順に進む庭と分けて、スクロールしない所に置く。 */
-.map-long {
-  flex: none;
-  width: 100%;
-  max-width: 420px;
-  margin: 6px auto 0;
-}
-
-.map-long .map-card {
-  width: 100%;
-}
-
-/* 道は、並んだ庭と同じ場所に重ね、スクロールするときも同じ高さに伸ばす。 */
-.map-body svg {
-  grid-area: 1 / 1;
+/* 丘のどこを押しても選べる。見えるのは、目印の反対側に置く札だけ。 */
+.map-spot,
+.map-spot:disabled {
+  position: relative;
+  display: block;
   width: 100%;
   height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-.map-road {
-  fill: none;
-  stroke: #5b8a7c;
-  stroke-width: 10px;
-  stroke-dasharray: 2 14;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
+.map-tag {
+  position: absolute;
+  top: 58px;
+  left: 73%;
+  padding: 4px 9px 5px;
+  line-height: 1.3;
+  background: var(--card);
+  border: 2px solid var(--edge);
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+  transform: translate(-50%, -50%);
 }
 
-.map-road.opened {
-  stroke: #f2dcae;
-  stroke-width: 14px;
-  stroke-dasharray: none;
+.map-list li:nth-child(even) .map-tag {
+  left: 27%;
 }
 
-.map-card {
-  display: flex;
-  flex: 0 0 64%;
-  gap: 8px;
-  align-items: center;
-  height: 64px;
-  padding: 0 8px;
-  text-align: left;
+/* 灯台の右から画面の端まで。長い説明は折り返す。 */
+.map-long .map-tag {
+  top: 78px;
+  left: 68%;
+  width: max-content;
+  max-width: 58%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  /* 言葉の途中で折り返さない。 */
+  word-break: keep-all;
 }
 
-.map-card canvas {
-  flex: none;
+.map-spot:focus-visible {
+  outline: none;
 }
 
-.map-card.next {
+.map-spot:focus-visible .map-tag {
+  outline: 3px solid var(--green);
+  outline-offset: 1px;
+}
+
+.map-spot.next .map-tag {
   background: var(--picked);
+  border-width: 3px;
 }
 
-.map-card:disabled {
-  color: #40544d;
-  background: #a9bbb3;
-  border-color: #6d857b;
+.map-spot:disabled .map-tag {
+  color: #40504a;
+  background: #dfe4e0;
 }
 
-.map-text b {
+.map-tag b {
   display: block;
   font-size: 15px;
 }
 
-.map-text small {
+.map-tag small {
   font-size: 12px;
 }
 
-/* 途中の印と並ぶと狭い画面で収まらないので、行を分ける。 */
-.map-text .map-record {
-  display: block;
-}
-
-.map-text .stars {
-  margin-right: 6px;
+.map-tag .stars {
+  margin-right: 5px;
   color: #8a4b00;
   font-size: 14px;
 }
 
-.map-text .map-badge {
+.map-tag .map-badge {
   display: inline-block;
-  padding: 0 5px;
+  padding: 0 6px;
+  margin-top: 1px;
   color: #fff;
   background: #246b34;
   border-radius: 4px;

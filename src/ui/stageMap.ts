@@ -3,8 +3,8 @@ import type { GameSession } from '../core/session';
 import { LONG_STAGE, type Stage } from '../core/stages';
 import { starsOf } from '../core/stars';
 import { TUTORIAL_STAGE } from '../core/tutorial';
+import { MAP_STEP, MAP_TOP, drawMap, mapHeight, type MapHill } from '../game/mapArt';
 import type { BoardCover } from './boardCover';
-import { stageIcon } from './icons';
 import { RUN_UNREADABLE_NOW, STAR_RULE, stageLabel, starMarks, resumeLabel } from './messages';
 import { PhaseGuard } from './phaseGuard';
 import { StageChooser, losing, type Chosen, type OtherRun } from './stageChooser';
@@ -29,6 +29,8 @@ export interface LongMode extends OtherRun {
 
 /** 長く続けるモードを選べるようになる庭。同じ広さで、迷路の作り方を覚えてから挑めるようにする。 */
 const LONG_AFTER = 'open';
+/** 絵の細かさの上限。縦に長いので、画素を抑える。 */
+const MAX_RATIO = 2;
 const RUN_GONE = '残っていた続きは、別の画面で終わったか、置き換えられました';
 
 const NOTE = `クリアしたときの最高を出します\n${STAR_RULE}`;
@@ -43,26 +45,17 @@ export function leaveMessage(leaving: Pick<GameSession, 'stage' | 'waveNumber'>,
   return `「${leaving.stage.name}」の途中の状態（Wave ${leaving.waveNumber}）は消えます。${guided ? '遊び方の案内' : `「${next.name}」`}を始めますか？`;
 }
 
-/** 長く続けるモードのカードの2行目。 */
+/** 長く続けるモードの札の2行目。 */
 export function longLabel(open: boolean, best: number | null): string {
   if (!open) return '「広い庭」をクリアすると選べます';
   return best === null ? 'まだ記録なし' : best >= LONG_STAGE.waves.length ? `全${best}Waveを防衛` : `最高 Wave ${best}まで防衛`;
 }
 
-/** カードの2行目。 */
+/** 札の2行目。 */
 export function progressLabel({ open, cleared, best }: StageProgress): string {
   if (!open) return '前の庭をクリア';
   if (best !== null) return `HP ${best}/${CASTLE_MAX_HP}`;
   return cleared ? 'クリア済み' : 'まだクリアなし';
-}
-
-/** 庭を道でつないだ曲線。横は0〜100、縦は1つの庭につき10。 */
-export function mapPath(count: number): string {
-  const point = (i: number) => [i % 2 ? 68 : 32, i * 10 + 5] as const;
-  return Array.from({ length: count }, (_, i) => {
-    const [x, y] = point(i);
-    return i === 0 ? `M${x} ${y}` : `C${point(i - 1)[0]} ${y - 4} ${x} ${y - 6} ${x} ${y}`;
-  }).join('');
 }
 
 /** 画面全体に開く、庭のマップ。建設中と決着後だけ開ける。 */
@@ -81,7 +74,7 @@ export function mountStageMap(
     readonly list: HTMLElement;
     /** 庭が並ぶ、スクロールする部分。 */
     readonly body: HTMLElement;
-    /** 長く続けるモードのカードを置く所。 */
+    /** 長く続けるモードの札を置く所。 */
     readonly longBox: HTMLElement;
     readonly confirm: HTMLElement;
     /** launched は、起動したときに開いたマップか。 */
@@ -94,6 +87,10 @@ export function mountStageMap(
   cover: BoardCover,
 ): StageMap {
   const note = map.querySelector<HTMLElement>('.sheet-note')!;
+  const land = list.parentElement!;
+  const picture = land.querySelector('canvas')!;
+  land.style.setProperty('--map-top', `${MAP_TOP}px`);
+  land.style.setProperty('--map-step', `${MAP_STEP}px`);
   const [question, stay, leave] = [confirm.querySelector('p')!, ...confirm.querySelectorAll('button')] as const;
   const behind = [...map.parentElement!.children].filter((other) => other !== map);
   const front = [...map.children].filter((other) => other !== confirm);
@@ -166,6 +163,32 @@ export function mountStageMap(
     }
   };
 
+  let hills: readonly MapHill[] = [];
+  let drawn = '';
+  /** 絵は大きいので、大きさか、庭の開き方が変わったときだけ描き直す。 */
+  const paint = () => {
+    const { clientWidth: width, clientHeight: height } = land;
+    if (width === 0 || hills.length === 0) return;
+    const view = { width, height, ratio: Math.min(window.devicePixelRatio || 1, MAX_RATIO), hills, longOpen: longOpen() };
+    const key = JSON.stringify(view);
+    if (key === drawn) return;
+    drawn = key;
+    drawMap(picture, view);
+  };
+  new ResizeObserver(paint).observe(land);
+
+  /** 1つの庭。丘のどこを押しても選べる。 */
+  const spot = (label: string, open: boolean, stage: Stage, next: boolean, ...text: Node[]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `map-spot${next ? ' next' : ''}`;
+    button.disabled = !open;
+    button.setAttribute('aria-label', label);
+    button.append(node('span', 'map-tag', ...text));
+    button.addEventListener('click', () => void choose(stage));
+    return button;
+  };
+
   const longOpen = () => (
     session.isLong || long.best() !== null || long.kept()?.stage === LONG_STAGE
     || progress().some(({ stage, cleared }) => stage.id === LONG_AFTER && cleared));
@@ -182,15 +205,8 @@ export function mountStageMap(
     const label = longLabel(open, long.best());
     const badge = open ? markOf(LONG_STAGE) : '';
     const name = `${LONG_STAGE.name}（全${LONG_STAGE.waves.length}Wave）`;
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'map-card';
-    card.disabled = !open;
-    card.setAttribute('aria-label', `${name}。${label}${badge ? `。${badge}` : ''}`);
-    card.append(stageIcon(LONG_STAGE, open), node('span', 'map-text',
+    longBox.replaceChildren(spot(`${name}。${label}${badge ? `。${badge}` : ''}`, open, LONG_STAGE, false,
       node('b', '', name), node('small', '', label), ...(badge ? [node('small', 'map-badge', badge)] : [])));
-    card.addEventListener('click', () => void choose(LONG_STAGE));
-    longBox.replaceChildren(card);
   };
 
   const render = () => {
@@ -198,43 +214,27 @@ export function mountStageMap(
     renderLong();
     const rows = progress();
     const next = nextToPlay(rows, session);
-    const last = rows.filter(({ open }) => open).length;
-    const height = rows.length * 10;
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', `0 0 100 ${height}`);
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true');
-    for (const [className, count] of [['map-road', rows.length], ['map-road opened', last]] as const) {
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('class', className);
-      path.setAttribute('d', mapPath(count));
-      svg.append(path);
-    }
-    body.querySelector('svg')?.remove();
-    body.prepend(svg);
+    hills = rows.map((row) => ({ id: row.stage.id, open: row.open, next: row === next }));
+    land.style.minHeight = `max(100%, ${mapHeight(rows.length)}px)`;
+    paint();
     list.replaceChildren(...rows.map((row, i) => {
       const { stage, open, best } = row;
       const stars = open && best !== null ? starsOf(best) : null;
       const badge = (open ? markOf(stage) : '') || (row === next ? '次の庭' : '');
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = `map-card${row === next ? ' next' : ''}`;
-      card.disabled = !open;
-      card.setAttribute('aria-label',
-        `ステージ${i + 1} ${stage.name}。${stars ? `星${stars}、` : ''}${open ? progressLabel(row) : '前の庭をクリアすると選べます'}${badge ? `。${badge}` : ''}`);
-      card.append(stageIcon(stage, open), node('span', 'map-text',
+      const label = `ステージ${i + 1} ${stage.name}。${stars ? `星${stars}、` : ''}${open ? progressLabel(row) : '前の庭をクリアすると選べます'}${badge ? `。${badge}` : ''}`;
+      return node('li', '', spot(label, open, stage, row === next,
         node('b', '', `${i + 1} ${stage.name}`),
         node('small', 'map-record', ...(stars ? [node('span', 'stars', starMarks(stars))] : []), progressLabel(row)),
         ...(badge ? [node('small', 'map-badge', badge)] : [])));
-      card.addEventListener('click', () => void choose(stage));
-      return node('li', '', card);
     }));
   };
 
-  /** 小さい画面でも、次の庭が見える所までスクロールする。 */
+  /** 次の庭が真ん中に来るまでスクロールする。長く続けるモードの途中なら、いちばん上のまま。 */
   const showNext = () => {
-    const card = list.querySelector<HTMLElement>('.next')?.parentElement;
-    if (card) body.scrollTop = card.offsetTop - (body.clientHeight - card.offsetHeight) / 2;
+    const row = list.querySelector('.next');
+    if (!row || (session.isLong && session.phase !== 'result')) return;
+    const [area, target] = [body.getBoundingClientRect(), row.getBoundingClientRect()];
+    body.scrollTop += target.top - area.top - (area.height - target.height) / 2;
   };
 
   const self = mountSheet({ opener, sheet: map, list: body, close }, cover, (open) => {
