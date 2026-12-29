@@ -32,15 +32,23 @@ export class SavedRuns {
   #latest: StoredRun | null = null;
   #working: Promise<void> = Promise.resolve();
   #failed = false;
+  #found = false;
 
   constructor(store: RunStore, turn: Turn) {
     this.#store = store;
     this.#turn = turn;
   }
 
+  /** 読み取ったときに、記録が残っていたか。決着して続きがないときや、使えない記録のときも true。 */
+  get found(): boolean {
+    return this.#found;
+  }
+
   async load(): Promise<LoadedRun> {
     try {
-      const { run: saved, lap } = ((await this.#store.read()) ?? {}) as Partial<StoredRun>;
+      const stored = await this.#store.read();
+      this.#found = stored != null;
+      const { run: saved, lap } = (stored ?? {}) as Partial<StoredRun>;
       const run = restoreRun(saved);
       return { ok: true, saved: run && Number.isSafeInteger(lap) && lap! > 0 ? { run, lap: lap! } : null };
     } catch {

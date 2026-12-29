@@ -44,6 +44,11 @@
         </div>
       </header>
 
+      <section id="guide" class="guide" aria-label="遊び方の案内" hidden>
+        <p role="status"></p>
+        <button type="button">飛ばす</button>
+      </section>
+
       <div class="field">
         <div id="board" role="img"></div>
         <div id="result" class="result" hidden>
@@ -94,6 +99,7 @@
       <section id="map" class="sheet map" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden>
         <div class="sheet-head">
           <h2 id="map-title">庭のマップ</h2>
+          <button type="button" id="map-guide">遊び方</button>
           <button type="button" id="map-close">閉じる</button>
         </div>
         <p class="sheet-note"></p>

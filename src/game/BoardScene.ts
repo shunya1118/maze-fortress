@@ -6,6 +6,7 @@ import { OPEN_FIELD, cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
 import type { BoardCover } from '../ui/boardCover';
 import { formatDelta, previewReason } from '../ui/messages';
+import type { Tutorial } from '../ui/tutorial';
 import { BattleView, SPELL_COLOR } from './BattleView';
 import { BoardPainter } from './boardArt';
 import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, sameLayout, type BoardLayout, type Point } from './boardLayout';
@@ -17,7 +18,7 @@ import { TapGesture, type PointerInput } from './tapGesture';
 
 const TEXTURE_KEY = 'board';
 const ARROW_CELLS_PER_SECOND = 0.8;
-const COLOR = { arrow: 0x8a5a22, ok: 0x1d5fa8, ng: 0xb3261e, outline: 0x3d3020 };
+const COLOR = { arrow: 0x8a5a22, ok: 0x1d5fa8, ng: 0xb3261e, outline: 0x3d3020, guide: 0xffd23f };
 
 const PREVIEW_COLOR: Readonly<Record<FacilityKind, number>> = {
   wall: 0x4f9f6b, archer: 0xc98544, cannon: 0xf08a2c, frost: 0x4f86d2, thorn: 0xc23a5c, ice: 0x5fb4dc, magic: 0x7a4fb0,
@@ -31,11 +32,13 @@ function sameCells(a: readonly Cell[] | null, b: readonly Cell[] | null): boolea
 export class BoardScene extends Phaser.Scene {
   readonly #session: GameSession;
   readonly #cover: BoardCover;
+  readonly #tutorial: Pick<Tutorial, 'mark'>;
   readonly #reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   #layout: BoardLayout = computeBoardLayout(OPEN_FIELD, 1, 1);
   #board!: Phaser.GameObjects.Image;
   readonly #painter = new BoardPainter();
   #arrows!: Phaser.GameObjects.Graphics;
+  #guide!: Phaser.GameObjects.Graphics;
   #overlay!: Phaser.GameObjects.Graphics;
   #tag!: Phaser.GameObjects.Text;
   #battleView!: BattleView;
@@ -44,10 +47,11 @@ export class BoardScene extends Phaser.Scene {
   #hovered: readonly Cell[] | null = null;
   #popup: Phaser.GameObjects.Text | null = null;
 
-  constructor(session: GameSession, cover: BoardCover) {
+  constructor(session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>) {
     super('board');
     this.#session = session;
     this.#cover = cover;
+    this.#tutorial = tutorial;
   }
 
   create(): void {
@@ -55,6 +59,7 @@ export class BoardScene extends Phaser.Scene {
     this.#board = this.add.image(0, 0, TEXTURE_KEY).setOrigin(0);
     this.#arrows = this.add.graphics();
     this.#battleView = new BattleView(this);
+    this.#guide = this.add.graphics().setDepth(3);
     this.#overlay = this.add.graphics().setDepth(3);
     this.#tag = this.#createLabel().setVisible(false);
     this.#relayout();
@@ -84,6 +89,41 @@ export class BoardScene extends Phaser.Scene {
   override update(time: number, delta: number): void {
     if (this.#session.battle) this.#updateBattle(delta);
     else this.#drawArrows(this.#reducedMotion.matches ? 0.5 : ((time / 1000) * ARROW_CELLS_PER_SECOND) % 1);
+    this.#drawGuide(time / 1000);
+  }
+
+  /** 遊び方の案内で、次に押すマスを光らせる。なぞるときは、列をまとめて囲み、向きを動く印で示す。 */
+  #drawGuide(seconds: number): void {
+    this.#guide.clear();
+    const { cells, trace } = this.#tutorial.mark;
+    if (cells.length === 0) return;
+    const { cellSize: s } = this.#layout;
+    const still = this.#reducedMotion.matches;
+    const glow = still ? 0.5 : 0.5 + Math.sin(seconds * 5) * 0.5;
+    const frame = (from: Point, to: Point) => {
+      const [x, y] = [Math.min(from.x, to.x) - s / 2, Math.min(from.y, to.y) - s / 2];
+      const [width, height] = [Math.abs(to.x - from.x) + s, Math.abs(to.y - from.y) + s];
+      // 魔法を狙うときは、マスにいる敵を隠さない。
+      if (!this.#session.battle) this.#guide.fillStyle(COLOR.guide, 0.25 + glow * 0.3).fillRect(x, y, width, height);
+      // 明るい庭でも、敵や施設の上でも見えるように、濃い縁を付ける。
+      this.#guide.lineStyle(s * 0.16, COLOR.outline, 0.9).strokeRect(x, y, width, height);
+      this.#guide.lineStyle(s * (0.07 + glow * 0.05), COLOR.guide, 1).strokeRect(x, y, width, height);
+    };
+    const centers = cells.map((cell) => cellCenter(this.#layout, cell));
+    if (!trace) {
+      for (const center of centers) frame(center, center);
+      return;
+    }
+    const [first, last] = [centers[0]!, centers.at(-1)!];
+    frame(first, last);
+    // 端で少し止めて、始まりと終わりを分かりやすくする。
+    const ratio = still ? 0.5 : Math.min(1, Math.max(0, ((seconds / 2) % 1) * 1.4 - 0.2));
+    const tip = { x: first.x + (last.x - first.x) * ratio, y: first.y + (last.y - first.y) * ratio };
+    const direction = Math.sign(last.x - first.x);
+    this.#guide.fillStyle(COLOR.outline, 0.95).fillCircle(tip.x, tip.y, s * 0.36);
+    this.#guide.fillStyle(0xffffff, 1).fillTriangle(
+      tip.x + direction * s * 0.22, tip.y, tip.x - direction * s * 0.13, tip.y - s * 0.19, tip.x - direction * s * 0.13, tip.y + s * 0.19,
+    );
   }
 
   /** 計算を進め、最後の状態だけを描く。矢や魔法の表示も、停止と倍速に合わせる。 */

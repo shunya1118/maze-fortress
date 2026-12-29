@@ -113,6 +113,58 @@ body {
   color: #a63a22;
 }
 
+/* 遊び方の案内。盤面に重ねず、上部の表示との間に置く。文の長さで盤面の大きさが変わらないように、高さを固定する。 */
+.guide {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  height: 48px;
+  padding: 0 8px;
+  background: #fff3c9;
+  border-bottom: 2px solid var(--gold);
+}
+
+.guide p {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: bold;
+  line-height: 1.4;
+}
+
+.guide button {
+  flex: none;
+  width: 60px;
+  height: 38px;
+  font-size: 13px;
+}
+
+/* 案内で次に押すボタン。並んだボタンの枠にも隠れないようにする。 */
+.guide-target {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid #ffd23f;
+  outline-offset: 1px;
+  animation: guide-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes guide-pulse {
+  from {
+    box-shadow: 0 0 0 1px rgb(255 210 63 / 30%);
+  }
+
+  to {
+    box-shadow: 0 0 12px 6px rgb(255 210 63 / 85%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-target {
+    animation: none;
+  }
+}
+
 .field {
   position: relative;
   flex: 1;
@@ -231,6 +283,14 @@ body {
 .sheet-head h2 {
   margin: 0;
   font-size: 17px;
+}
+
+.sheet-head h2 {
+  margin-right: auto;
+}
+
+.sheet-head button + button {
+  margin-left: 8px;
 }
 
 .sheet-head button {

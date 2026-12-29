@@ -11,8 +11,10 @@ import { SavedRecords } from './ui/savedRecords';
 import { SavedRuns } from './ui/savedRuns';
 import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
+import { SavedTutorial } from './ui/savedTutorial';
 import { stageProgress } from './ui/stageProgress';
 import { readStartOptions } from './ui/startOptions';
+import { GUIDE_SKIPPED, Tutorial, mountTutorial, startsTutorial } from './ui/tutorial';
 
 async function start(): Promise<void> {
   const container = document.getElementById('board');
@@ -40,11 +42,21 @@ async function start(): Promise<void> {
   const unreadable = loaded?.ok === false;
   const opening = unreadable ? RUN_UNREADABLE : resumed ? resumeMessage(session) : stageMessage(session);
   const progress = () => stageProgress(saved.reached, (id) => records.best(id), session);
-  const { show, map } = mountPanel(session, cover, records, progress, { text: opening, rejected: unreadable });
+  const guided = new SavedTutorial(() => window.localStorage);
+  // 確認用のURLで開いたときは、案内を見たことも残さない。
+  const tutorial = new Tutorial(session, options.keepsRun ? guided : null);
+  const { show, map } = mountPanel(
+    session, cover, records, progress, { text: opening, rejected: unreadable }, () => tutorial.start(),
+  );
+  mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
   if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
-  createBoard(container, session, cover);
+  createBoard(container, session, cover, tutorial);
+  if (!options.keepsRun) return;
+  // 案内が入る前から遊んでいる人には、急に始めない。途中の状態を読めないときは、初めてかどうかが分からないので始めない。
+  const played = runs?.found === true || progress().some(({ cleared }) => cleared);
+  if (!unreadable && startsTutorial(guided.load(), played, session)) tutorial.start();
   // 続きがなければ、遊ぶ庭を選ぶところから始める。URLで指定したときは、すぐに始める。
-  if (options.keepsRun && !resumed) map.openAtStart(unreadable ? RUN_UNREADABLE : undefined);
+  else if (!resumed) map.openAtStart(unreadable ? RUN_UNREADABLE : undefined);
 }
 
 void start();

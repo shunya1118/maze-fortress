@@ -42,9 +42,10 @@ export interface Panel {
   readonly map: StageMap;
 }
 
-/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。 */
+/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。onGuide は、マップで遊び方の案内を選び、その庭を始めた後に呼ぶ。 */
 export function mountPanel(
   session: GameSession, cover: BoardCover, records: SavedRecords, progress: () => readonly StageProgress[], opening: Message,
+  onGuide: () => void,
 ): Panel {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
@@ -219,9 +220,10 @@ export function mountPanel(
     passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), STAGE_MESSAGE_MS);
   };
   const map = mountStageMap(session, progress, {
-    opener: button('stages'), map: text('map'), close: button('map-close'), list: text('map-list'), body: text('map-body'),
+    opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), list: text('map-list'), body: text('map-body'),
     confirm: text('map-confirm'),
     onClose: () => guard.phaseChanged(performance.now()),
+    onGuide,
     onStay: () => { if (!session.inProgress) announce({ text: stageMessage(session), rejected: false }); },
   }, cover);
   button('to-map').addEventListener('click', () => map.open());
