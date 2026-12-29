@@ -20,7 +20,7 @@ export interface PointerInput {
   readonly frame: string;
   /** 指している位置に盤面が見えているか。操作パネルや上部の表示の上なら false。 */
   readonly inView: boolean;
-  /** なぞって続けて操作できる場面か。魔法の目標を選ぶときなどは false で、押したマスのタップだけを受け付ける。 */
+  /** 配置を変えられ、なぞって続けて操作できる場面か。防衛中は false で、押したマスのタップだけを受け付ける。 */
   readonly tracing: boolean;
   /** 入力を受け取った時刻（ミリ秒）。 */
   readonly time: number;
@@ -73,7 +73,7 @@ export class TapGesture {
 
   down(input: PointerInput): void {
     if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time)) return;
-    if (this.#repeats(input.field, input.cell, input.time)) {
+    if (this.#repeats(input, input.cell, input.time)) {
       this.#extend(input.cell, input.time);
       return;
     }
@@ -81,8 +81,9 @@ export class TapGesture {
     this.#previewCells = insideOrNull(input);
   }
 
-  /** 強化したばかりの塔を、続けて押しているか。 */
-  #repeats(field: Field, cell: Cell, time: number): boolean {
+  /** 強化したばかりの塔を、続けて押しているか。強化のできない防衛中は、範囲を見るために押すので数えない。 */
+  #repeats({ field, tracing }: PointerInput, cell: Cell, time: number): boolean {
+    if (!tracing) return false;
     // 盤外の座標は、別のマスと同じ番号になることがある。
     if (!isInside(field, cell)) return false;
     const last = this.#upgraded.get(cellIndex(cell));
@@ -97,7 +98,7 @@ export class TapGesture {
   /** 操作するマス。別の塔からなぞったときも、強化したばかりの塔は外す。予告と確定で変わらないように、押した時刻で決める。 */
   #targets(press: PointerInput, input: PointerInput): readonly Cell[] | null {
     const cells = targetCells(press, input);
-    const left = cells?.filter((cell) => !this.#repeats(input.field, cell, press.time));
+    const left = cells?.filter((cell) => !this.#repeats(input, cell, press.time));
     return left?.length ? left : null;
   }
 
@@ -123,7 +124,7 @@ export class TapGesture {
     if (input.wasCanceled) return null;
     const cells = this.#targets(press, input);
     for (const cell of targetCells(press, input) ?? []) {
-      if (this.#repeats(input.field, cell, press.time)) this.#extend(cell, input.time);
+      if (this.#repeats(input, cell, press.time)) this.#extend(cell, input.time);
     }
     return cells;
   }

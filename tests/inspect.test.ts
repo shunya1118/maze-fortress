@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { effectRange } from '../src/core/battle';
 import type { FacilityKind } from '../src/core/facility';
 import { createGame, type GameState } from '../src/core/game';
-import { cellIndex, type Cell } from '../src/core/grid';
+import { OPEN_FIELD, cellIndex, type Cell } from '../src/core/grid';
 import { BASE_STATS } from '../src/core/rewards';
 import { GameSession, type SessionEvent } from '../src/core/session';
+import { TapGesture, type PointerInput } from '../src/game/tapGesture';
 import { currentMessage, describeEvent } from '../src/ui/messages';
 import { at, mustApply } from './helpers';
 
@@ -135,5 +136,26 @@ describe('防衛中に施設の範囲を見る', () => {
     run(session, 5000);
     expect(session.phase).not.toBe('battle');
     expect(session.inspected).toBeNull();
+  });
+
+  it('強化した直後に出撃しても、続けて押して範囲を出し入れできる。建設中の連打は防ぐ', () => {
+    const cell = CELLS.archer;
+    const gesture = new TapGesture();
+    const input = (time: number, tracing: boolean): PointerInput => ({
+      field: OPEN_FIELD, id: 1, button: 0, wasTouch: true, wasCanceled: false, cell, position: { x: cell.x + 0.5, y: cell.y + 0.5 },
+      frame: '', inView: true, tracing, time,
+    });
+    const tap = (time: number, tracing: boolean) => {
+      gesture.down(input(time, tracing));
+      return gesture.up(input(time + 50, tracing));
+    };
+    gesture.upgraded([cell], 0);
+    expect(tap(100, true)).toBeNull();
+    const { session } = fighting();
+    const shown = [200, 400, 600].map((time) => {
+      for (const target of tap(time, false) ?? []) session.tapCell(target);
+      return session.inspected;
+    });
+    expect(shown).toEqual([cell, null, cell]);
   });
 });
