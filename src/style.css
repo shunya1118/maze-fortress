@@ -545,6 +545,11 @@ body {
   box-shadow: none;
 }
 
+/* いちばん下の丘は、広げた分だけ地図の下に余白ができないようにする。 */
+.map-list li:last-child .map-spot {
+  bottom: 0;
+}
+
 .map-tag {
   position: absolute;
   top: calc(58px + var(--map-reach));
