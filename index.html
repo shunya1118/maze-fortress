@@ -112,9 +112,12 @@
         </div>
         <p class="sheet-note"></p>
         <button type="button" id="map-resume" class="map-resume primary" hidden>続きから<small></small></button>
-        <div id="map-long" class="map-long"></div>
         <div id="map-body" class="map-body">
-          <ol id="map-list" class="map-list"></ol>
+          <div class="map-land">
+            <canvas aria-hidden="true"></canvas>
+            <div id="map-long" class="map-long"></div>
+            <ol id="map-list" class="map-list"></ol>
+          </div>
         </div>
         <div id="map-confirm" class="map-confirm" role="alertdialog" aria-labelledby="map-question" hidden>
           <p id="map-question"></p>
