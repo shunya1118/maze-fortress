@@ -56,8 +56,14 @@ export class SavedTitles {
     return this.#latest;
   }
 
-  /** 別のタブで増えた分も出せるように、毎回読み直す。 */
+  /** 一覧に出すもの。別のタブの分と合わせて目標に届いていたら、ここで称号を渡す。 */
   book(): TitleBook {
+    if (this.#following) this.#add(NO_COUNT, []);
+    return this.#look();
+  }
+
+  /** 別のタブで増えた分も入るように、毎回読み直す。 */
+  #look(): TitleBook {
     try {
       this.#seen = this.#read();
     } catch {
@@ -102,7 +108,7 @@ export class SavedTitles {
   /** 数を足し、新しくもらった称号を返す。 */
   #add(count: typeof NO_COUNT, skills: readonly TitleId[]): readonly Title[] {
     this.#pending = { kills: this.#pending.kills + count.kills, bosses: this.#pending.bosses + count.bosses };
-    const { earned: before, achievements } = this.book();
+    const { earned: before, achievements } = this.#look();
     const added = union(reachedTitles(this.#groups, achievements), skills).filter((id) => !before.has(id));
     this.#earned = union(this.#earned, added);
     this.#fresh = union(this.#fresh, added);

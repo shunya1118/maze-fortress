@@ -119,7 +119,8 @@ describe('戦い方の記録', () => {
     fortify(won);
     finish(won);
     const { cast: __, ...result } = won.savedRun!.won!;
-    expect(GameSession.resume(restoreRun({ ...old(won), won: result })!).deeds.cast).toBe(true);
+    // Wave 1の報酬選びなら、強化と突破は残っている盤面と結果から分かる。魔法だけが分からない。
+    expect(GameSession.resume(restoreRun({ ...old(won), won: result })!).deeds).toEqual({ cast: true, upgraded: false, leaked: false });
     expect(restoreRun({ ...won.savedRun!, progress: { ...won.savedRun!.progress, deeds: { cast: 1 } } })).toBeNull();
   });
 });
@@ -180,6 +181,24 @@ describe('倒した敵の合計', () => {
     box.local.readable = true;
     expect(box.saved()).toMatchObject({ kills: 114 });
     expect(titles.book().achievements.kills).toBe(126);
+  });
+
+  it('書けなかった分と別のタブの分を合わせて目標に届いたら、一覧を開いたときにもらえる', () => {
+    const box = storage();
+    const session = building(stageOf('open'), 0, { gold: 9000 });
+    fortify(session);
+    const titles = titlesOf(box);
+    titles.follow(session);
+    box.local.writable = false;
+    finish(session);
+    box.local.writable = true;
+    box.local.value = JSON.stringify({ kills: 90, bosses: 0, earned: [], fresh: [] });
+    const book = titles.book();
+    expect(book.achievements.kills).toBe(102);
+    expect([...book.earned]).toEqual(['kills-100']);
+    expect([...book.fresh]).toEqual(['kills-100']);
+    titles.markSeen();
+    expect(box.saved()).toEqual({ kills: 102, bosses: 0, earned: ['kills-100'], fresh: [] });
   });
 
   it('壊れた記録は0から数え、使えない端末でも遊べる', () => {
