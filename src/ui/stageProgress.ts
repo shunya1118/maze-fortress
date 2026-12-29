@@ -12,7 +12,7 @@ const FIRST_STAGES = 6;
 export interface StageProgress {
   readonly stage: Stage;
   readonly cleared: boolean;
-  /** 選べるか。クリアした庭と、その次の庭だけが開く。2周目以降はすべて開く。 */
+  /** 選べるか。クリアした庭と、その次の庭だけが開く。 */
   readonly open: boolean;
   /** クリアしたときの、温室の残りHPの最高。 */
   readonly best: number | null;
@@ -29,7 +29,7 @@ export function stageProgress(reached: Position, best: (id: StageId) => number |
     reached.lap > 1 ? FIRST_STAGES : 0, STAGES.indexOf(reached.stage), records.map((hp) => hp !== null).lastIndexOf(true) + 1,
   );
   const current = STAGES.indexOf(session.stage);
-  const last = reached.lap > 1 ? STAGES.length : Math.max(passed, session.cleared ? current + 1 : current);
+  const last = Math.max(passed, session.cleared ? current + 1 : current);
   return STAGES.map((stage, i) => ({
     stage, best: records[i]!, cleared: i < passed || (i === current && session.cleared), open: i <= last,
   }));

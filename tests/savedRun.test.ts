@@ -526,6 +526,25 @@ describe('途中の状態の書き込み', () => {
     expect(stageProgress(saved.reached, () => null, session).map(({ open }) => open)).toEqual([true, true, false, false, false, false, false, false]);
   });
 
+  it('issue 7 レビューP2-1: 2周目に細道の庭を始めて再開しても、クリアするまでは次の庭のままで、クリアすると芽吹きの庭が開く', async () => {
+    const { local, start } = device('2:small');
+    const marks = ({ session, saved }: Awaited<ReturnType<typeof start>>) =>
+      stageProgress(saved.reached, () => null, session).slice(5).map(({ cleared, open }) => [cleared, open]);
+    const first = await start();
+    expect(marks(first)).toEqual([[true, true], [false, true], [false, false]]);
+    first.session.selectStage(STAGES[6]!);
+    await first.runs.settled();
+    const again = await start();
+    expect([again.session.stage.id, local.position]).toEqual(['lane', '2:small']);
+    expect(marks(again)).toEqual([[true, true], [false, true], [false, false]]);
+    finish(again.session);
+    again.session.advanceStage();
+    await again.runs.settled();
+    const last = await start();
+    expect([last.session.stage.id, local.position]).toEqual(['sprout', '2:sprout']);
+    expect(marks(last)).toEqual([[true, true], [true, true], [false, true]]);
+  });
+
   it.each(['1:small', '1:open'])('レビューP2-1: 起動時のマップで今の庭を選ぶと、何も置かなくても同じ庭と番号で再開する（%s）', async (position) => {
     const { start } = device(position);
     const { session, runs } = await start();

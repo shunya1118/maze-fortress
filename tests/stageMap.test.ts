@@ -40,8 +40,12 @@ describe('選べる庭', () => {
     expect(openIds('1:sprout')).toHaveLength(8);
   });
 
-  it('2周目以降は、どこまで進んでいてもすべて開く', () => {
-    for (const value of ['2:small', '2:rocks', '7:open']) expect(openIds(value), value).toHaveLength(8);
+  it('2周目以降は、どこまで進んでいても、クリアした庭とその次の庭が開く', () => {
+    for (const value of ['2:small', '2:rocks', '7:open']) {
+      expect(openIds(value), value).toHaveLength(7);
+      expect(openIds(value, { lane: 5 }), value).toHaveLength(8);
+      expect(openIds(value, { sprout: 5 }), value).toHaveLength(8);
+    }
   });
 
   it('庭が6つの頃に最後までクリアした人は、新しい庭を選べる。クリア済みにはせず、次の庭として示す', () => {
@@ -51,6 +55,8 @@ describe('選べる庭', () => {
       const rows = stageProgress(memory(value).saved.reached, (id) => (hp as Partial<Record<StageId, number>>)[id] ?? null, begin());
       expect(rows.map(({ cleared }) => cleared), value).toEqual([true, true, true, true, true, true, false, false]);
       expect(rows.find(({ open, cleared }) => open && !cleared)?.stage.id).toBe('lane');
+      // レビューP2-1: 細道の庭を飛ばして先へは進めない。飛ばせると、先の庭の記録や途中の状態から、クリア済みと誤って数える。
+      expect(rows.map(({ open }) => open)).toEqual([true, true, true, true, true, true, true, false]);
     }
   });
 
