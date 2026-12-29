@@ -17,10 +17,10 @@ export class PhaseGuard {
     return now - this.#changedAt >= PHASE_GUARD_MS;
   }
 
-  /** accepts と違い、無視している間に押すたびに待ち直す。押し続けている間は、いつまでも受け付けない。 */
+  /** accepts と違い、受け付けたかによらず、押すたびに待ち直す。続けて押している間は、いつまでも受け付けない。 */
   acceptsAfterPause(now: number): boolean {
-    if (this.accepts(now)) return true;
+    const accepted = this.accepts(now);
     this.#changedAt = now;
-    return false;
+    return accepted;
   }
 }

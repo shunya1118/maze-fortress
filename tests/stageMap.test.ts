@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../src/core/game';
+import { restoreRun } from '../src/core/savedRun';
 import { GameSession } from '../src/core/session';
 import { STAGES, type StageId } from '../src/core/stages';
 import { SavedStage } from '../src/ui/savedStage';
 import { choiceOf } from '../src/ui/stageChooser';
-import { resumeLabel, resumeMessage } from '../src/ui/messages';
+import { STAR_RULE, resumeLabel, resumeMessage } from '../src/ui/messages';
 import { clearedNote, leaveMessage, progressLabel } from '../src/ui/stageMap';
 import { nextToPlay, stageProgress } from '../src/ui/stageProgress';
 import { at } from './helpers';
@@ -124,7 +125,7 @@ describe('クリアした後の、次に遊ぶ庭', () => {
   it('新しく開いた庭を示し、1回選べば始まる', () => {
     const session = winning('small');
     const target = next('1:open', session)!;
-    expect([target.id, clearedNote(target)]).toEqual(['open', '次は「広い庭」。押すと始まります']);
+    expect([target.id, clearedNote(target)]).toEqual(['open', `次は「広い庭」。押すと始まります\n${STAR_RULE}`]);
     expect(choiceOf(session, target, false)).toBe('start');
   });
 
@@ -139,7 +140,7 @@ describe('クリアした後の、次に遊ぶ庭', () => {
   it('すべてクリアしていれば、次の庭はない', () => {
     const session = winning('sprout');
     expect(next('2:small', session, { sprout: 20 })).toBeUndefined();
-    expect(clearedNote(undefined)).toBe('すべての庭をクリアしました！');
+    expect(clearedNote(undefined)).toBe(`すべての庭をクリアしました！\n${STAR_RULE}`);
   });
 });
 
@@ -195,6 +196,12 @@ describe('庭を選ぶ', () => {
     session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
     expect([choiceOf(session, small, false), choiceOf(session, open, false)]).toEqual(['stay', 'ask']);
     expect(choiceOf(winning('small'), small, false)).toBe('start');
+  });
+
+  it('issue 32 レビューP2-1: 何も置いていない続きも、今の庭を選べば番号を変えずに戻り、別の庭は確かめずに始める', () => {
+    const session = GameSession.resume(restoreRun(begin('small', 7).savedRun)!);
+    expect([resumeLabel(session), session.seed]).toEqual(['ステージ1 小さな庭 Wave 1', 7]);
+    expect([choiceOf(session, stageOf('small'), false), choiceOf(session, stageOf('open'), false)]).toEqual(['stay', 'start']);
   });
 
   it('前の庭や最初の庭を選んでも、進んだところは戻らず、周も増えない', () => {

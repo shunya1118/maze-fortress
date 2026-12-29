@@ -35,7 +35,7 @@ const NOTE = `クリアしたときの最高を出します\n${STAR_RULE}`;
 
 /** クリアした後に開いたときに伝えること。next は次に遊ぶ庭。 */
 export function clearedNote(next: Stage | undefined): string {
-  return next ? `次は「${next.name}」。押すと始まります` : 'すべての庭をクリアしました！';
+  return `${next ? `次は「${next.name}」。押すと始まります` : 'すべての庭をクリアしました！'}\n${STAR_RULE}`;
 }
 
 /** 途中の状態を捨てる前に確かめる文。 */
@@ -256,8 +256,9 @@ export function mountStageMap(
 
   map.addEventListener('click', (event) => {
     const now = performance.now();
-    // 決着の画面から続く連打は、止まるまで受け付けない。
-    if (!(session.phase === 'result' ? guard.acceptsAfterPause(now) : guard.accepts(now))) event.stopPropagation();
+    // 決着の画面から続く連打は、止まるまで受け付けない。設定の中は、音量などを続けて選べるようにする。
+    const strict = session.phase === 'result' && !(event.target as Element).closest('#settings');
+    if (!(strict ? guard.acceptsAfterPause(now) : guard.accepts(now))) event.stopPropagation();
     // 続きを読んでいる間に設定を開くなど、ほかの操作をしたら、後から勝手に切り替えない。
     else if ((event.target as Element).closest('button')) chooser.cancel();
   }, { capture: true });
@@ -287,7 +288,8 @@ export function mountStageMap(
   return {
     open: () => self.setOpen(true),
     openAtStart: (resumed, message) => {
-      resume.hidden = !session.inProgress;
+      // 何も置いていなくても、残した始まりがあれば続きとして出す。
+      resume.hidden = !resumed;
       resume.querySelector('small')!.textContent = resumeLabel(session);
       self.setOpen(true);
       launched = true;
