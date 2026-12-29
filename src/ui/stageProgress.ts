@@ -2,6 +2,12 @@ import type { GameSession } from '../core/session';
 import { STAGES, type Stage, type StageId } from '../core/stages';
 import type { Position } from './savedStage';
 
+/**
+ * 庭を加える前（v0.7.0まで）の数。その頃に2周目へ入った人は、ここまでしかクリアしていない。
+ * 保存した周からは、いくつの庭で1周したかが分からないので、これより後の庭は記録と進んだところで決める。
+ */
+const FIRST_STAGES = 6;
+
 /** マップに出す、1つの庭の様子。 */
 export interface StageProgress {
   readonly stage: Stage;
@@ -19,8 +25,9 @@ export interface StageProgress {
 export function stageProgress(reached: Position, best: (id: StageId) => number | null, session: GameSession): readonly StageProgress[] {
   const records = STAGES.map(({ id }) => best(id));
   // 庭は順に開くので、後の庭に記録があれば、それより前もクリアしている。
-  const passed = reached.lap > 1 ? STAGES.length
-    : Math.max(STAGES.indexOf(reached.stage), records.map((hp) => hp !== null).lastIndexOf(true) + 1);
+  const passed = Math.max(
+    reached.lap > 1 ? FIRST_STAGES : 0, STAGES.indexOf(reached.stage), records.map((hp) => hp !== null).lastIndexOf(true) + 1,
+  );
   const current = STAGES.indexOf(session.stage);
   const last = Math.max(passed, session.cleared ? current + 1 : current);
   return STAGES.map((stage, i) => ({
