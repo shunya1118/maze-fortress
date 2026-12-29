@@ -1,11 +1,11 @@
 import {
-  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, isBurrowed, isCharging, stepBattle,
+  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, effectRange, isBurrowed, isCharging, stepBattle,
   type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Heal, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
 import { addCount, isSpecialWall, type FacilityKind } from './facility';
 import { applyAction, createGame, startBuilding, type Action, type ActionResult, type GameState } from './game';
-import type { Cell } from './grid';
+import { cellIndex, isInside, sameCell, type Cell } from './grid';
 import { nextSeed } from './random';
 import { BASE_STATS, REWARDS, repairedHp, rewardOffers, type RewardId } from './rewards';
 import { saveRun, type Progress, type Run, type SavedRun } from './savedRun';
@@ -35,6 +35,8 @@ export type SessionEvent =
   | { readonly type: 'battle' }
   /** 停止・倍速・魔法の選択。 */
   | { readonly type: 'control' }
+  /** 防衛中に、範囲を見る施設を選んだ、替えた、やめた。 */
+  | { readonly type: 'inspect' }
   | { readonly type: 'cast'; readonly kind: SpellKind; readonly cell: Cell | null; readonly result: CastResult }
   /** MPの数値だけが変わった。 */
   | { readonly type: 'mana' };
@@ -64,6 +66,7 @@ export class GameSession {
   #paused = false;
   #speed: Speed = 1;
   #aiming: SpellKind | null = null;
+  #inspected: Cell | null = null;
   #stage: Stage;
   readonly #clock = new FixedStepClock();
   readonly #listeners = new Set<(event: SessionEvent) => void>();
@@ -225,6 +228,11 @@ export class GameSession {
     return this.#aiming;
   }
 
+  /** 防衛中に範囲を見ている施設のマス。次に押すまで残す。見ていなければ null。 */
+  get inspected(): Cell | null {
+    return this.#inspected;
+  }
+
   /** 次の刻みまでの進み具合。描画の補間に使う。 */
   get fraction(): number {
     return this.phase === 'battle' ? this.#clock.fraction : 0;
@@ -240,9 +248,10 @@ export class GameSession {
     return this.#evaluate(this.#cellsAction(cells));
   }
 
-  /** 盤面のタップ。魔法の目標を選んでいるときは、そこへ使う。 */
+  /** 盤面のタップ。魔法の目標を選んでいるときは、そこへ使う。防衛中のほかのときは、施設の範囲を見る。 */
   tapCell(cell: Cell): void {
     if (this.#aiming) this.#castAt(this.#aiming, cell);
+    else if (this.#inspect(cell)) this.#emit({ type: 'inspect' });
     else this.dispatch(this.#cellsAction([cell]));
   }
 
@@ -350,6 +359,8 @@ export class GameSession {
       return;
     }
     this.#aiming = this.#aiming === kind ? null : kind;
+    // 魔法の範囲と紛れないように、施設の範囲は消す。
+    this.#inspected = null;
     this.#emit({ type: 'control' });
   }
 
@@ -388,7 +399,10 @@ export class GameSession {
     if (!before || before.outcome !== 'fighting' || this.#paused || this.suspended) return;
     const after = stepBattle(before);
     this.#battle = after;
-    if (after.outcome !== 'fighting') this.#aiming = null;
+    if (after.outcome !== 'fighting') {
+      this.#aiming = null;
+      this.#inspected = null;
+    }
     if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome
       || charging !== this.charging || burrowed !== this.burrowed) {
       this.#emit({ type: 'battle' });
@@ -424,6 +438,7 @@ export class GameSession {
     this.#battle = battle;
     this.#paused = false;
     this.#aiming = null;
+    this.#inspected = null;
     this.#clock.reset();
     this.#emit(event);
   }
@@ -436,6 +451,17 @@ export class GameSession {
       this.#aiming = null;
     }
     this.#emit({ type: 'cast', kind, cell, result });
+  }
+
+  /** 範囲を見る施設を選び直す。同じ施設か、範囲のない所ならやめる。見るものもやめるものもなければ false。 */
+  #inspect(cell: Cell): boolean {
+    if (this.phase !== 'battle') return false;
+    const before = this.#inspected;
+    // 盤外の座標は、別のマスと同じ番号になることがある。
+    const kind = isInside(this.#state.field, cell) ? this.#state.facilities.get(cellIndex(cell)) : undefined;
+    const reaches = kind !== undefined && effectRange(kind, this.stats) !== null;
+    this.#inspected = reaches && !(before && sameCell(before, cell)) ? cell : null;
+    return before !== null || this.#inspected !== null;
   }
 
   /** 戦闘中は配置を固定する。 */

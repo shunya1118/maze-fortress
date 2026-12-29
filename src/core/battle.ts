@@ -231,6 +231,25 @@ export interface BattleSetup {
   readonly mana: number;
 }
 
+/** 攻撃や効果が届く、中心からの距離。単位はマス。生け垣と、場所を問わない魔力の壁は null。 */
+export function effectRange(kind: FacilityKind, stats: BattleStats): number | null {
+  switch (kind) {
+    case 'archer':
+      return stats.archerRange;
+    case 'cannon':
+      return CANNON.range;
+    case 'frost':
+      return FROST.range;
+    case 'thorn':
+      return THORN.radius;
+    case 'ice':
+      return ICE.radius;
+    case 'wall':
+    case 'magic':
+      return null;
+  }
+}
+
 /** 倒した敵。表示にだけ使う。 */
 export interface Defeat {
   readonly id: number;
@@ -538,8 +557,7 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
   const towers = state.towers.map((tower) => {
     const cooldown = Math.max(0, tower.cooldown - 1);
     const { kind, level, cell } = tower;
-    const range = { archer: state.stats.archerRange, cannon: CANNON.range, frost: FROST.range }[kind];
-    const target = cooldown === 0 ? findTarget(state, cell, range, enemies) : null;
+    const target = cooldown === 0 ? findTarget(state, cell, effectRange(kind, state.stats)!, enemies) : null;
     if (!target) return { ...tower, cooldown };
 
     const to = positionOnPath(state.path, target.progress);
