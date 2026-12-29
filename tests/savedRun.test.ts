@@ -157,7 +157,8 @@ describe('増やした報酬と途中の状態（#8）', () => {
   };
 
   it('塔の種類、強化の回数、温室のHPが違っても、開き直すと同じ候補が出る', () => {
-    for (let seed = 0; seed < 60; seed++) {
+    // 塔3種類とHP2通りの組み合わせを、2回ずつ。最後のWaveまで戦うので、公開の処理でも時間内に終わる数にする。
+    for (let seed = 0; seed < 12; seed++) {
       const session = open(STAGES[1], seed);
       session.setTool((['archer', 'cannon', 'frost'] as const)[seed % 3]!);
       session.tapCell(at(2, 5));
