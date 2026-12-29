@@ -77,7 +77,8 @@ describe('全30Waveの敵', () => {
   });
 });
 
-describe('30Waveの難しさと再現', () => {
+// 30Waveを通すので、遅い実行環境では初期値の5秒を超える。
+describe('30Waveの難しさと再現', { timeout: 30_000 }, () => {
   /** 自動の建設で最後まで遊ぶ。each は建設を終えて出撃する前に呼び、返した状態で続ける。 */
   function play(seed: number, upgrades: boolean, each: (session: GameSession) => GameSession = (s) => s): GameSession {
     let session = begin(LONG_STAGE, seed);
