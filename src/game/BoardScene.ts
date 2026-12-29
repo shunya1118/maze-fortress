@@ -16,7 +16,7 @@ import { previewMarks } from './previewMarks';
 import { ShownOffset } from './shownOffset';
 import { STAGE_THEME } from './stageTheme';
 import { besideColumn, tagRow } from './tagPosition';
-import { TapGesture, type PointerInput } from './tapGesture';
+import { TapGesture, upgradedCells, type PointerInput } from './tapGesture';
 
 const TEXTURE_KEY = 'board';
 const ARROW_CELLS_PER_SECOND = 0.8;
@@ -276,10 +276,7 @@ export class BoardScene extends Phaser.Scene {
     // 押している間に戻す・リセットが行われたら、離しても確定させない。
     if (action.type === 'undo' || action.type === 'reset') this.#cancelPointer();
     // 予告を描き直す前に伝え、続けて押した分を確定させない。
-    if (result.ok) {
-      const raised = action.type === 'upgrade' ? [action.cell] : action.type === 'upgrade-line' ? action.cells : [];
-      this.#gesture.upgraded(raised, performance.now());
-    }
+    if (result.ok) this.#gesture.upgraded(upgradedCells(action, result), performance.now());
     if (before !== after) this.#redrawBoard();
     this.#drawPreview();
     // 古い結果が残って見えないように、盤面上に出す結果は常に最新の1件だけにする。

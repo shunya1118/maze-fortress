@@ -550,11 +550,11 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
       return { ...tower, cooldown: CANNON.interval };
     }
     if (kind === 'frost') {
-      // 撃ち直すと残りが元に戻る。前の残りには足さない。
+      // 撃ち直すと残りが元に戻る。前の残りには足さず、段階の高い塔の残りの方が長ければ、そちらを保つ。
       const chilledUntil = state.tick + 1 + power.duration;
       enemies = affect(
         state, strike(state, enemies, to, FROST.radius, power.damage),
-        to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil }),
+        to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil: Math.max(chilledUntil, enemy.chilledUntil ?? 0) }),
       );
       return { ...tower, cooldown: FROST.interval };
     }

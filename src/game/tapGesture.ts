@@ -1,4 +1,5 @@
-import { isInside, lineCells, sameCell, type Cell, type Field } from '../core/grid';
+import type { Action, ActionResult } from '../core/game';
+import { cellIndex, isInside, lineCells, sameCell, type Cell, type Field } from '../core/grid';
 import { PhaseGuard } from '../ui/phaseGuard';
 import type { Point } from './boardLayout';
 
@@ -32,13 +33,21 @@ const EDGE_SLACK = 1;
 /** 強化した塔を続けて押したとき、この時間（ミリ秒）は受け付けない。 */
 const REPEAT_MS = 500;
 
+/** 操作で段階が上がった塔のマス。強化でなければ空。 */
+export function upgradedCells(action: Action, result: ActionResult): readonly Cell[] {
+  if (!result.ok) return [];
+  if (action.type === 'upgrade') return [action.cell];
+  if (action.type !== 'upgrade-line') return [];
+  return action.cells.filter((cell) => !result.skipped?.some((skip) => sameCell(skip.cell, cell)));
+}
+
 /** 押す・動かす・離すの流れから、確定するマスと予告を出すマスを決める。1マスならタップ、2マス以上ならなぞり。 */
 export class TapGesture {
   #press: PointerInput | null = null;
   #previewCells: readonly Cell[] | null = null;
   readonly #guard = new PhaseGuard();
-  /** 強化したばかりのマスと、そこを最後に押した時刻。 */
-  #upgraded: { readonly cells: readonly Cell[]; readonly time: number } | null = null;
+  /** 強化したマスごとの、最後に強化したか押した時刻。キーはマス番号。 */
+  readonly #upgraded = new Map<number, number>();
 
   /** 結果を予告するマス。押したマスから順に並ぶ。予告しないときは null。 */
   get previewCells(): readonly Cell[] | null {
@@ -51,9 +60,10 @@ export class TapGesture {
     this.#guard.phaseChanged(now);
   }
 
-  /** 塔を強化したときに呼ぶ。同じ塔の連打で、続けて次の段階へ進まないようにする。空なら、覚えていた分を忘れる。 */
+  /** 塔を強化したときに呼ぶ。同じ塔の連打で、続けて次の段階へ進まないようにする。別の塔の分は覚えておく。空なら、すべて忘れる。 */
   upgraded(cells: readonly Cell[], now: number): void {
-    this.#upgraded = cells.length > 0 ? { cells, time: now } : null;
+    if (cells.length === 0) this.#upgraded.clear();
+    for (const cell of cells) this.#upgraded.set(cellIndex(cell), now);
   }
 
   /** 盤面が画面の中で動いていたら、押していた分を取り消す。指を動かさなくても、別のマスを指すようになるため。 */
@@ -62,17 +72,33 @@ export class TapGesture {
   }
 
   down(input: PointerInput): void {
-    if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time) || this.#repeats(input)) return;
+    if (this.#press || !isPrimary(input) || !this.#guard.accepts(input.time)) return;
+    if (this.#repeats(input.field, input.cell, input.time)) {
+      this.#extend(input.cell, input.time);
+      return;
+    }
     this.#press = input;
     this.#previewCells = insideOrNull(input);
   }
 
+  /** 強化したばかりの塔を、続けて押しているか。 */
+  #repeats(field: Field, cell: Cell, time: number): boolean {
+    // 盤外の座標は、別のマスと同じ番号になることがある。
+    if (!isInside(field, cell)) return false;
+    const last = this.#upgraded.get(cellIndex(cell));
+    return last !== undefined && time - last < REPEAT_MS;
+  }
+
   /** 連打が続く間は、最後に押した時刻から数え直す。長く連打しても、途中の1回が通らないようにするため。 */
-  #repeats({ cell, time }: PointerInput): boolean {
-    const last = this.#upgraded;
-    if (!last || time - last.time >= REPEAT_MS || !last.cells.some((other) => sameCell(other, cell))) return false;
-    this.#upgraded = { cells: last.cells, time };
-    return true;
+  #extend(cell: Cell, time: number): void {
+    this.#upgraded.set(cellIndex(cell), time);
+  }
+
+  /** 操作するマス。別の塔からなぞったときも、強化したばかりの塔は外す。予告と確定で変わらないように、押した時刻で決める。 */
+  #targets(press: PointerInput, input: PointerInput): readonly Cell[] | null {
+    const cells = targetCells(press, input);
+    const left = cells?.filter((cell) => !this.#repeats(input.field, cell, press.time));
+    return left?.length ? left : null;
   }
 
   move(input: PointerInput): void {
@@ -80,7 +106,7 @@ export class TapGesture {
     if (this.#press) {
       if (this.#press.id !== input.id) return;
       // 離しても確定しない位置では、予告も出さない。
-      this.#previewCells = isInside(input.field, this.#press.cell) ? targetCells(this.#press, input) : null;
+      this.#previewCells = isInside(input.field, this.#press.cell) ? this.#targets(this.#press, input) : null;
       return;
     }
     // 指には「乗せているだけ」の状態がない。
@@ -94,7 +120,12 @@ export class TapGesture {
     if (!press || press.id !== input.id || !isPrimary(input)) return null;
     this.#press = null;
     this.#previewCells = input.wasTouch ? null : insideOrNull(input);
-    return input.wasCanceled ? null : targetCells(press, input);
+    if (input.wasCanceled) return null;
+    const cells = this.#targets(press, input);
+    for (const cell of targetCells(press, input) ?? []) {
+      if (this.#repeats(input.field, cell, press.time)) this.#extend(cell, input.time);
+    }
+    return cells;
   }
 
   cancel(): void {

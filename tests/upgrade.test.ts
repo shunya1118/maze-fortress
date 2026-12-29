@@ -9,7 +9,7 @@ import { GameSession } from '../src/core/session';
 import { STAGES } from '../src/core/stages';
 import { WAVES } from '../src/core/waves';
 import { previewMarks } from '../src/game/previewMarks';
-import { TapGesture, type PointerInput } from '../src/game/tapGesture';
+import { TapGesture, upgradedCells, type PointerInput } from '../src/game/tapGesture';
 import { describeEvent, toolMessage, upgradeLabel } from '../src/ui/messages';
 import { at, buildAll, mustApply, row, seededRandom } from './helpers';
 
@@ -207,8 +207,7 @@ describe('強化の操作', () => {
     session.subscribe((event) => {
       if (event.type === 'tool') gesture.upgraded([], 0);
       if (event.type !== 'action' || !event.result.ok) return;
-      const { action } = event;
-      gesture.upgraded(action.type === 'upgrade' ? [action.cell] : action.type === 'upgrade-line' ? action.cells : [], now);
+      gesture.upgraded(upgradedCells(event.action, event.result), now);
     });
     const tap = (cell: Cell, time: number, to = cell) => {
       gesture.down(input(cell, time));
@@ -363,5 +362,86 @@ describe('強化と途中保存', () => {
       null, 'x', [], [[a, 3]], [[a, 3], [b, 3]], [[a, 3], [b, 2], [c, 1]], [[a, 4], [b, 2]], [[a, 2.5], [b, 2]], [[a, '3'], [b, 2]],
       [[a, 3], [b, 2], [b, 2]], [[a, 3], [99, 2]], [[a, 3], [b, 2], [99, 2]],
     ]) expect(restore(levels), JSON.stringify(levels)).toBeNull();
+  });
+});
+
+describe('issue #9 レビューの指摘', () => {
+  const input = (cell: Cell, time: number): PointerInput => ({
+    field: OPEN_FIELD, id: 1, button: 0, wasTouch: true, wasCanceled: false, cell, position: { x: cell.x + 0.5, y: cell.y + 0.5 },
+    inView: true, frame: '0,0', tracing: true, time,
+  });
+  const [A, B] = [at(3, 1), at(5, 1)];
+  const play = () => {
+    const session = new GameSession(createGame(300));
+    session.setTool('archer');
+    session.tapCell(A);
+    session.tapCell(B);
+    session.setTool('upgrade');
+    const gesture = new TapGesture();
+    let now = 0;
+    session.subscribe((event) => {
+      if (event.type === 'action' && event.result.ok) gesture.upgraded(upgradedCells(event.action, event.result), now);
+    });
+    /** 押して50ms後に離す。離す直前の予告の資金を返す。 */
+    const press = (from: Cell, time: number, to = from): number | null => {
+      gesture.down(input(from, time));
+      now = time + 50;
+      gesture.move(input(to, now));
+      const shown = gesture.previewCells;
+      const preview = shown && session.preview(...shown);
+      const cells = gesture.up(input(to, now));
+      expect(cells).toEqual(shown);
+      if (cells?.length === 1) session.tapCell(cells[0]!);
+      else if (cells) session.traceCells(cells);
+      return preview?.ok ? preview.state.gold : null;
+    };
+    const look = () => [levelOf(session.state, A), levelOf(session.state, B), session.state.gold, session.state.history.length];
+    return { press, look };
+  };
+
+  it('P2-1: 別の塔を挟んで押しても、0.5秒以内は同じ塔を再び強化しない', () => {
+    const { press, look } = play();
+    expect([press(A, 0), press(B, 200), press(A, 400)]).toEqual([180, 120, null]);
+    expect(look()).toEqual([2, 2, 120, 4]);
+    // 拒否した押下（400ms）から数え直す。
+    expect(press(A, 899)).toBeNull();
+    expect(look()).toEqual([2, 2, 120, 4]);
+    expect(press(A, 899 + 500)).toBe(0);
+    expect(look()).toEqual([3, 2, 0, 5]);
+  });
+
+  it('P2-1: 別の塔からなぞっても、強化したばかりの塔は予告でも確定でも外す', () => {
+    const { press, look } = play();
+    expect([press(A, 0), press(B, 200, A)]).toEqual([180, 120]);
+    expect(look()).toEqual([2, 2, 120, 4]);
+  });
+
+  it('P2-2: 段階の違う霧吹きの塔が同時に当たっても、左右によらず長い方の減速が残る', () => {
+    const state = put(put(createGame(1000), 'frost', A), 'frost', B);
+    for (const strong of [A, B]) {
+      let battle = createBattle(state.facilities, state.path, {
+        field: OPEN_FIELD, stats: BASE_STATS, wave: WAVES[0]!, castleHp: 20, mana: 0,
+      }, new Map([[cellIndex(strong), 3]]));
+      while (battle.shots.length === 0) battle = stepBattle(battle);
+      expect(battle.shots).toHaveLength(2);
+      expect([battle.enemies[0]!.hp, battle.enemies[0]!.chilledUntil! - battle.tick]).toEqual([36, 180]);
+    }
+  });
+
+  it('P2-2: 後から弱い塔が当たると、残りが長ければ保ち、短ければ2秒に戻す', () => {
+    const state = put(createGame(1000), 'frost', A);
+    for (const [left, expected] of [[170, 170], [30, 120]] as const) {
+      let battle = createBattle(state.facilities, state.path, {
+        field: OPEN_FIELD, stats: BASE_STATS, wave: WAVES[0]!, castleHp: 20, mana: 0,
+      });
+      while (battle.enemies.length === 0) battle = stepBattle(battle);
+      battle = {
+        ...battle, towers: battle.towers.map((tower) => ({ ...tower, cooldown: 0 })),
+        enemies: [{ ...battle.enemies[0]!, hp: 50, progress: 1200, chilledUntil: battle.tick + 1 + left }],
+      };
+      battle = stepBattle(battle);
+      expect(battle.shots).toHaveLength(1);
+      expect(battle.enemies[0]!.chilledUntil! - battle.tick).toBe(expected);
+    }
   });
 });
