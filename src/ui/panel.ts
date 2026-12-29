@@ -7,10 +7,11 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, watchedMessage, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, describeReward, watchedMessage, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
 } from './messages';
 import { describeWatched } from './enemyGuide';
 import { mountEnemySheet } from './enemySheet';
+import { MessageLine } from './messageLine';
 import { enemyIcon, facilityIcon, removeIcon, spellIcon, upgradeIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
@@ -19,8 +20,6 @@ import type { SavedWaves } from './savedWaves';
 import { mountStageMap, type LongMode, type StageMap } from './stageMap';
 import type { StageProgress } from './stageProgress';
 
-/** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
-const PASSING_MS = 2000;
 /** 開いた直後に、ステージの説明を出しておく時間。 */
 const STAGE_MESSAGE_MS = 4000;
 
@@ -207,16 +206,13 @@ export function mountPanel(
     }));
   };
 
-  let passing = 0;
-  const show = ({ text: content, rejected }: Message) => {
-    window.clearTimeout(passing);
-    passing = 0;
+  const line = new MessageLine(session, ({ text: content, rejected }) => {
     // 同じ文を読み上げ直さない。
     if (message.textContent !== content) message.textContent = content;
     // 敵の特徴は長いので、同じ高さの中に2行で出す。
     message.classList.toggle('detail', content === watchedMessage(session));
     message.classList.toggle('rejected', rejected);
-  };
+  });
 
   button('undo').addEventListener('click', () => session.dispatch({ type: 'undo' }));
   button('reset').addEventListener('click', () => session.dispatch({ type: 'reset' }));
@@ -250,29 +246,20 @@ export function mountPanel(
   session.subscribe((event) => {
     if (event.type === 'watch') {
       renderWatched();
-      // 魔法を使えない理由などは、時間が来るまで残す。
-      if (!passing) show({ text: currentMessage(session), rejected: false });
+      line.onEvent(event);
       return;
     }
     const phase = app.dataset.phase;
     render();
     if (app.dataset.phase !== phase) guard.phaseChanged(performance.now());
-    // MPの数値だけの変化では、読んでいる文を消さない。
-    if (event.type === 'mana') return;
-    show(describeEvent(session, event));
-    if (isPassing(session, event)) {
-      passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), PASSING_MS);
-    }
+    line.onEvent(event);
   });
 
   mountEnemySheet(session, {
     opener: button('enemies'), sheet: text('enemy-sheet'), list: text('enemy-list'),
     close: button('enemy-close'), title: text('enemy-title'),
   }, cover);
-  const announce = (message: Message) => {
-    show(message);
-    passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), STAGE_MESSAGE_MS);
-  };
+  const announce = (message: Message) => line.showFor(message, STAGE_MESSAGE_MS);
   const map = mountStageMap(session, progress, long, {
     opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), resume: button('map-resume'), list: text('map-list'), body: text('map-body'), longBox: text('map-long'),
     confirm: text('map-confirm'),
@@ -289,5 +276,5 @@ export function mountPanel(
 
   render();
   announce(opening);
-  return { show, map };
+  return { show: (message) => line.show(message), map };
 }
