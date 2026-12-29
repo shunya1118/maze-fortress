@@ -4,7 +4,9 @@ import { SEED_LIMIT } from './core/random';
 import { GameSession } from './core/session';
 import { createBoard } from './game/createBoard';
 import { BoardCover } from './ui/boardCover';
+import { eraseProgress } from './ui/eraseProgress';
 import { RUN_UNREADABLE, RUN_UNSAVED, resumeMessage, stageMessage } from './ui/messages';
+import { MotionSetting } from './ui/motionSetting';
 import { mountPanel } from './ui/panel';
 import { RunDatabase } from './ui/runDatabase';
 import { SavedRecords } from './ui/savedRecords';
@@ -12,6 +14,7 @@ import { SavedRuns } from './ui/savedRuns';
 import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
 import { SavedTutorial } from './ui/savedTutorial';
+import { mountSettings } from './ui/settings';
 import { stageProgress } from './ui/stageProgress';
 import { readStartOptions } from './ui/startOptions';
 import { GUIDE_SKIPPED, Tutorial, mountTutorial, startsTutorial } from './ui/tutorial';
@@ -50,7 +53,15 @@ async function start(): Promise<void> {
   );
   mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
   if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
-  createBoard(container, session, cover, tutorial);
+  const motion = new MotionSetting(() => window.localStorage, window.matchMedia('(prefers-reduced-motion: reduce)'));
+  mountSettings({
+    motion,
+    onGuide: () => map.startGuide(),
+    // 確認用のURLで開いたときは、保存したものを変えない。
+    erase: runs && (() => eraseProgress(runs, () => window.localStorage)),
+    restart: () => location.reload(),
+  });
+  createBoard(container, session, cover, tutorial, motion);
   if (!options.keepsRun) return;
   // 案内が入る前から遊んでいる人には、急に始めない。途中の状態を読めないときは、初めてかどうかが分からないので始めない。
   const played = runs?.found === true || progress().some(({ cleared }) => cleared);

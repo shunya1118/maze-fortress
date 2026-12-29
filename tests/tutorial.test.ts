@@ -224,7 +224,7 @@ describe('案内を始めるか', () => {
   });
 
   it('敗北して続きがない人も、遊んだことがあると分かる', async () => {
-    const runs = (value: unknown) => new SavedRuns({ read: () => Promise.resolve(value), write: () => Promise.resolve() }, createQueue());
+    const runs = (value: unknown) => new SavedRuns({ read: () => Promise.resolve(value), write: () => Promise.resolve(), clear: () => Promise.resolve() }, createQueue());
     for (const [value, found] of [[undefined, false], [{ lap: 1, run: null }, true], [{ lap: 1, run: { version: 99 } }, true]] as const) {
       const target = runs(value);
       expect(await target.load()).toEqual({ ok: true, saved: null });

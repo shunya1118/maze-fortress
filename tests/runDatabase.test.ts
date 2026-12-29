@@ -24,8 +24,9 @@ function fakeIndexedDB() {
     const self = {
       error: null, oncomplete: () => {}, onabort: () => {}, onerror: () => {},
       objectStore: () => ({
-        get: (key: string) => request(() => structuredClone(changes.get(key) ?? data.get(key))),
+        get: (key: string) => request(() => structuredClone(changes.has(key) ? changes.get(key) : data.get(key))),
         put: (value: unknown, key: string) => request(() => { changes.set(key, structuredClone(value)); }),
+        delete: (key: string) => request(() => { changes.set(key, undefined); }),
       }),
       abort: () => {
         if (ended) throw new Error('終わった取引');
@@ -86,6 +87,13 @@ describe('途中の状態のIndexedDB', () => {
     await database.write(entry('a'));
     await new RunDatabase().write(entry('b'));
     expect(await database.read()).toEqual(entry('b'));
+  });
+
+  it('消すと、一度も書いていないときと同じになる', async () => {
+    const database = new RunDatabase();
+    await database.write(entry('a'));
+    await database.clear();
+    expect(await new RunDatabase().read()).toBeUndefined();
   });
 
   it('レビューP1-1: 期限の切れた書き込みは、後から接続できても取引を始めない', async () => {

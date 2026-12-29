@@ -1,4 +1,4 @@
-const KEY = 'maze-fortress.tutorial';
+export const TUTORIAL_KEY = 'maze-fortress.tutorial';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -16,7 +16,7 @@ export class SavedTutorial {
 
   load(): TutorialRecord {
     try {
-      const value = this.#store().getItem(KEY);
+      const value = this.#store().getItem(TUTORIAL_KEY);
       // 知らない値は、繰り返し始めないように終えたものとみなす。
       return value === null ? 'new' : value === 'active' ? 'active' : 'done';
     } catch {
@@ -26,7 +26,7 @@ export class SavedTutorial {
 
   save(record: 'active' | 'done'): void {
     try {
-      this.#store().setItem(KEY, record);
+      this.#store().setItem(TUTORIAL_KEY, record);
     } catch {
       // 残せなくても、そのまま続ける。
     }

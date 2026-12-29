@@ -6,6 +6,7 @@ import { OPEN_FIELD, cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
 import type { BoardCover } from '../ui/boardCover';
 import { formatDelta, previewReason } from '../ui/messages';
+import type { MotionSetting } from '../ui/motionSetting';
 import type { Tutorial } from '../ui/tutorial';
 import { BattleView, SPELL_COLOR } from './BattleView';
 import { BoardPainter } from './boardArt';
@@ -33,7 +34,7 @@ export class BoardScene extends Phaser.Scene {
   readonly #session: GameSession;
   readonly #cover: BoardCover;
   readonly #tutorial: Pick<Tutorial, 'mark'>;
-  readonly #reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  readonly #motion: Pick<MotionSetting, 'reduced'>;
   #layout: BoardLayout = computeBoardLayout(OPEN_FIELD, 1, 1);
   #board!: Phaser.GameObjects.Image;
   readonly #painter = new BoardPainter();
@@ -47,11 +48,12 @@ export class BoardScene extends Phaser.Scene {
   #hovered: readonly Cell[] | null = null;
   #popup: Phaser.GameObjects.Text | null = null;
 
-  constructor(session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>) {
+  constructor(session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>, motion: Pick<MotionSetting, 'reduced'>) {
     super('board');
     this.#session = session;
     this.#cover = cover;
     this.#tutorial = tutorial;
+    this.#motion = motion;
   }
 
   create(): void {
@@ -88,7 +90,7 @@ export class BoardScene extends Phaser.Scene {
 
   override update(time: number, delta: number): void {
     if (this.#session.battle) this.#updateBattle(delta);
-    else this.#drawArrows(this.#reducedMotion.matches ? 0.5 : ((time / 1000) * ARROW_CELLS_PER_SECOND) % 1);
+    else this.#drawArrows(this.#motion.reduced ? 0.5 : ((time / 1000) * ARROW_CELLS_PER_SECOND) % 1);
     this.#drawGuide(time / 1000);
   }
 
@@ -98,7 +100,7 @@ export class BoardScene extends Phaser.Scene {
     const { cells, trace } = this.#tutorial.mark;
     if (cells.length === 0) return;
     const { cellSize: s } = this.#layout;
-    const still = this.#reducedMotion.matches;
+    const still = this.#motion.reduced;
     const glow = still ? 0.5 : 0.5 + Math.sin(seconds * 5) * 0.5;
     const frame = (from: Point, to: Point) => {
       const [x, y] = [Math.min(from.x, to.x) - s / 2, Math.min(from.y, to.y) - s / 2];
@@ -133,7 +135,7 @@ export class BoardScene extends Phaser.Scene {
     const update = session.advance(delta);
     this.#battleView.addEffects(update, session.state.path);
     if (!session.battle) return;
-    const moving = !this.#reducedMotion.matches;
+    const moving = !this.#motion.reduced;
     // 停止中は滑りが終わらない。見えている敵に魔法が当たるように、狙うときは計算の位置で見せる。
     const slide = moving && !(session.paused && session.aiming);
     this.#battleView.draw(this.#layout, session.battle, session.fraction, update.elapsedMs, moving, {
@@ -445,7 +447,7 @@ export class BoardScene extends Phaser.Scene {
     this.#popup = label;
     this.tweens.add({
       targets: label,
-      y: this.#reducedMotion.matches ? label.y : Math.max(label.y - s * 0.6, s * 0.5),
+      y: this.#motion.reduced ? label.y : Math.max(label.y - s * 0.6, s * 0.5),
       alpha: { from: 1, to: 0 },
       ease: 'Cubic.easeIn',
       duration: 900,

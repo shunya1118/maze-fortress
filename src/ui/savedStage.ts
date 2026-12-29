@@ -1,7 +1,7 @@
 import type { GameSession } from '../core/session';
 import { STAGES, type Stage } from '../core/stages';
 
-const KEY = 'maze-fortress.stage';
+export const STAGE_KEY = 'maze-fortress.stage';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -76,7 +76,7 @@ export class SavedStage {
     if (isAhead(next, this.#own)) this.#own = next;
     try {
       if (!isAhead(next, this.#read())) return;
-      this.#store().setItem(KEY, `${next.lap}:${next.stage.id}`);
+      this.#store().setItem(STAGE_KEY, `${next.lap}:${next.stage.id}`);
     } catch {
       // 今の記録を確かめられないときは書かない。保存できなくても、そのまま続ける。
     }
@@ -84,7 +84,7 @@ export class SavedStage {
 
   /** 記録がない、壊れているときは最初から。読み取り自体の失敗は例外のまま返し、「記録なし」と区別する。 */
   #read(): Position {
-    const [, digits, id] = /^([1-9]\d*):(.+)$/.exec(this.#store().getItem(KEY) ?? '') ?? [];
+    const [, digits, id] = /^([1-9]\d*):(.+)$/.exec(this.#store().getItem(STAGE_KEY) ?? '') ?? [];
     const lap = Number(digits);
     const stage = STAGES.find((candidate) => candidate.id === id);
     return stage && Number.isSafeInteger(lap) ? { lap, stage } : START;
