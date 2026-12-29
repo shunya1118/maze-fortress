@@ -77,7 +77,7 @@ describe('進み具合と記録を消す', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   const played = () => localStore({
-    'maze-fortress.stage': '2:rocks', 'maze-fortress.tutorial': 'done', 'maze-fortress.motion': 'reduce', other: 'x',
+    'maze-fortress.stage': '2:rocks', 'maze-fortress.tutorial': 'done', 'maze-fortress.motion': 'reduce', 'maze-fortress.sound.music': 'off', other: 'x',
     ...Object.fromEntries(STAGES.map(({ id }) => [`maze-fortress.best.${id}`, '12'])),
   });
 
@@ -92,7 +92,7 @@ describe('進み具合と記録を消す', () => {
     expect((await new SavedRuns(store, createQueue()).load())).toMatchObject({ ok: true, saved: { lap: 2 } });
 
     expect(await eraseProgress(runs, local.store)).toBe(true);
-    expect(Object.fromEntries(local.data)).toEqual({ 'maze-fortress.motion': 'reduce', other: 'x' });
+    expect(Object.fromEntries(local.data)).toEqual({ 'maze-fortress.motion': 'reduce', 'maze-fortress.sound.music': 'off', other: 'x' });
 
     const reopened = new SavedRuns(store, createQueue());
     expect(await reopened.load()).toEqual({ ok: true, saved: null });
@@ -128,7 +128,7 @@ describe('進み具合と記録を消す', () => {
     const { state, store } = runStore();
     state.broken = true;
     expect(await eraseProgress(new SavedRuns(store, createQueue()), local.store)).toBe(false);
-    expect([...local.data.keys()]).toEqual(['maze-fortress.motion', 'other']);
+    expect([...local.data.keys()]).toEqual(['maze-fortress.motion', 'maze-fortress.sound.music', 'other']);
 
     state.broken = false;
     state.value = { lap: 1, run: null };

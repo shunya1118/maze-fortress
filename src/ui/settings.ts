@@ -1,11 +1,12 @@
 import { version } from '../../package.json';
 import type { MotionChoice, MotionSetting } from './motionSetting';
 import { PhaseGuard } from './phaseGuard';
+import type { SoundChannel, SoundLevel, SoundSetting } from './soundSetting';
 
-const ERASE_NOTE = '開いた庭、途中の状態、庭ごとの最高HPを消します。演出の設定は残ります';
+const ERASE_NOTE = '開いた庭、途中の状態、庭ごとの最高HPを消します。演出と音の設定は残ります';
 const ERASE_UNAVAILABLE = 'URLで番号か庭を指定して開いている間は、消せません';
 const ERASE_FAILED = '消せなかったものがあります。もう一度試してください';
-const MOTION_UNSAVED = '端末に残せませんでした。閉じるまでは、この設定で遊べます';
+const UNSAVED = '端末に残せませんでした。閉じるまでは、この設定で遊べます';
 const LICENSE_FAILED = '読み込めませんでした。開き直すと、もう一度読み込みます';
 
 /**
@@ -22,8 +23,11 @@ export function escapeStep(
 
 /** 庭のマップの上に重ねる、設定の画面。マップを開ける間だけ使える。 */
 export function mountSettings(
-  { motion, onGuide, erase, restart }: {
+  { motion, sound, onSound, onGuide, erase, restart }: {
     readonly motion: MotionSetting;
+    readonly sound: SoundSetting;
+    /** 音量を選んだとき。効果音なら、その大きさで試しに鳴らす。 */
+    readonly onSound: (channel: SoundChannel) => void;
     /** 遊び方の案内を始めるとき。途中の状態が消えるかは、マップで確かめる。 */
     readonly onGuide: () => void;
     /** 進み具合と記録を消し、すべて消せたかを返す。消せない開き方なら null。 */
@@ -37,6 +41,9 @@ export function mountSettings(
   const [opener, close, eraser] = [find('map-settings'), find('settings-close'), find<HTMLButtonElement>('erase')];
   const [cancel, accept] = confirm.querySelectorAll('button');
   const choices = [...sheet.querySelectorAll<HTMLButtonElement>('[data-motion-choice]')];
+  const volumes = [...sheet.querySelectorAll<HTMLButtonElement>('[data-sound-level]')].map((button) => ({
+    button, channel: button.parentElement!.dataset.soundChannel as SoundChannel, level: button.dataset.soundLevel as SoundLevel,
+  }));
   const behind = [...map.children].filter((other) => other !== sheet);
   const front = [...sheet.children].filter((other) => other !== confirm);
   // 開閉や確認の直後の連打が、同じ場所に現れた別のボタンに当たるのを防ぐ。
@@ -46,6 +53,10 @@ export function mountSettings(
   const renderMotion = () => {
     applyMotion();
     for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.motionChoice === motion.choice));
+  };
+
+  const renderSound = () => {
+    for (const { button, channel, level } of volumes) button.setAttribute('aria-pressed', String(level === sound.level(channel)));
   };
 
   const ask = (asking: boolean) => {
@@ -64,6 +75,7 @@ export function mountSettings(
       return;
     }
     find('motion-note').textContent = '';
+    find('sound-note').textContent = '';
     find('erase-note').textContent = erase ? ERASE_NOTE : ERASE_UNAVAILABLE;
     find('settings-body').scrollTop = 0;
     close.focus({ preventScroll: true });
@@ -88,7 +100,15 @@ export function mountSettings(
     button.addEventListener('click', () => {
       const saved = motion.choose(button.dataset.motionChoice as MotionChoice);
       renderMotion();
-      find('motion-note').textContent = saved ? '' : MOTION_UNSAVED;
+      find('motion-note').textContent = saved ? '' : UNSAVED;
+    });
+  }
+  for (const { button, channel, level } of volumes) {
+    button.addEventListener('click', () => {
+      const saved = sound.choose(channel, level);
+      renderSound();
+      find('sound-note').textContent = saved ? '' : UNSAVED;
+      onSound(channel);
     });
   }
   window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyMotion);
@@ -133,4 +153,5 @@ export function mountSettings(
   });
 
   renderMotion();
+  renderSound();
 }

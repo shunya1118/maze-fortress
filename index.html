@@ -123,6 +123,28 @@
           </div>
           <div id="settings-body" class="settings-body">
             <section class="setting">
+              <h3>音</h3>
+              <div class="volume">
+                <span id="effects-title">効果音</span>
+                <div class="choices" role="group" aria-labelledby="effects-title" data-sound-channel="effects">
+                  <button type="button" data-sound-level="off">切</button>
+                  <button type="button" data-sound-level="low">小</button>
+                  <button type="button" data-sound-level="mid">中</button>
+                  <button type="button" data-sound-level="high">大</button>
+                </div>
+              </div>
+              <div class="volume">
+                <span id="music-title">BGM</span>
+                <div class="choices" role="group" aria-labelledby="music-title" data-sound-channel="music">
+                  <button type="button" data-sound-level="off">切</button>
+                  <button type="button" data-sound-level="low">小</button>
+                  <button type="button" data-sound-level="mid">中</button>
+                  <button type="button" data-sound-level="high">大</button>
+                </div>
+              </div>
+              <p id="sound-note" class="warning" role="status"></p>
+            </section>
+            <section class="setting">
               <h3 id="motion-title">演出の動き</h3>
               <div class="choices" role="group" aria-labelledby="motion-title">
                 <button type="button" data-motion-choice="system">端末に合わせる</button>

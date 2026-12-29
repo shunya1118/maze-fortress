@@ -599,6 +599,30 @@ body {
   flex: 1.4;
 }
 
+.volume {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.volume + .volume {
+  margin-top: 6px;
+}
+
+.volume > span {
+  flex: none;
+  width: 3.6em;
+  font-size: 13px;
+}
+
+.volume .choices {
+  flex: 1;
+}
+
+.volume .choices button {
+  flex: 1;
+}
+
 .setting button:focus-visible,
 .setting summary:focus-visible {
   outline: 3px solid var(--green-light);

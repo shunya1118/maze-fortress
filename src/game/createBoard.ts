@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import type { GameSession } from '../core/session';
+import type { GameSounds } from '../audio/gameSounds';
 import type { BoardCover } from '../ui/boardCover';
 import type { MotionSetting } from '../ui/motionSetting';
 import type { Tutorial } from '../ui/tutorial';
@@ -17,15 +18,17 @@ function measure(container: HTMLElement) {
 
 export function createBoard(
   container: HTMLElement, session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>, motion: Pick<MotionSetting, 'reduced'>,
+  sounds: Pick<GameSounds, 'update'>,
 ): Phaser.Game {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: container,
     backgroundColor: '#a5cd8a',
     banner: false,
+    // 音は src/audio/ で鳴らす。
     audio: { noAudio: true },
     scale: { mode: Phaser.Scale.NONE, ...measure(container) },
-    scene: new BoardScene(session, cover, tutorial, motion),
+    scene: new BoardScene(session, cover, tutorial, motion, sounds),
   });
 
   // 画面回転、ウィンドウ変更、アドレスバーの伸縮で盤面領域が変わるたびに合わせ直す。
