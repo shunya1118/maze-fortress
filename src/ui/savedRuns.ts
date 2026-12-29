@@ -43,6 +43,8 @@ export class SavedRuns {
   /** 端末に残っているはずの続き。 */
   #kept: SavedRun | null = null;
   #working: Promise<void> = Promise.resolve();
+  /** 順番を取ったまま続けて残している間の書き込み。それ以外は null。 */
+  #held: Promise<void>[] | null = null;
   #failed = false;
   #found = false;
 
@@ -87,15 +89,33 @@ export class SavedRuns {
     }
   }
 
-  /** 遊んでいる間に読み直す。このタブとほかのタブで、先に頼んだ書き込みが済んでから読む。 */
-  async reload(): Promise<LoadedRun> {
-    let loaded: LoadedRun = { ok: false };
+  /**
+   * 遊んでいる間に読み直す。このタブとほかのタブで、先に頼んだ書き込みが済んでから読む。
+   * act は、読んだ結果で盤面を変える処理。その場で残すものは、順番を取ったまま書き終える。
+   * 待つ間にほかのタブで頼まれた書き込みはその後になるので、後から操作した方が残る。
+   */
+  async reload(act: (loaded: LoadedRun) => void = () => {}): Promise<LoadedRun> {
+    let loaded: LoadedRun | null = null;
     try {
-      await this.#inTurn(async () => { loaded = await this.load(); });
-    } catch {
-      return { ok: false };
+      await this.#inTurn(async () => {
+        loaded = await this.load();
+        const held: Promise<void>[] = [];
+        this.#held = held;
+        try {
+          act(loaded);
+        } finally {
+          this.#held = null;
+        }
+        await Promise.all(held);
+      });
+    } catch (error) {
+      // 読んだ後の失敗は act のもの。もう一度は呼ばない。
+      if (loaded) throw error;
     }
-    return loaded;
+    if (loaded) return loaded;
+    const failed = { ok: false } as const;
+    act(failed);
+    return failed;
   }
 
   /** 建設の操作のたびと、場面が変わるたびに残す。防衛中は、出撃前の状態を残したままにする。lap は今の周を返す。ours は、今の庭をここに残すかを返す。 */
@@ -107,6 +127,7 @@ export class SavedRuns {
       this.#written = false;
       this.#kept = this.#latest.run;
       this.#working = this.#save(this.#latest, onFailure);
+      this.#held?.push(this.#working);
     });
   }
 
@@ -156,8 +177,10 @@ export class SavedRuns {
       this.#failed = true;
     };
     const waiting = setTimeout(fail, WAIT_MS);
+    // 順番を取ったまま並び直すと、自分を待ち続けてしまう。
+    const turn: Turn = this.#held ? (work) => work() : this.#turn;
     try {
-      await this.#turn(async () => {
+      await turn(async () => {
         clearTimeout(waiting);
         // このタブで次の操作をしていたら、そちらの順番で書く。
         if (entry !== this.#latest) return;

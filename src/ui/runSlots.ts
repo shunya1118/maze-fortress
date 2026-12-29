@@ -1,7 +1,7 @@
 import type { Run, SavedRun } from '../core/savedRun';
 import type { GameSession } from '../core/session';
 import { LONG_STAGE, findStage, type Stage } from '../core/stages';
-import type { SavedRuns } from './savedRuns';
+import type { LoadedRun, SavedRuns } from './savedRuns';
 
 /** 途中の状態を分けて残す枠。garden：順に進む庭、long：長く続けるモード。 */
 export type SlotId = 'garden' | 'long';
@@ -68,9 +68,9 @@ export class RunSlots {
     return describeKept(this.#slots[slotOf(session.stage) === 'long' ? 'garden' : 'long'].kept);
   }
 
-  /** 残しておいた続きを読む。ほかのタブで進んだ分も使えるように、読み直す。 */
-  read(id: SlotId) {
-    return this.#slots[id].reload();
+  /** 残しておいた続きを読む。ほかのタブで進んだ分も使えるように、読み直す。act は SavedRuns.reload と同じ。 */
+  read(id: SlotId, act?: (loaded: LoadedRun) => void): Promise<LoadedRun> {
+    return this.#slots[id].reload(act);
   }
 
   /** 今遊んでいない方の枠の続きの、中身を見分ける文字列。 */

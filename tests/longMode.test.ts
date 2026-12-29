@@ -3,7 +3,7 @@ import { ENEMIES } from '../src/core/battle';
 import { cheapestUpgrade, createGame } from '../src/core/game';
 import { restoreRun, type SavedRun } from '../src/core/savedRun';
 import { GameSession } from '../src/core/session';
-import { LONG_STAGE, STAGES, findStage, type StageId } from '../src/core/stages';
+import { LONG_STAGE, STAGES, findStage, type Stage, type StageId } from '../src/core/stages';
 import { WAVES } from '../src/core/waves';
 import { describeEvent, resumeMessage, stageLabel, stageMessage, wavesMessage } from '../src/ui/messages';
 import { RunSlots, describeKept, type SlotId } from '../src/ui/runSlots';
@@ -176,12 +176,13 @@ function device() {
     write: async (entry) => { if (state.broken || state.full) throw new Error('書けない'); data[id] = structuredClone(entry); data.last = id; },
     clear: async () => { delete data[id]; delete data.last; },
   });
+  // 端末と同じように、すべてのタブで1つの順番を使う。
+  const turn = createQueue();
   const open = () => {
-    const turn = createQueue();
     const [garden, long] = [new SavedRuns(store('garden'), turn), new SavedRuns(store('long'), turn)];
     return { slots: new RunSlots({ garden, long }, async () => data.last), settled: () => Promise.all([garden.settled(), long.settled()]) };
   };
-  return { data, state, open };
+  return { data, state, turn, open };
 }
 
 describe('2つの枠', () => {
@@ -263,11 +264,19 @@ describe('ほかのタブで残した続き', () => {
     const { slots, settled } = shared.open();
     await slots.open();
     const session = begin(stage);
+    let latest: Awaited<ReturnType<typeof slots.read>> | null = null;
     slots.follow(session, () => 1, () => {});
     const chooser = new StageChooser(session, {
-      kept: () => slots.kept(session), version: () => slots.version(session), refresh: async (target) => (await slots.read(target === LONG_STAGE ? 'long' : 'garden')).ok,
+      kept: () => slots.kept(session), version: () => slots.version(session), refresh: async (target, act) => {
+        await slots.read(target === LONG_STAGE ? 'long' : 'garden', (read) => { latest = read; act(read.ok); });
+      },
     });
-    return { slots, session, chooser, settled };
+    /** マップと同じように、選んだ結果をその場で盤面に反映する。 */
+    const pick = (target: Stage, options: Parameters<StageChooser['choose']>[1] = {}) => chooser.choose(target, options, (choice) => {
+      if (choice === 'start') session.selectStage(target);
+      if (choice === 'resume' && latest?.ok) session.switchTo(latest.saved!.run);
+    });
+    return { slots, session, chooser, settled, pick };
   }
 
   it('レビューP0: 先に開いていたタブで選んでも、後から残した長い守りの続きから再開する', async () => {
@@ -376,6 +385,54 @@ describe('ほかのタブで残した続き', () => {
     expect(await waiting).toBe('cancelled');
     const first = a.chooser.choose(LONG_STAGE);
     expect([await a.chooser.choose(LONG_STAGE), await first]).toEqual(['start', 'cancelled']);
+  });
+
+  it('3回目のレビューP0: 順番を待つ間に、ほかのタブで後から建てた分は消さない', async () => {
+    for (const how of ['遊び方', '別の庭', '再開'] as const) {
+      const shared = device();
+      const a = await tab(shared, LONG_STAGE);
+      const b = await tab(shared);
+      wall(b.session);
+      await b.settled();
+      const [target, options] = how === '再開' ? [stageOf('rocks'), {}] : [stageOf('small'), { guided: how === '遊び方' }];
+      if (how !== '再開') expect(await a.pick(target, options)).toBe('ask');
+      let release = () => {};
+      await new Promise<void>((started) => {
+        void shared.turn(() => new Promise<void>((resolve) => { release = resolve; started(); }));
+      });
+      const waiting = a.pick(target, { ...options, confirmed: true });
+      b.session.dispatch({ type: 'build', facility: 'wall', cell: at(1, 1) });
+      release();
+      expect(await waiting, how).toBe(how === '再開' ? 'resume' : 'start');
+      await Promise.all([a.settled(), b.settled()]);
+      expect(await shared.open().slots.open(), how)
+        .toMatchObject({ saved: { run: { seed: b.session.seed, stage: stageOf('rocks'), state: { gold: 190 } } } });
+    }
+  });
+
+  it('別の枠を始めた最初の保存に失敗しても、順番を止めず、次の操作で残す', async () => {
+    const shared = device();
+    const a = await tab(shared);
+    shared.state.full = true;
+    expect(await a.pick(LONG_STAGE)).toBe('start');
+    expect(shared.data.long).toBeUndefined();
+    shared.state.full = false;
+    wall(a.session);
+    await a.settled();
+    expect(shared.data.long).toMatchObject({ run: { seed: a.session.seed, board: { facilities: [{}] } } });
+  });
+
+  it('3回目のレビューP2: 続きだけで開いていた庭は、続きがなくなったら始めずに伝える', async () => {
+    const shared = device();
+    shared.data.long = { lap: 1, run: building(4).savedRun };
+    const a = await tab(shared, stageOf('small'));
+    shared.data.long = { lap: 1, run: null };
+    const open = () => a.slots.kept(a.session) !== null;
+    const waiting = a.pick(LONG_STAGE, { shown: LONG_STAGE, open });
+    a.chooser.cancel();
+    expect(await waiting).toBe('cancelled');
+    for (const shown of [LONG_STAGE, null]) expect(await a.pick(LONG_STAGE, { shown, open })).toBe('gone');
+    expect(a.session.stage).toBe(stageOf('small'));
   });
 
   it('レビューP1: 進み具合の記録がなくても読めなくても、続きの残っている庭は選べる。クリア済みにはしない', () => {

@@ -7,7 +7,7 @@ import type { BoardCover } from './boardCover';
 import { stageIcon } from './icons';
 import { RUN_UNREADABLE_NOW, STAR_RULE, stageLabel, starMarks } from './messages';
 import { PhaseGuard } from './phaseGuard';
-import { StageChooser, losing, type OtherRun } from './stageChooser';
+import { StageChooser, losing, type Chosen, type OtherRun } from './stageChooser';
 import { mountSheet, node } from './sheet';
 import type { StageProgress } from './stageProgress';
 
@@ -123,10 +123,13 @@ export function mountStageMap(
     note.classList.toggle('rejected', rejected);
   };
 
-  const choose = async (stage: Stage, guided = false, confirmed = false) => {
-    // 開いている間に決着や別のタブで変わることがあるので、押したときにもう一度確かめる。
-    if (!guided && !confirmed && !(stage === LONG_STAGE ? longOpen() : progress().some((row) => row.stage === stage && row.open))) return;
-    const choice = await chooser.choose(stage, { starting, guided, shown, confirmed });
+  const choose = (stage: Stage, guided = false, confirmed = false) => {
+    // 開いている間に決着や別のタブで変わることがあるので、始めるときにもう一度確かめる。
+    const open = () => (stage === LONG_STAGE ? longOpen() : progress().some((row) => row.stage === stage && row.open));
+    return chooser.choose(stage, { starting, guided, shown, confirmed, open }, (choice) => act(choice, stage, guided));
+  };
+
+  const act = (choice: Chosen, stage: Stage, guided: boolean) => {
     switch (choice) {
       case 'cancelled':
         return;

@@ -73,11 +73,13 @@ async function start(): Promise<void> {
     best: () => waves.best(),
     kept,
     version: () => (loaded?.ok ? runs!.version(session) : ''),
-    refresh: async (target) => {
+    refresh: async (target, act) => {
       // 途中保存をしない回は、読むものも、上書きするものもない。
-      if (!loaded?.ok) return true;
-      latest = await runs!.read(slotOf(target));
-      return latest.ok;
+      if (!loaded?.ok) return act(true);
+      await runs!.read(slotOf(target), (read) => {
+        latest = read;
+        act(read.ok);
+      });
     },
     resume: () => {
       if (!latest?.ok || !latest.saved) return;
