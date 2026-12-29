@@ -17,8 +17,8 @@ export interface KeptRun {
 }
 
 export type OpenedRuns =
-  /** closed は、最後に遊んだ枠が決着していて、続きがないか。もう片方の続きがあれば saved に入る。 */
-  | { readonly ok: true; readonly saved: { readonly run: Run; readonly lap: number } | null; readonly closed: boolean }
+  /** saved は、最後に遊んだ枠の続き。決着していれば、もう片方の続き。 */
+  | { readonly ok: true; readonly saved: { readonly run: Run; readonly lap: number } | null }
   | { readonly ok: false };
 
 export function describeKept(saved: SavedRun | null): KeptRun | null {
@@ -51,7 +51,7 @@ export class RunSlots {
       if (!garden.ok || !long.ok) return { ok: false };
       // 枠を分ける前の版の記録には、最後に遊んだ枠がない。
       const [first, second] = last === 'long' ? [long, garden] : [garden, long];
-      return { ok: true, saved: first.saved ?? second.saved, closed: first.saved === null };
+      return { ok: true, saved: first.saved ?? second.saved };
     } catch {
       return { ok: false };
     }

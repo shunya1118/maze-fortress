@@ -65,7 +65,6 @@ export class SavedStage {
         this.#save(session.nextStage ? { lap: this.#lap, stage: session.nextStage } : { lap: this.#lap + 1, stage: START.stage });
       }
       cleared = session.cleared;
-      if (event.type === 'scene' && event.change === 'stage' && session.stage === START.stage) this.#lap++;
       // 選んだときは周を進めない。全部をクリアした後に選んだら、進んだところと同じ周で数える。
       if (event.type === 'scene' && event.change === 'select') this.#lap = Math.max(this.#lap, this.reached.lap);
     });

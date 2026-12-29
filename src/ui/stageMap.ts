@@ -5,16 +5,16 @@ import { starsOf } from '../core/stars';
 import { TUTORIAL_STAGE } from '../core/tutorial';
 import type { BoardCover } from './boardCover';
 import { stageIcon } from './icons';
-import { RUN_UNREADABLE_NOW, STAR_RULE, stageLabel, starMarks } from './messages';
+import { RUN_UNREADABLE_NOW, STAR_RULE, stageLabel, starMarks, resumeLabel } from './messages';
 import { PhaseGuard } from './phaseGuard';
 import { StageChooser, losing, type Chosen, type OtherRun } from './stageChooser';
 import { mountSheet, node } from './sheet';
-import type { StageProgress } from './stageProgress';
+import { nextToPlay, type StageProgress } from './stageProgress';
 
 export interface StageMap {
   open(): void;
-  /** 起動して、続きがないときに開く。note は伝えること。 */
-  openAtStart(note?: string): void;
+  /** 起動したときに開く。resumed は、残っていた続きを開いているか。note は伝えること。 */
+  openAtStart(resumed: boolean, note?: string): void;
   /** 遊び方の案内を始める。途中の状態が消えるときは確かめる。 */
   startGuide(): void;
 }
@@ -32,6 +32,11 @@ const LONG_AFTER = 'open';
 const RUN_GONE = '残っていた続きは、別の画面で終わったか、置き換えられました';
 
 const NOTE = `クリアしたときの最高を出します\n${STAR_RULE}`;
+
+/** クリアした後に開いたときに伝えること。next は次に遊ぶ庭。 */
+export function clearedNote(next: Stage | undefined): string {
+  return `${next ? `次は「${next.name}」。押すと始まります` : 'すべての庭をクリアしました！'}\n${STAR_RULE}`;
+}
 
 /** 途中の状態を捨てる前に確かめる文。 */
 export function leaveMessage(leaving: Pick<GameSession, 'stage' | 'waveNumber'>, next: Stage, guided = false): string {
@@ -65,19 +70,22 @@ export function mountStageMap(
   session: GameSession,
   progress: () => readonly StageProgress[],
   long: LongMode,
-  { opener, map, close, guide, list, body, longBox, confirm, onClose, onStay, onGuide }: {
+  { opener, map, close, guide, resume, list, body, longBox, confirm, onClose, onStay, onGuide }: {
     readonly opener: HTMLButtonElement;
     readonly map: HTMLElement;
     readonly close: HTMLElement;
     /** 遊び方の案内を始めるボタン。 */
     readonly guide: HTMLElement;
+    /** 起動したときだけ出す、途中の状態に戻るボタン。 */
+    readonly resume: HTMLElement;
     readonly list: HTMLElement;
     /** 庭が並ぶ、スクロールする部分。 */
     readonly body: HTMLElement;
     /** 長く続けるモードのカードを置く所。 */
     readonly longBox: HTMLElement;
     readonly confirm: HTMLElement;
-    readonly onClose: () => void;
+    /** launched は、起動したときに開いたマップか。 */
+    readonly onClose: (launched: boolean) => void;
     /** 今の庭をそのまま始めるとき。 */
     readonly onStay: () => void;
     /** 案内で遊ぶ庭を始めた後。 */
@@ -93,6 +101,9 @@ export function mountStageMap(
   const guard = new PhaseGuard();
   /** 確かめている途中の選択。guided は、遊び方の案内を始めるか。 */
   let chosen: { readonly stage: Stage; readonly guided: boolean } | null = null;
+  /** 起動したときに開いたマップか。 */
+  let launched = false;
+  /** そのうち、続きがなかったか。 */
   let starting = false;
   /** 画面に出している、別に残した続きの庭。 */
   let shown: Stage | null = null;
@@ -186,7 +197,7 @@ export function mountStageMap(
     shown = long.kept()?.stage ?? null;
     renderLong();
     const rows = progress();
-    const next = rows.find(({ open, cleared }) => open && !cleared);
+    const next = nextToPlay(rows, session);
     const last = rows.filter(({ open }) => open).length;
     const height = rows.length * 10;
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -220,26 +231,38 @@ export function mountStageMap(
     }));
   };
 
+  /** 小さい画面でも、次の庭が見える所までスクロールする。 */
+  const showNext = () => {
+    const card = list.querySelector<HTMLElement>('.next')?.parentElement;
+    if (card) body.scrollTop = card.offsetTop - (body.clientHeight - card.offsetHeight) / 2;
+  };
+
   const self = mountSheet({ opener, sheet: map, list: body, close }, cover, (open) => {
     for (const part of behind) part.toggleAttribute('inert', open);
     chooser.cancel();
     if (!open) {
+      const atStart = launched;
       chosen = null;
-      starting = false;
-      onClose();
+      launched = starting = false;
+      resume.hidden = true;
+      onClose(atStart);
       return;
     }
-    say(NOTE, false);
+    say(session.cleared && !session.isLong ? clearedNote(nextToPlay(progress(), session)?.stage) : NOTE, false);
     render();
+    showNext();
     ask(null);
   });
 
   map.addEventListener('click', (event) => {
-    if (!guard.accepts(performance.now())) event.stopPropagation();
+    const now = performance.now();
+    // 決着の画面から続く連打は、止まるまで受け付けない。設定の中は、音量などを続けて選べるようにする。
+    const strict = session.phase === 'result' && !(event.target as Element).closest('#settings');
+    if (!(strict ? guard.acceptsAfterPause(now) : guard.accepts(now))) event.stopPropagation();
     // 続きを読んでいる間に設定を開くなど、ほかの操作をしたら、後から勝手に切り替えない。
     else if ((event.target as Element).closest('button')) chooser.cancel();
   }, { capture: true });
-  close.addEventListener('click', () => self.setOpen(false));
+  for (const back of [close, resume]) back.addEventListener('click', () => self.setOpen(false));
   stay!.addEventListener('click', () => ask(null));
   leave!.addEventListener('click', () => { if (chosen) void choose(chosen.stage, chosen.guided, true); });
   const startGuide = () => void choose(TUTORIAL_STAGE, true);
@@ -250,7 +273,7 @@ export function mountStageMap(
     ask(null);
   });
 
-  // 防衛中に開くと盤面が見えなくなり、報酬選びでは閉じた直後の連打が報酬に当たるので、開けるのは建設中と決着後だけ。
+  // 防衛中に開くと盤面が見えなくなり、報酬選びでは閉じた直後の連打が報酬に当たるので、ボタンで開けるのは建設中と決着後だけ。
   const update = () => {
     opener.disabled = session.phase === 'battle' || session.phase === 'reward';
     opener.setAttribute('aria-label',
@@ -264,9 +287,13 @@ export function mountStageMap(
 
   return {
     open: () => self.setOpen(true),
-    openAtStart: (message) => {
+    openAtStart: (resumed, message) => {
+      // 何も置いていなくても、残した始まりがあれば続きとして出す。
+      resume.hidden = !resumed;
+      resume.querySelector('small')!.textContent = resumeLabel(session);
       self.setOpen(true);
-      starting = true;
+      launched = true;
+      starting = !resumed;
       // 起動してすぐに開いたとき、「閉じる」が選ばれているように見せない。
       map.focus({ preventScroll: true });
       if (!message) return;

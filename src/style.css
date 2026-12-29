@@ -434,6 +434,20 @@ body {
   justify-content: flex-end;
 }
 
+/* 起動したときに、途中の状態へ戻るボタン。スクロールしない所に置く。 */
+.map-resume {
+  flex: none;
+  width: 100%;
+  max-width: 420px;
+  height: 54px;
+  margin: 6px auto 0;
+  font-size: 17px;
+}
+
+.map-resume small {
+  font-size: 13px;
+}
+
 /* 長く続けるモードは、順に進む庭と分けて、スクロールしない所に置く。 */
 .map-long {
   flex: none;
@@ -869,10 +883,6 @@ body {
   flex: 1.4;
 }
 
-.controls #to-map {
-  flex: 0.7;
-}
-
 /* 場面ごとに、数値と操作を入れ替える。どの場面もパネルの高さは同じにして、盤面の大きさを保つ。 */
 #app[data-phase='build'] [data-phase]:not([data-phase~='build']),
 #app[data-phase='battle'] [data-phase]:not([data-phase~='battle']),
@@ -1094,23 +1104,6 @@ button:disabled {
   /* 4文字が枠に触れない幅にする。 */
   #reset {
     min-width: 50px;
-  }
-
-  /* 決着後の3つのボタンの文字を、枠の中に収める。 */
-  .controls #continue {
-    flex: 1.25;
-  }
-
-  #continue small {
-    font-size: 10px;
-  }
-
-  .controls #forward {
-    flex: 1.08;
-  }
-
-  .controls #to-map {
-    flex: 0.55;
   }
 
   /* 4種類の絵と数を1行に収める。 */

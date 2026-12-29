@@ -10,7 +10,7 @@ import { createQueue, tabTurn, type Turn } from '../src/ui/saveTurn';
 import { SavedStage } from '../src/ui/savedStage';
 import { choiceOf } from '../src/ui/stageChooser';
 import { stageProgress } from '../src/ui/stageProgress';
-import { ARCHER_ONLY, at, row } from './helpers';
+import { ARCHER_ONLY, at, goNext, row } from './helpers';
 
 const open = (stage: Stage = STAGES[1]!, seed = 84) => new GameSession(createGame(stage.gold, stage.field), seed, stage);
 /** 端末に残して、開き直す。IndexedDBと同じ方法で複製する。 */
@@ -423,7 +423,7 @@ describe('途中の状態の書き込み', () => {
     }
     await runs.settled();
     expect(shared.value()).toBeNull();
-    session.advanceStage();
+    goNext(session);
     await runs.settled();
     const loaded = await runs.load();
     expect(loaded.ok && resumeMessage(GameSession.resume(loaded.saved!.run))).toBe('ステージ2 広い庭：何もない広い庭で、自由に迷路を作る');
@@ -600,7 +600,7 @@ describe('途中の状態の書き込み', () => {
     const first = await start();
     local.broken = true;
     finish(first.session);
-    first.session.advanceStage();
+    goNext(first.session);
     await first.runs.settled();
     local.broken = false;
     expect(local.position).toBe('2:small');
@@ -615,7 +615,7 @@ describe('途中の状態の書き込み', () => {
     const first = await start();
     local.broken = true;
     finish(first.session);
-    first.session.advanceStage();
+    goNext(first.session);
     await first.runs.settled();
     const { session, saved } = await start();
     expect([local.position, session.stage.id]).toEqual(['1:small', 'open']);
@@ -635,7 +635,7 @@ describe('途中の状態の書き込み', () => {
     expect([again.session.stage.id, local.position]).toEqual(['lane', '2:small']);
     expect(marks(again)).toEqual([[true, true], [false, true], [false, false]]);
     finish(again.session);
-    again.session.advanceStage();
+    goNext(again.session);
     await again.runs.settled();
     const last = await start();
     expect([last.session.stage.id, local.position]).toEqual(['sprout', '2:sprout']);
@@ -676,7 +676,7 @@ describe('途中の状態の書き込み', () => {
     expect(session.stage.id).toBe('sprout');
     finish(session);
     expect(local.position).toBe('2:small');
-    session.advanceStage();
+    goNext(session);
     finish(session);
     expect(local.position).toBe('2:open');
   });

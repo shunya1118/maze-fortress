@@ -155,14 +155,13 @@ describe('途中の状態と切り替え', () => {
     expect(messages.at(-1)).toBe('長い守り Wave 12の準備から再開しました');
     session.startBattle();
     expect([session.switchTo(run), session.phase]).toEqual([false, 'battle']);
-    expect(defended(3).switchTo(run)).toBe(false);
+    // 報酬選びの途中から再開したときは、マップから切り替えられる。
+    expect(defended(3).switchTo(run)).toBe(true);
   });
 
   it('30Waveを守り切ると決着し、次のステージへは進まない', () => {
     const session = defended(LAST - 1);
     expect([session.phase, session.cleared, session.nextStage, session.savedRun]).toEqual(['result', true, null, null]);
-    session.advanceStage();
-    expect([session.isLong, session.phase]).toEqual([true, 'result']);
   });
 });
 
@@ -191,7 +190,7 @@ describe('2つの枠', () => {
   it('片方を遊んでも、もう片方の続きは消えない。最後に遊んだ方が開く', async () => {
     const { open } = device();
     const { slots, settled } = open();
-    expect(await slots.open()).toEqual({ ok: true, saved: null, closed: true });
+    expect(await slots.open()).toEqual({ ok: true, saved: null });
     expect(slots.found).toBe(false);
     const session = begin(stageOf('small'));
     slots.follow(session, () => 1, () => {});
@@ -205,7 +204,7 @@ describe('2つの枠', () => {
 
     const again = open();
     const opened = await again.slots.open();
-    expect(opened).toMatchObject({ ok: true, closed: false, saved: { run: { stage: LONG_STAGE } } });
+    expect(opened).toMatchObject({ ok: true, saved: { run: { stage: LONG_STAGE } } });
     if (!opened.ok) return;
     const next = GameSession.resume(opened.saved!.run);
     expect(next.state.facilities.size).toBe(2);
@@ -221,13 +220,13 @@ describe('2つの枠', () => {
   it('枠を分ける前の記録は、庭の続きとして開く', async () => {
     const { data, open } = device();
     data.garden = { lap: 2, run: begin(stageOf('rocks')).savedRun };
-    expect(await open().slots.open()).toMatchObject({ ok: true, closed: false, saved: { lap: 2, run: { stage: stageOf('rocks') } } });
+    expect(await open().slots.open()).toMatchObject({ ok: true, saved: { lap: 2, run: { stage: stageOf('rocks') } } });
   });
 
-  it('最後に遊んだ方が決着していれば、もう片方の続きを開いて、決着していたことを伝える', async () => {
+  it('最後に遊んだ方が決着していれば、もう片方の続きを開く', async () => {
     const { data, open } = device();
     Object.assign(data, { garden: { lap: 1, run: begin(stageOf('open')).savedRun }, long: { lap: 1, run: null }, last: 'long' });
-    expect(await open().slots.open()).toMatchObject({ ok: true, closed: true, saved: { run: { stage: stageOf('open') } } });
+    expect(await open().slots.open()).toMatchObject({ ok: true, saved: { run: { stage: stageOf('open') } } });
   });
 
   it('書けなかった続きも、開いている間は切り替えて戻れる。読めないときは失敗を返す', async () => {

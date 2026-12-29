@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../src/core/game';
+import { restoreRun } from '../src/core/savedRun';
 import { GameSession } from '../src/core/session';
 import { STAGES, type StageId } from '../src/core/stages';
 import { SavedStage } from '../src/ui/savedStage';
 import { choiceOf } from '../src/ui/stageChooser';
-import { leaveMessage, progressLabel } from '../src/ui/stageMap';
-import { stageProgress } from '../src/ui/stageProgress';
+import { STAR_RULE, resumeLabel, resumeMessage } from '../src/ui/messages';
+import { clearedNote, leaveMessage, progressLabel } from '../src/ui/stageMap';
+import { nextToPlay, stageProgress } from '../src/ui/stageProgress';
 import { at } from './helpers';
 
 const stageOf = (id: StageId) => STAGES.find((stage) => stage.id === id)!;
@@ -116,6 +118,32 @@ describe('選べる庭', () => {
   });
 });
 
+describe('クリアした後の、次に遊ぶ庭', () => {
+  const next = (value: string | null, session: GameSession, best: Partial<Record<StageId, number>> = {}) =>
+    nextToPlay(stageProgress(memory(value).saved.reached, (id) => best[id] ?? null, session), session)?.stage;
+
+  it('新しく開いた庭を示し、1回選べば始まる', () => {
+    const session = winning('small');
+    const target = next('1:open', session)!;
+    expect([target.id, clearedNote(target)]).toEqual(['open', `次は「広い庭」。押すと始まります\n${STAR_RULE}`]);
+    expect(choiceOf(session, target, false)).toBe('start');
+  });
+
+  it('前の庭をもう一度クリアしたときは、まだクリアしていない庭を示す', () => {
+    expect(next('1:beds', winning('small'))?.id).toBe('beds');
+  });
+
+  it('URLで指定した庭をクリアしたときは、飛ばした庭ではなく、その次の庭を示す', () => {
+    expect(next(null, winning('rocks'))?.id).toBe('beds');
+  });
+
+  it('すべてクリアしていれば、次の庭はない', () => {
+    const session = winning('sprout');
+    expect(next('2:small', session, { sprout: 20 })).toBeUndefined();
+    expect(clearedNote(undefined)).toBe(`すべての庭をクリアしました！\n${STAR_RULE}`);
+  });
+});
+
 describe('庭を選ぶ', () => {
   it('選んだ庭を、新しい番号で最初から始める。配置と資金は持ち越さない', () => {
     const session = begin();
@@ -133,7 +161,7 @@ describe('庭を選ぶ', () => {
     expect(events).toEqual(['select']);
   });
 
-  it('防衛中と報酬選びの間は受け付けない', () => {
+  it('防衛中は受け付けない。報酬選びの途中から再開したときは、今の庭なら続きに戻り、別の庭なら確かめる', () => {
     const session = begin();
     session.dispatch({ type: 'build', facility: 'archer', cell: at(2, 1) });
     session.startBattle();
@@ -144,8 +172,10 @@ describe('庭を選ぶ', () => {
       stage, seed: 1, state: createGame(stage.gold, stage.field), firstSortie: null,
       progress: { waveIndex: 0, castleHp: 20, mana: 0, stats: begin().stats }, won: { castleHp: 20, mana: 0, kills: 8, leaks: 0, bounty: 0 },
     });
+    expect([resumeLabel(reward), resumeMessage(reward)]).toEqual(['ステージ1 小さな庭 Wave 1', 'ステージ1 Wave 1の報酬選びから再開しました']);
+    expect([choiceOf(reward, stage, false), choiceOf(reward, stageOf('open'), false)]).toEqual(['stay', 'ask']);
     reward.selectStage(stageOf('open'));
-    expect([reward.phase, reward.stage.id]).toEqual(['reward', 'small']);
+    expect([reward.phase, reward.stage.id]).toEqual(['build', 'open']);
   });
 
   it('確かめるのは、失うものがあるときだけ', () => {
@@ -166,6 +196,12 @@ describe('庭を選ぶ', () => {
     session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
     expect([choiceOf(session, small, false), choiceOf(session, open, false)]).toEqual(['stay', 'ask']);
     expect(choiceOf(winning('small'), small, false)).toBe('start');
+  });
+
+  it('issue 32 レビューP2-1: 何も置いていない続きも、今の庭を選べば番号を変えずに戻り、別の庭は確かめずに始める', () => {
+    const session = GameSession.resume(restoreRun(begin('small', 7).savedRun)!);
+    expect([resumeLabel(session), session.seed]).toEqual(['ステージ1 小さな庭 Wave 1', 7]);
+    expect([choiceOf(session, stageOf('small'), false), choiceOf(session, stageOf('open'), false)]).toEqual(['stay', 'start']);
   });
 
   it('前の庭や最初の庭を選んでも、進んだところは戻らず、周も増えない', () => {

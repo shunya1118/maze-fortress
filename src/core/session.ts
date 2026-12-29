@@ -29,7 +29,7 @@ export type SessionEvent =
       readonly result: ActionResult;
     }
   /** 出撃、最初からのやり直し、次のステージ、選んだステージ、残しておいた続き、次のWaveの建設。盤面ごと表示を切り替える。 */
-  | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'stage' | 'select' | 'resume' }
+  | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'select' | 'resume' }
   | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
   /** 撃破・到達・決着・ボスの突進。 */
   | { readonly type: 'battle' }
@@ -82,7 +82,7 @@ export class GameSession {
     return session;
   }
 
-  /** 別に残しておいた続きへ切り替える。防衛中と報酬選びの間は受け付けない。切り替えたかを返す。 */
+  /** 別に残しておいた続きへ切り替える。防衛中は受け付けない。切り替えたかを返す。 */
   switchTo(run: Run): boolean {
     if (!this.#canLeave) return false;
     this.#load(run);
@@ -309,34 +309,24 @@ export class GameSession {
     this.#enter({ type: 'scene', change: 'retry' }, NEW_RUN, first, null);
   }
 
-  /**
-   * 全Waveを守り切ったら、次のステージへ進む。最後のステージの後は、最初のステージに戻る。
-   * 前のステージの配置、資金、報酬は持ち越さない。長く続けるモードには、次のステージがない。
-   */
-  advanceStage(): void {
-    if (this.cleared && !this.isLong) this.#open(this.nextStage ?? STAGES[0]!, 'stage');
-  }
-
-  /** 選んだステージを最初から始める。途中の状態は消える。防衛中と報酬選びの間は受け付けない。 */
+  /** 選んだステージを最初から始める。途中の状態は消え、配置、資金、報酬は持ち越さない。防衛中は受け付けない。 */
   selectStage(stage: Stage): void {
-    if (this.#canLeave) this.#open(stage, 'select');
+    if (!this.#canLeave) return;
+    this.#stage = stage;
+    this.#seed = nextSeed(this.#seed);
+    this.#firstSortie = null;
+    this.#resetTool();
+    this.#enter({ type: 'scene', change: 'select' }, NEW_RUN, createGame(stage.gold, stage.field), null);
   }
 
+  /** 報酬選びの途中から再開したときは、マップで別の庭を選べる。 */
   get #canLeave(): boolean {
-    return this.phase === 'build' || this.phase === 'result';
+    return this.phase !== 'battle';
   }
 
   /** 特殊壁と強化は、替えた先の盤面で使えるとは限らないので、選んだままにしない。 */
   #resetTool(): void {
     if (isSpecialWall(this.#tool) || this.#tool === 'upgrade') this.#tool = 'wall';
-  }
-
-  #open(stage: Stage, change: 'stage' | 'select'): void {
-    this.#stage = stage;
-    this.#seed = nextSeed(this.#seed);
-    this.#firstSortie = null;
-    this.#resetTool();
-    this.#enter({ type: 'scene', change }, NEW_RUN, createGame(stage.gold, stage.field), null);
   }
 
   togglePause(): void {
