@@ -528,3 +528,27 @@ describe('魔法の演出', () => {
     expect(Math.abs(sprites[0]!.tilt)).toBeLessThan(0.2);
   });
 });
+
+describe('重なった敵を押す（#34 P2）', () => {
+  const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
+  const { facilities, path } = createGame();
+  const wave = createWave({ kind: 'goblin', count: 3, hp: 50, interval: 24 });
+  const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+  /** 0と1は入口に押し戻されて重なり、2は1マス先にいる。 */
+  const enemies: Enemy[] = [{ id: 0, hp: 50, progress: 0 }, { id: 1, hp: 50, progress: 0 }, { id: 2, hp: 50, progress: UNITS_PER_CELL }];
+  const press = (watched: number | null, cell: Cell) => {
+    const { scene } = fakeScene();
+    const view = new BattleView(scene);
+    view.relayout(layout);
+    view.draw(layout, { ...battle, enemies }, 0, 0, false, { slide: false, aiming: false, watched });
+    return view.enemyAt({ ...battle, enemies }, { x: cell.x + 0.5, y: cell.y + 0.5 });
+  };
+
+  it('手前に見えている敵を選ぶ。見ている敵は手前に出るので、もう一度押すとその敵になる', () => {
+    expect([press(null, path[0]!), press(1, path[0]!)]).toEqual([0, 1]);
+  });
+
+  it('見ている敵より、押した位置に近い敵を優先する', () => {
+    expect(press(1, path[1]!)).toBe(2);
+  });
+});

@@ -1,5 +1,6 @@
 import { UNITS_PER_CELL, type Enemy, type EnemyKind } from '../core/battle';
 import type { Cell } from '../core/grid';
+import type { Point } from './boardLayout';
 
 /** 手前に描く順。塔が狙う順と同じく、城に近い敵、同じ位置なら先に出た敵を手前にする。 */
 export function drawOrder(enemies: readonly Enemy[]): readonly Enemy[] {
@@ -16,6 +17,17 @@ export function facesLeft(path: readonly Cell[], progress: number): boolean {
     if (dx !== 0) return dx < 0;
   }
   return false;
+}
+
+/** 押した位置に最も近い敵。reach より遠ければ null。同じ距離なら手前の敵を選ぶので、手前から順に渡す。長さの単位はマス。 */
+export function nearestEnemy<T extends Point>(enemies: readonly T[], { x, y }: Point, reach: number): T | null {
+  let best: T | null = null;
+  let least = reach;
+  for (const enemy of enemies) {
+    const distance = Math.hypot(enemy.x - x, enemy.y - y);
+    if (distance < least || (!best && distance === least)) [best, least] = [enemy, distance];
+  }
+  return best;
 }
 
 /** 歩くときの、跳ねる高さ（マス）、傾き（ラジアン）、1マスで繰り返す回数。種類ごとに変え、絵が小さくても見分けやすくする。 */

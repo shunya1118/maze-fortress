@@ -471,6 +471,16 @@ export function isChilled({ ices, path, tick }: BattleState, { progress, chilled
   return ices.some((cell) => isWithin(position, cell, ICE.radius));
 }
 
+/** 敵の今の様子。複数が重なることもある。 */
+export type EnemyStatus = 'frozen' | 'chilled' | 'charging' | 'burrowed';
+
+export function enemyStatuses(state: BattleState, enemy: Enemy): readonly EnemyStatus[] {
+  const active: Readonly<Record<EnemyStatus, boolean>> = {
+    frozen: isFrozen(state, enemy), chilled: isChilled(state, enemy), charging: isCharging(state.wave, enemy), burrowed: isBurrowed(state, enemy),
+  };
+  return (Object.keys(active) as EnemyStatus[]).filter((status) => active[status]);
+}
+
 function traitsOf(wave: Wave, { id }: Enemy): EnemyTraits {
   return ENEMIES[wave.spawns[id]!.kind];
 }

@@ -11,7 +11,7 @@ import { STAR_HP, type Stars } from '../core/stars';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
 import type { ClearRecord } from './savedRecords';
 import type { WavesRecord } from './savedWaves';
-import { ENEMY_NAME, ENEMY_ORDER, describeEnemies } from './enemyGuide';
+import { ENEMY_NAME, ENEMY_ORDER, describeEnemies, describeWatched } from './enemyGuide';
 
 export interface Message {
   readonly text: string;
@@ -204,12 +204,21 @@ function battleMessage(session: GameSession): string {
       : `Wave ${waveNumber}を防衛：${summary}、+${session.earnedGold}G`;
   }
   if (session.inspected) return describeFacility(session, session.inspected);
+  const watched = watchedMessage(session);
+  if (watched) return watched;
   const boss = bossMessage(session);
   if (session.aiming && boss) return `${boss} ${SPELL_NAME[session.aiming]}のマスをタップ`;
   if (session.aiming) return AIM_MESSAGE[session.aiming];
   if (session.paused) return '停止中（配置は変えられません）';
   if (session.burrowed) return `${boss} 攻撃は当たりません`;
   return boss ?? '防衛中';
+}
+
+/** 防衛中に選んだ敵の、今の状態と特徴。名前と数値は上部に出す。見ていなければ null。 */
+export function watchedMessage({ battle, watched }: GameSession): string | null {
+  if (!battle || !watched) return null;
+  const { statuses, feature } = describeWatched(battle, watched);
+  return `${statuses.length ? `【${statuses.join('・')}】` : ''}${feature}`;
 }
 
 function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' | 'not-fighting'): string {

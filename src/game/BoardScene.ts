@@ -160,7 +160,7 @@ export class BoardScene extends Phaser.Scene {
     // 停止中は滑りが終わらない。見えている敵に魔法が当たるように、狙うときは計算の位置で見せる。
     const slide = moving && !(session.paused && session.aiming);
     this.#battleView.draw(this.#layout, session.battle, session.fraction, update.elapsedMs, moving, {
-      slide, aiming: session.aiming !== null,
+      slide, aiming: session.aiming !== null, watched: session.watched?.id ?? null,
     });
     // 停止中と、魔法を狙っている間は揺らさない。
     const { x, y } = update.elapsedMs > 0 && !session.aiming ? this.#battleView.shake : { x: 0, y: 0 };
@@ -170,8 +170,17 @@ export class BoardScene extends Phaser.Scene {
   #onDown(pointer: Phaser.Input.Pointer): void {
     const { scrollX, scrollY } = this.cameras.main;
     this.#offset.press(pointer.id, { x: scrollX, y: scrollY });
-    this.#gesture.down(this.#toInput(pointer));
+    const input = this.#toInput(pointer);
+    // 離すまでに敵が進むので、押したときに見えていた敵で決める。
+    this.#gesture.down({ ...input, enemy: this.#enemyAt(input) });
     this.#syncPreview();
+  }
+
+  /** 押した位置にいる敵。魔法と、範囲を見られる施設のマスを優先する。塔は道の隣にあり、敵を優先すると押せなくなるため。 */
+  #enemyAt({ cell, position }: PointerInput): number | null {
+    const { battle, phase, aiming } = this.#session;
+    if (!battle || phase !== 'battle' || aiming || this.#session.hasRange(cell)) return null;
+    return this.#battleView.enemyAt(battle, position);
   }
 
   #onMove(pointer: Phaser.Input.Pointer): void {
@@ -180,12 +189,15 @@ export class BoardScene extends Phaser.Scene {
   }
 
   #onUp(pointer: Phaser.Input.Pointer): void {
+    const enemy = this.#gesture.pressedEnemy;
     const cells = this.#gesture.up(this.#toInput(pointer));
     this.#offset.release(pointer.id);
     this.#syncPreview();
     const { phase } = this.#session;
     if (!cells) return;
-    if (cells.length > 1) {
+    if (enemy !== null) {
+      this.#session.tapEnemy(enemy);
+    } else if (cells.length > 1) {
       if (phase === 'build') this.#session.traceCells(cells);
     } else if (phase === 'build' || phase === 'battle') {
       // 決着後は結果の表示を残す。戦闘中のタップは、範囲を見るためと、変更できない理由を出すために通す。
@@ -257,7 +269,9 @@ export class BoardScene extends Phaser.Scene {
   }
 
   #onSessionEvent(event: SessionEvent): void {
-    if (event.type !== 'mana') this.#drawInspected();
+    // 敵のHPと状態は、毎回描き直す戦闘の表示に出る。
+    if (event.type === 'mana' || event.type === 'watch') return;
+    this.#drawInspected();
     switch (event.type) {
       case 'scene': {
         const moved = event.change === 'select' || event.change === 'resume';
@@ -286,8 +300,6 @@ export class BoardScene extends Phaser.Scene {
       case 'cast':
         // 目標選びが終わったら、狙いの表示を消す。
         this.#drawPreview();
-        return;
-      case 'mana':
         return;
     }
     const { before, after, action, result } = event;
