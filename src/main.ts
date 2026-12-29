@@ -1,4 +1,6 @@
 import './style.css';
+import { GameSounds, connectPlayer } from './audio/gameSounds';
+import { SoundPlayer } from './audio/player';
 import { createGame } from './core/game';
 import { SEED_LIMIT } from './core/random';
 import { GameSession } from './core/session';
@@ -15,6 +17,7 @@ import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
 import { SavedTutorial } from './ui/savedTutorial';
 import { mountSettings } from './ui/settings';
+import { SoundSetting } from './ui/soundSetting';
 import { stageProgress } from './ui/stageProgress';
 import { readStartOptions } from './ui/startOptions';
 import { GUIDE_SKIPPED, Tutorial, mountTutorial, startsTutorial } from './ui/tutorial';
@@ -54,14 +57,24 @@ async function start(): Promise<void> {
   mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
   if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
   const motion = new MotionSetting(() => window.localStorage, window.matchMedia('(prefers-reduced-motion: reduce)'));
+  const sound = new SoundSetting(() => window.localStorage);
+  const player = new SoundPlayer(sound);
+  connectPlayer(player, sound);
+  const sounds = new GameSounds(session, player, motion);
   mountSettings({
     motion,
+    sound,
+    onSound: (channel) => {
+      // 両方とも切だったときは、ここで初めて音を始める。
+      player.unlock();
+      if (channel === 'effects') player.play('build');
+    },
     onGuide: () => map.startGuide(),
     // 確認用のURLで開いたときは、保存したものを変えない。
     erase: runs && (() => eraseProgress(runs, () => window.localStorage)),
     restart: () => location.reload(),
   });
-  createBoard(container, session, cover, tutorial, motion);
+  createBoard(container, session, cover, tutorial, motion, sounds);
   if (!options.keepsRun) return;
   // 案内が入る前から遊んでいる人には、急に始めない。途中の状態を読めないときは、初めてかどうかが分からないので始めない。
   const played = runs?.found === true || progress().some(({ cleared }) => cleared);

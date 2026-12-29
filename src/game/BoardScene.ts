@@ -4,6 +4,7 @@ import type { FacilityKind } from '../core/facility';
 import type { ActionResult } from '../core/game';
 import { OPEN_FIELD, cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
+import type { GameSounds } from '../audio/gameSounds';
 import type { BoardCover } from '../ui/boardCover';
 import { formatDelta, previewReason } from '../ui/messages';
 import type { MotionSetting } from '../ui/motionSetting';
@@ -35,6 +36,7 @@ export class BoardScene extends Phaser.Scene {
   readonly #cover: BoardCover;
   readonly #tutorial: Pick<Tutorial, 'mark'>;
   readonly #motion: Pick<MotionSetting, 'reduced'>;
+  readonly #sounds: Pick<GameSounds, 'update'>;
   #layout: BoardLayout = computeBoardLayout(OPEN_FIELD, 1, 1);
   #board!: Phaser.GameObjects.Image;
   readonly #painter = new BoardPainter();
@@ -48,12 +50,16 @@ export class BoardScene extends Phaser.Scene {
   #hovered: readonly Cell[] | null = null;
   #popup: Phaser.GameObjects.Text | null = null;
 
-  constructor(session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>, motion: Pick<MotionSetting, 'reduced'>) {
+  constructor(
+    session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>, motion: Pick<MotionSetting, 'reduced'>,
+    sounds: Pick<GameSounds, 'update'>,
+  ) {
     super('board');
     this.#session = session;
     this.#cover = cover;
     this.#tutorial = tutorial;
     this.#motion = motion;
+    this.#sounds = sounds;
   }
 
   create(): void {
@@ -133,6 +139,7 @@ export class BoardScene extends Phaser.Scene {
     const session = this.#session;
     if (session.suspended) return;
     const update = session.advance(delta);
+    this.#sounds.update(update);
     this.#battleView.addEffects(update, session.state.path);
     if (!session.battle) return;
     const moving = !this.#motion.reduced;
