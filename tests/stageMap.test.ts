@@ -3,7 +3,8 @@ import { createGame } from '../src/core/game';
 import { GameSession } from '../src/core/session';
 import { STAGES, type StageId } from '../src/core/stages';
 import { SavedStage } from '../src/ui/savedStage';
-import { choiceOf, leaveMessage, progressLabel } from '../src/ui/stageMap';
+import { choiceOf } from '../src/ui/stageChooser';
+import { leaveMessage, progressLabel } from '../src/ui/stageMap';
 import { stageProgress } from '../src/ui/stageProgress';
 import { at } from './helpers';
 

@@ -7,7 +7,7 @@ import type { BoardCover } from './boardCover';
 import { stageIcon } from './icons';
 import { RUN_UNREADABLE_NOW, STAR_RULE, stageLabel, starMarks } from './messages';
 import { PhaseGuard } from './phaseGuard';
-import { slotOf, type KeptRun } from './runSlots';
+import { StageChooser, losing, type OtherRun } from './stageChooser';
 import { mountSheet, node } from './sheet';
 import type { StageProgress } from './stageProgress';
 
@@ -20,17 +20,12 @@ export interface StageMap {
 }
 
 /** マップから、長く続けるモードと、別に残した続きを選ぶために使うもの。 */
-export interface LongMode {
+export interface LongMode extends OtherRun {
   /** 守り切ったWaveの数の最高。 */
   readonly best: () => number | null;
-  /** 今遊んでいない方に残っている続き。 */
-  readonly kept: () => KeptRun | null;
-  /** 残しておいた続きへ切り替える。wanted は、読み終えたときにまだ切り替えてよいかを返す。 */
-  readonly resume: (stage: Stage, wanted: () => boolean) => Promise<ResumeResult>;
+  /** 最後に読み直した続きへ切り替える。 */
+  readonly resume: () => void;
 }
-
-/** done：切り替えたか、もう求められていない。gone：続きがなくなっていた。failed：読めない。 */
-export type ResumeResult = 'done' | 'gone' | 'failed';
 
 /** 長く続けるモードを選べるようになる庭。同じ広さで、迷路の作り方を覚えてから挑めるようにする。 */
 const LONG_AFTER = 'open';
@@ -41,23 +36,6 @@ const NOTE = `クリアしたときの最高を出します\n${STAR_RULE}`;
 /** 途中の状態を捨てる前に確かめる文。 */
 export function leaveMessage(leaving: Pick<GameSession, 'stage' | 'waveNumber'>, next: Stage, guided = false): string {
   return `「${leaving.stage.name}」の途中の状態（Wave ${leaving.waveNumber}）は消えます。${guided ? '遊び方の案内' : `「${next.name}」`}を始めますか？`;
-}
-
-/** stage を最初から始めると消える、途中の状態。順に進む庭と、長く続けるモードは、互いに消さない。 */
-export function losing(session: GameSession, stage: Stage, kept: KeptRun | null): Pick<GameSession, 'stage' | 'waveNumber'> | null {
-  if (slotOf(stage) === slotOf(session.stage)) return session.inProgress ? session : null;
-  return kept?.inProgress ? kept : null;
-}
-
-/**
- * 庭を選んだときの動き。stay：今の庭の続きに戻る、resume：別に残した続きに切り替える、ask：途中の状態が消えることを確かめる、start：すぐに始める。
- * starting は、起動して自動で開いたマップか。そこで何もしていない今の庭を選んだときも、始まりを端末に残すために始め直す。
- */
-export function choiceOf(session: GameSession, stage: Stage, starting: boolean, kept: KeptRun | null = null): 'stay' | 'resume' | 'ask' | 'start' {
-  if (stage === session.stage) {
-    if (session.phase === 'build' && !(starting && !session.inProgress)) return 'stay';
-  } else if (kept?.stage === stage) return 'resume';
-  return losing(session, stage, kept) ? 'ask' : 'start';
 }
 
 /** 長く続けるモードのカードの2行目。 */
@@ -116,8 +94,7 @@ export function mountStageMap(
   /** 確かめている途中の選択。guided は、遊び方の案内を始めるか。 */
   let chosen: { readonly stage: Stage; readonly guided: boolean } | null = null;
   let starting = false;
-  /** 残しておいた続きを読んでいる間は、次の選択を受け付けない。閉じるか、開き直すと変わる。 */
-  let reading: object | null = null;
+  const chooser = new StageChooser(session, long);
 
   const begin = ({ stage, guided }: NonNullable<typeof chosen>) => {
     session.selectStage(stage);
@@ -138,40 +115,37 @@ export function mountStageMap(
     stay!.focus({ preventScroll: true });
   };
 
-  const choose = (stage: Stage) => {
+  const say = (text: string, rejected: boolean) => {
+    note.textContent = text;
+    note.classList.toggle('rejected', rejected);
+  };
+
+  const choose = async (stage: Stage, guided = false) => {
     // 開いている間に決着や別のタブで変わることがあるので、押したときにもう一度確かめる。
-    if (reading || !(stage === LONG_STAGE ? longOpen() : progress().some((row) => row.stage === stage && row.open))) return;
-    switch (choiceOf(session, stage, starting, long.kept())) {
+    if (!guided && !(stage === LONG_STAGE ? longOpen() : progress().some((row) => row.stage === stage && row.open))) return;
+    const choice = await chooser.choose(stage, { starting, guided });
+    switch (choice) {
+      case 'cancelled':
+        return;
       case 'resume':
-        void resume(stage);
+        long.resume();
         return;
       case 'stay':
         self.setOpen(false);
         onStay();
         return;
       case 'ask':
-        ask({ stage, guided: false });
+        render();
+        ask({ stage, guided });
         return;
       case 'start':
-        begin({ stage, guided: false });
+        begin({ stage, guided });
+        return;
+      case 'gone':
+      case 'failed':
+        say(choice === 'gone' ? RUN_GONE : RUN_UNREADABLE_NOW, true);
+        render();
     }
-  };
-
-  const say = (text: string, rejected: boolean) => {
-    note.textContent = text;
-    note.classList.toggle('rejected', rejected);
-  };
-
-  const resume = async (stage: Stage) => {
-    const mine = {};
-    reading = mine;
-    const result = await long.resume(stage, () => reading === mine);
-    if (reading !== mine) return;
-    reading = null;
-    // 切り替えたときは、場面が変わってマップも閉じている。
-    if (result === 'done') return;
-    say(result === 'gone' ? RUN_GONE : RUN_UNREADABLE_NOW, true);
-    render();
   };
 
   const longOpen = () => (
@@ -197,7 +171,7 @@ export function mountStageMap(
     card.setAttribute('aria-label', `${name}。${label}${badge ? `。${badge}` : ''}`);
     card.append(stageIcon(LONG_STAGE, open), node('span', 'map-text',
       node('b', '', name), node('small', '', label), ...(badge ? [node('small', 'map-badge', badge)] : [])));
-    card.addEventListener('click', () => choose(LONG_STAGE));
+    card.addEventListener('click', () => void choose(LONG_STAGE));
     longBox.replaceChildren(card);
   };
 
@@ -233,14 +207,14 @@ export function mountStageMap(
         node('b', '', `${i + 1} ${stage.name}`),
         node('small', 'map-record', ...(stars ? [node('span', 'stars', starMarks(stars))] : []), progressLabel(row)),
         ...(badge ? [node('small', 'map-badge', badge)] : [])));
-      card.addEventListener('click', () => choose(stage));
+      card.addEventListener('click', () => void choose(stage));
       return node('li', '', card);
     }));
   };
 
   const self = mountSheet({ opener, sheet: map, list: body, close }, cover, (open) => {
     for (const part of behind) part.toggleAttribute('inert', open);
-    reading = null;
+    chooser.cancel();
     if (!open) {
       chosen = null;
       starting = false;
@@ -254,16 +228,13 @@ export function mountStageMap(
 
   map.addEventListener('click', (event) => {
     if (!guard.accepts(performance.now())) event.stopPropagation();
+    // 続きを読んでいる間に設定を開くなど、ほかの操作をしたら、後から勝手に切り替えない。
+    else if ((event.target as Element).closest('button')) chooser.cancel();
   }, { capture: true });
   close.addEventListener('click', () => self.setOpen(false));
   stay!.addEventListener('click', () => ask(null));
   leave!.addEventListener('click', () => { if (chosen) begin(chosen); });
-  const startGuide = () => {
-    const choice = { stage: TUTORIAL_STAGE, guided: true };
-    if (reading) return;
-    if (losing(session, TUTORIAL_STAGE, long.kept())) ask(choice);
-    else begin(choice);
-  };
+  const startGuide = () => void choose(TUTORIAL_STAGE, true);
   guide.addEventListener('click', startGuide);
   confirm.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

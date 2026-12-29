@@ -12,7 +12,7 @@ import { RUN_UNREADABLE, RUN_UNSAVED, resumeMessage, stageMessage } from './ui/m
 import { MotionSetting } from './ui/motionSetting';
 import { mountPanel } from './ui/panel';
 import { RunDatabase } from './ui/runDatabase';
-import { RunSlots, slotOf } from './ui/runSlots';
+import { RunSlots, slotOf, type KeptRun } from './ui/runSlots';
 import { SavedRecords } from './ui/savedRecords';
 import { SavedRuns } from './ui/savedRuns';
 import { tabTurn } from './ui/saveTurn';
@@ -63,23 +63,26 @@ async function start(): Promise<void> {
   }
   const unreadable = loaded?.ok === false;
   const opening = unreadable ? RUN_UNREADABLE : resumed ? resumeMessage(session) : stageMessage(session);
-  const progress = () => stageProgress(saved.reached, (id) => records.best(id), session);
+  const kept = (): KeptRun | null => (loaded?.ok ? runs!.kept(session) : null);
+  const progress = () => stageProgress(saved.reached, (id) => records.best(id), session, kept()?.stage);
   const guided = new SavedTutorial(() => window.localStorage);
   // 確認用のURLで開いたときは、案内を見たことも残さない。
   const tutorial = new Tutorial(session, options.keepsRun ? guided : null);
+  let latest: Awaited<ReturnType<RunSlots['read']>> | null = null;
   const long: LongMode = {
     best: () => waves.best(),
-    kept: () => (loaded?.ok ? runs!.kept(session) : null),
-    resume: async (target, wanted) => {
-      const kept = await runs!.read(slotOf(target));
-      if (!wanted()) return 'done';
-      if (!kept.ok) return 'failed';
-      // 読み直したら、ほかのタブで決着しているか、別の庭に替わっていることがある。
-      if (kept.saved?.run.stage !== target) return 'gone';
-      const { run, lap } = kept.saved;
-      if (target !== LONG_STAGE) saved.resume({ lap, stage: target });
+    kept,
+    refresh: async (target) => {
+      // 途中保存をしない回は、読むものも、上書きするものもない。
+      if (!loaded?.ok) return true;
+      latest = await runs!.read(slotOf(target));
+      return latest.ok;
+    },
+    resume: () => {
+      if (!latest?.ok || !latest.saved) return;
+      const { run, lap } = latest.saved;
+      if (run.stage !== LONG_STAGE) saved.resume({ lap, stage: run.stage });
       session.switchTo(run);
-      return 'done';
     },
   };
   const { show, map } = mountPanel(

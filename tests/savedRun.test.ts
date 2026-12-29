@@ -8,7 +8,7 @@ import { currentMessage, resumeMessage } from '../src/ui/messages';
 import { SavedRuns, type RunStore, type StoredRun } from '../src/ui/savedRuns';
 import { createQueue, tabTurn, type Turn } from '../src/ui/saveTurn';
 import { SavedStage } from '../src/ui/savedStage';
-import { choiceOf } from '../src/ui/stageMap';
+import { choiceOf } from '../src/ui/stageChooser';
 import { stageProgress } from '../src/ui/stageProgress';
 import { ARCHER_ONLY, at, row } from './helpers';
 

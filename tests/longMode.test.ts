@@ -12,7 +12,9 @@ import { SavedRuns, type RunStore } from '../src/ui/savedRuns';
 import { SavedStage } from '../src/ui/savedStage';
 import { SavedWaves, WAVES_KEY } from '../src/ui/savedWaves';
 import { createQueue } from '../src/ui/saveTurn';
-import { choiceOf, leaveMessage, longLabel, losing } from '../src/ui/stageMap';
+import { StageChooser, choiceOf, losing } from '../src/ui/stageChooser';
+import { leaveMessage, longLabel } from '../src/ui/stageMap';
+import { stageProgress } from '../src/ui/stageProgress';
 import { readStartOptions } from '../src/ui/startOptions';
 import { at } from './helpers';
 import { buildPlan, fight, takeReward } from './longPlan';
@@ -244,6 +246,73 @@ describe('2つの枠', () => {
     Object.assign(data, { garden: { lap: 1, run: null }, long: { lap: 1, run: null }, last: 'long' });
     await open().slots.clear();
     expect(data).toEqual({});
+  });
+});
+
+describe('ほかのタブで残した続き', () => {
+  const wall = (session: GameSession) => session.dispatch({ type: 'build', facility: 'wall', cell: at(0, 1) });
+  /** main.ts と同じつなぎ方で、1つのタブを開く。 */
+  async function tab(shared: ReturnType<typeof device>, stage = stageOf('rocks')) {
+    const { slots, settled } = shared.open();
+    await slots.open();
+    const session = begin(stage);
+    slots.follow(session, () => 1, () => {});
+    const chooser = new StageChooser(session, {
+      kept: () => slots.kept(session), refresh: async (target) => (await slots.read(target === LONG_STAGE ? 'long' : 'garden')).ok,
+    });
+    return { slots, session, chooser, settled };
+  }
+
+  it('レビューP0: 先に開いていたタブで選んでも、後から残した長い守りの続きから再開する', async () => {
+    const shared = device();
+    const [a, b] = [await tab(shared), await tab(shared)];
+    b.session.selectStage(LONG_STAGE);
+    wall(b.session);
+    await b.settled();
+    expect(a.slots.kept(a.session)).toBeNull();
+    expect(await a.chooser.choose(LONG_STAGE)).toBe('resume');
+    expect(await a.slots.read('long')).toMatchObject({ ok: true, saved: { run: { seed: b.session.seed, state: { gold: 195 } } } });
+  });
+
+  it('レビューP0: 逆方向でも、別の庭と遊び方の案内は、最新の庭の名前で確かめる。読めなければ始めない', async () => {
+    const shared = device();
+    const a = await tab(shared, LONG_STAGE);
+    const b = await tab(shared, stageOf('beds'));
+    wall(b.session);
+    await b.settled();
+    expect(await a.chooser.choose(stageOf('small'))).toBe('ask');
+    expect(await a.chooser.choose(stageOf('small'), { guided: true })).toBe('ask');
+    expect(losing(a.session, stageOf('small'), a.slots.kept(a.session))!.stage).toBe(stageOf('beds'));
+    const before = structuredClone(shared.data);
+    shared.state.broken = true;
+    for (const guided of [false, true]) expect(await a.chooser.choose(stageOf('small'), { guided })).toBe('failed');
+    expect(shared.data).toEqual(before);
+  });
+
+  it('続きが別のタブで終わっていたら、始めずに伝え、次に選ぶと始める', async () => {
+    const shared = device();
+    shared.data.long = { lap: 1, run: building(4).savedRun };
+    const a = await tab(shared);
+    shared.data.long = { lap: 1, run: null };
+    expect([await a.chooser.choose(LONG_STAGE), await a.chooser.choose(LONG_STAGE)]).toEqual(['gone', 'start']);
+  });
+
+  it('レビューP2: 読んでいる間にほかの操作をしたら、遅れて届いた結果を使わない', async () => {
+    const a = await tab(device());
+    const waiting = a.chooser.choose(LONG_STAGE);
+    a.chooser.cancel();
+    expect(await waiting).toBe('cancelled');
+    const first = a.chooser.choose(LONG_STAGE);
+    expect([await a.chooser.choose(LONG_STAGE), await first]).toEqual(['start', 'cancelled']);
+  });
+
+  it('レビューP1: 進み具合の記録がなくても読めなくても、続きの残っている庭は選べる。クリア済みにはしない', () => {
+    for (const store of [() => ({ getItem: () => null, setItem: () => {} }), () => { throw new Error('使えない'); }]) {
+      const reached = new SavedStage(store).reached;
+      const rows = stageProgress(reached, () => null, building(4), stageOf('rocks'));
+      expect(rows.map(({ open, cleared }) => [open, cleared])).toEqual(STAGES.map((_, i) => [i <= 2, false]));
+      expect(stageProgress(reached, () => null, building(4), LONG_STAGE).filter(({ open }) => open)).toHaveLength(1);
+    }
   });
 });
 
