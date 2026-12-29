@@ -266,12 +266,14 @@ export class BattleView {
 
   /** 押した位置にいる敵の番号。今見えている絵の場所で決める。position はマスの大きさを1とした、盤面の左上からの位置。 */
   enemyAt({ enemies, path }: BattleState, position: Point): number | null {
-    const shown = drawOrder(enemies).flatMap(({ id }) => {
+    const shown = enemies.flatMap(({ id }) => {
       const look = this.#last.get(id);
       if (!look) return [];
       const { x, y } = positionOnPath(path, look.progress);
-      return [{ id, x: x + 0.5, y: y + 0.5 - look.rise }];
+      return [{ id, x: x + 0.5, y: y + 0.5 - look.rise, depth: look.depth }];
     });
+    // 重なっているときは、実際に手前に見えている敵にする。見ている敵は、描く順が変わっている。
+    shown.sort((a, b) => b.depth - a.depth);
     return nearestEnemy(shown, position, Math.max(REACH.cells, REACH.pixels / this.#cellSize))?.id ?? null;
   }
 
