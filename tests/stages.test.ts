@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENEMIES } from '../src/core/battle';
-import type { FacilityKind } from '../src/core/facility';
+import { FACILITY_COST, type FacilityKind } from '../src/core/facility';
 import { applyAction, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellAt, cellIndex, isInside, lineCells, type Cell, type Field } from '../src/core/grid';
 import { NO_FACILITIES } from '../src/core/facility';
@@ -8,6 +8,7 @@ import { findPath, stepCount } from '../src/core/path';
 import { nextSeed } from '../src/core/random';
 import { GameSession } from '../src/core/session';
 import { STAGES, parseField, type Stage, type StageId } from '../src/core/stages';
+import { starsOf } from '../src/core/stars';
 import { WAVES } from '../src/core/waves';
 import { cellCenter, computeBoardLayout, pointToCell } from '../src/game/boardLayout';
 import { previewMarks } from '../src/game/previewMarks';
@@ -237,6 +238,24 @@ const WINNING: Readonly<Record<'small' | 'rocks' | 'beds' | 'uturn' | 'center', 
   ],
 };
 
+/** 広い庭で各Waveに使う行。どの行も1マスだけ空け、下から右端、左端と交互に空ける。 */
+const OPEN_ROWS = [[14, 12], [14, 12], [14, 12, 10], [14, 12, 10, 8], [14, 12, 10, 8, 6]] as const;
+
+/** 行を生け垣で埋め、残りの資金で中央に近いマスから弓塔に替えた図。 */
+function openMap(gold: number, rows: readonly number[]): (readonly [number, string])[] {
+  const cells = rows.flatMap((y, i) => (i % 2 === 0 ? row(y, 0, 8) : row(y, 1, 9)));
+  const [wall, archer] = [FACILITY_COST.wall!, FACILITY_COST.archer!];
+  const count = Math.floor((gold - cells.length * wall) / (archer - wall));
+  const archers = new Set([...cells]
+    .sort((a, b) => Math.abs(a.x - 4.5) - Math.abs(b.x - 4.5) || b.y - a.y || a.x - b.x)
+    .slice(0, count).map(cellIndex));
+  const filled = new Set(cells.map(cellIndex));
+  return rows.map((y) => [y, row(y, 0, 9).map((cell) => {
+    const index = cellIndex(cell);
+    return archers.has(index) ? 'A' : filled.has(index) ? '#' : '.';
+  }).join('')]);
+}
+
 describe('難しさ', () => {
   it.each(['small', 'rocks', 'beds', 'uturn', 'center'] as const)('%s：魔法を使わずに守り切れる配置がある', (id) => {
     const session = start(stageOf(id));
@@ -247,6 +266,19 @@ describe('難しさ', () => {
     });
     expect([session.phase, session.battle?.outcome]).toEqual(['result', 'victory']);
     expect(session.cleared).toBe(true);
+    expect(starsOf(session.castleHp)).toBe(3);
+  });
+
+  it('open：魔法を使わずに星3で守り切れる配置がある', () => {
+    const session = start(stageOf('open'));
+    OPEN_ROWS.forEach((rows, wave) => {
+      rebuild(session, []);
+      rebuild(session, openMap(session.state.gold, rows));
+      fight(session);
+      if (wave < 4) reward(session);
+    });
+    expect(session.cleared).toBe(true);
+    expect(starsOf(session.castleHp)).toBe(3);
   });
 
   it.each(STAGES)('$name：何も建てなければ負ける', (stage) => {

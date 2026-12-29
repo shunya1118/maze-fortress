@@ -1,10 +1,11 @@
 import { CASTLE_MAX_HP } from '../core/battle';
 import type { GameSession } from '../core/session';
 import type { Stage } from '../core/stages';
+import { starsOf } from '../core/stars';
 import { TUTORIAL_STAGE } from '../core/tutorial';
 import type { BoardCover } from './boardCover';
 import { stageIcon } from './icons';
-import { stageNumber } from './messages';
+import { STAR_RULE, stageNumber, starMarks } from './messages';
 import { PhaseGuard } from './phaseGuard';
 import { mountSheet, node } from './sheet';
 import type { StageProgress } from './stageProgress';
@@ -17,7 +18,7 @@ export interface StageMap {
   startGuide(): void;
 }
 
-const NOTE = '遊ぶ庭を選びます。HPは、クリアしたときの最高です';
+const NOTE = `クリアしたときの最高を出します\n${STAR_RULE}`;
 
 /** 途中の状態を捨てる前に確かめる文。 */
 export function leaveMessage(session: GameSession, next: Stage, guided = false): string {
@@ -134,7 +135,8 @@ export function mountStageMap(
     body.querySelector('svg')?.remove();
     body.prepend(svg);
     list.replaceChildren(...rows.map((row, i) => {
-      const { stage, open } = row;
+      const { stage, open, best } = row;
+      const stars = open && best !== null ? starsOf(best) : null;
       const here = stage === session.stage && open;
       const badge = here && session.inProgress ? `Wave ${session.waveNumber}の途中` : here ? '今の庭' : row === next ? '次の庭' : '';
       const card = document.createElement('button');
@@ -142,10 +144,10 @@ export function mountStageMap(
       card.className = `map-card${row === next ? ' next' : ''}`;
       card.disabled = !open;
       card.setAttribute('aria-label',
-        `ステージ${i + 1} ${stage.name}。${open ? progressLabel(row) : '前の庭をクリアすると選べます'}${badge ? `。${badge}` : ''}`);
+        `ステージ${i + 1} ${stage.name}。${stars ? `星${stars}、` : ''}${open ? progressLabel(row) : '前の庭をクリアすると選べます'}${badge ? `。${badge}` : ''}`);
       card.append(stageIcon(stage, open), node('span', 'map-text',
         node('b', '', `${i + 1} ${stage.name}`),
-        node('small', '', progressLabel(row)),
+        node('small', 'map-record', ...(stars ? [node('span', 'stars', starMarks(stars))] : []), progressLabel(row)),
         ...(badge ? [node('small', 'map-badge', badge)] : [])));
       card.addEventListener('click', () => choose(stage));
       return node('li', '', card);
