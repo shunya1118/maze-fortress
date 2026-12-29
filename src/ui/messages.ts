@@ -10,6 +10,7 @@ import { STAGES } from '../core/stages';
 import { STAR_HP, type Stars } from '../core/stars';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
 import type { ClearRecord } from './savedRecords';
+import type { WavesRecord } from './savedWaves';
 import { ENEMY_NAME, ENEMY_ORDER, describeEnemies } from './enemyGuide';
 
 export interface Message {
@@ -260,22 +261,33 @@ export function starMarks(stars: Stars): string {
 /** 星の条件。決着の画面とマップで同じ文を使う。 */
 export const STAR_RULE = `温室の残りHPが${STAR_HP[2]}以上で${starMarks(2)}、${STAR_HP[3]}以上で${starMarks(3)}`;
 
-export function stageNumber({ stage }: GameSession): number {
-  return STAGES.indexOf(stage) + 1;
+/** 庭の番号。順に進む庭ではない、長く続けるモードでは名前。 */
+export function stageLabel({ stage, isLong }: Pick<GameSession, 'stage' | 'isLong'>): string {
+  return isLong ? stage.name : `ステージ${STAGES.indexOf(stage) + 1}`;
+}
+
+/** 決着の画面に出す、長く続けるモードの結果。record は、記録しない確認用のときは null。 */
+export function wavesMessage(waves: number, record: WavesRecord | null): string {
+  const result = waves > 0 ? `Wave ${waves}まで防衛` : 'Wave 1を守り切れませんでした';
+  if (!record) return `${result}（確認用なので記録しません）`;
+  if (!record.saved) return `${result}（記録を保存できませんでした）`;
+  if (waves === 0) return record.best > 0 ? `${result}（最高はWave ${record.best}）` : result;
+  return waves >= record.best ? `${result}（これまでの最高）` : `${result}（最高はWave ${record.best}）`;
 }
 
 export function stageMessage(session: GameSession): string {
-  return `ステージ${stageNumber(session)} ${session.stage.name}：${session.stage.hint}`;
+  return `${session.isLong ? '' : `${stageLabel(session)} `}${session.stage.name}：${session.stage.hint}`;
 }
 
 /** 途中から続けたときの、開いた直後の案内。まだ何もしていなければ、ステージの説明を出す。 */
 export function resumeMessage(session: GameSession): string {
   const { phase, waveNumber } = session;
   if (!session.inProgress) return stageMessage(session);
-  return `ステージ${stageNumber(session)} Wave ${waveNumber}の${phase === 'reward' ? '報酬選び' : '準備'}から再開しました`;
+  return `${stageLabel(session)} Wave ${waveNumber}の${phase === 'reward' ? '報酬選び' : '準備'}から再開しました`;
 }
 
 export const RUN_UNREADABLE = '途中の記録を読めません。今回は途中保存しません';
+export const RUN_UNREADABLE_NOW = '続きを読めませんでした。もう一度押してください';
 export const RUN_UNSAVED = '途中の状態を保存できませんでした';
 
 function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type: 'scene' }>): string {
@@ -288,6 +300,8 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
     case 'stage':
     case 'select':
       return stageMessage(session);
+    case 'resume':
+      return resumeMessage(session);
     case 'retry':
       return 'Wave 1に戻りました。配置は残っています';
   }

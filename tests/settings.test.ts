@@ -78,6 +78,7 @@ describe('進み具合と記録を消す', () => {
 
   const played = () => localStore({
     'maze-fortress.stage': '2:rocks', 'maze-fortress.tutorial': 'done', 'maze-fortress.motion': 'reduce', 'maze-fortress.sound.music': 'off', other: 'x',
+    'maze-fortress.long.waves': '12',
     ...Object.fromEntries(STAGES.map(({ id }) => [`maze-fortress.best.${id}`, '12'])),
   });
 

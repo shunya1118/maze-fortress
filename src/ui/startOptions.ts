@@ -1,5 +1,5 @@
 import { SEED_LIMIT } from '../core/random';
-import { STAGES, type Stage } from '../core/stages';
+import { findStage, type Stage } from '../core/stages';
 
 export interface StartOptions {
   /** ?seed=番号。同じ並びの報酬で始める。 */
@@ -18,7 +18,7 @@ export function readStartOptions(search: string): StartOptions {
   const seed = /^\d{1,6}$/.test(digits) && Number(digits) < SEED_LIMIT ? Number(digits) : null;
   return {
     seed,
-    stage: STAGES.find(({ id }) => id === query.get('stage')) ?? null,
+    stage: findStage(query.get('stage')),
     keepsProgress: !query.has('stage'),
     keepsRun: !query.has('seed') && !query.has('stage'),
   };

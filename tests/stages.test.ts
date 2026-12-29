@@ -208,7 +208,7 @@ function reward(session: GameSession): void {
   session.chooseReward(offers.find((id) => id === WINNING_REWARDS[waveNumber - 1]) ?? offers[0]!);
 }
 
-const WINNING: Readonly<Record<Exclude<StageId, 'open'>, readonly (readonly (readonly [number, string])[])[]>> = {
+const WINNING: Readonly<Record<Exclude<StageId, 'open' | 'long'>, readonly (readonly (readonly [number, string])[])[]>> = {
   small: [
     [[6, '....A...'], [9, '####AAA.'], [10, '.....AA.']],
     [[8, '.AAAA###'], [10, '##AAAAA.']],
@@ -332,7 +332,7 @@ describe('難しさ', () => {
 /** 弓塔を並べ、魔法なしで全Waveを守り切る。 */
 function clear(session: GameSession): void {
   const { id } = session.stage;
-  if (id === 'open') throw new Error('広い庭の配置は用意していない');
+  if (id === 'open' || id === 'long') throw new Error('この庭の配置は用意していない');
   WINNING[id].forEach((map, wave) => {
     rebuild(session, map);
     fight(session);

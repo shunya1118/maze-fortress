@@ -14,7 +14,7 @@ import { BoardPainter } from './boardArt';
 import { cellCenter, computeBoardLayout, pointToCell, pointToGrid, sameLayout, type BoardLayout, type Point } from './boardLayout';
 import { previewMarks } from './previewMarks';
 import { ShownOffset } from './shownOffset';
-import { STAGE_THEME } from './stageTheme';
+import { STAGE_THEME, type StageTheme } from './stageTheme';
 import { besideColumn, tagRow } from './tagPosition';
 import { TapGesture, upgradedCells, type PointerInput } from './tapGesture';
 
@@ -40,6 +40,7 @@ export class BoardScene extends Phaser.Scene {
   #layout: BoardLayout = computeBoardLayout(OPEN_FIELD, 1, 1);
   #board!: Phaser.GameObjects.Image;
   readonly #painter = new BoardPainter();
+  #theme: StageTheme | null = null;
   #arrows!: Phaser.GameObjects.Graphics;
   #guide!: Phaser.GameObjects.Graphics;
   #overlay!: Phaser.GameObjects.Graphics;
@@ -245,7 +246,7 @@ export class BoardScene extends Phaser.Scene {
   #onSessionEvent(event: SessionEvent): void {
     switch (event.type) {
       case 'scene': {
-        const moved = event.change === 'stage' || event.change === 'select';
+        const moved = event.change === 'stage' || event.change === 'select' || event.change === 'resume';
         this.#onSceneChange();
         // ステージが変わると、マスの大きさと位置も変わる。
         if (moved) this.#relayout();
@@ -301,20 +302,21 @@ export class BoardScene extends Phaser.Scene {
   #relayout(): void {
     const { width, height } = this.scale;
     const layout = computeBoardLayout(this.#session.state.field, width, height);
-    // 大きさを変えると、途中の寸法を含めて何度も通知が来る。同じ寸法なら描き直さない。
-    if (this.#painter.repaints > 0 && sameLayout(layout, this.#layout)) {
+    const theme = STAGE_THEME[this.#session.stage.id];
+    // 大きさを変えると、途中の寸法を含めて何度も通知が来る。同じ寸法なら描き直さない。広い庭と長い守りは、地形が同じでも背景が違う。
+    if (theme === this.#theme && sameLayout(layout, this.#layout)) {
       this.#gesture.boardPlaced(this.#frame());
       this.#syncPreview();
       return;
     }
     this.#layout = layout;
+    this.#theme = theme;
     this.#gesture.cancel();
     this.#hovered = null;
     this.#clearPopup();
     this.#texture().setSize(width, height);
     this.#board.setTexture(TEXTURE_KEY).setDisplaySize(width, height);
     this.#battleView.relayout(this.#layout);
-    const theme = STAGE_THEME[this.#session.stage.id];
     this.#painter.relayout(this.#layout, theme);
     // 揺れたときに、盤面の端から見える色。
     this.cameras.main.setBackgroundColor(theme.outside);

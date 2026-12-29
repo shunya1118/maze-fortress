@@ -1,6 +1,6 @@
 import { ENEMIES, type EnemyKind, type Spawn, type Wave } from './battle';
 
-interface Group {
+export interface Group {
   readonly kind: EnemyKind;
   readonly count: number;
   readonly hp: number;

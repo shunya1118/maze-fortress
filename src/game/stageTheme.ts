@@ -55,6 +55,11 @@ export const STAGE_THEME: Readonly<Record<StageId, StageTheme>> = {
     outside: '#8b9aa3', sheets: ['#e3e7e6', '#d5dbdb', '#c6cecf'], scrap: { shape: 'snow', color: '#f8fbfb' },
     bushes: ['#5e7f78', '#486760'], flowers: ['#d9534f', '#ffffff', '#f2c4c4'], grid: 'rgba(60, 75, 85, 0.3)',
   },
+  // 夜明け前の、青みがかった灰色の庭に星。30Waveの間見続けるので、色を抑える。
+  long: {
+    outside: '#3d5a78', sheets: ['#b7c8d6', '#a5b9ca', '#93aabd'], scrap: { shape: 'star', color: '#eef4c8' },
+    bushes: ['#33506e', '#263e58'], flowers: ['#ffe58a', '#ffffff', '#b9d4f2'], grid: 'rgba(30, 55, 85, 0.3)',
+  },
   // 芽の出始めた、黄緑がかった黄色の庭。
   sprout: {
     outside: '#b5aa45', sheets: ['#eeeaa0', '#e2dd84', '#d4ce69'], scrap: { shape: 'sprout', color: '#9db548' },

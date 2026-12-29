@@ -9,7 +9,7 @@ import type { Cell } from './grid';
 import { nextSeed } from './random';
 import { BASE_STATS, REWARDS, repairedHp, rewardOffers, type RewardId } from './rewards';
 import { saveRun, type Progress, type Run, type SavedRun } from './savedRun';
-import { DEFAULT_STAGE, STAGES, type Stage } from './stages';
+import { DEFAULT_STAGE, LONG_STAGE, STAGES, type Stage } from './stages';
 import { CLEAR_GOLD } from './waves';
 
 /** 盤面をタップしたときの操作。施設の種類なら建設、upgrade なら塔の強化、remove なら撤去。 */
@@ -28,8 +28,8 @@ export type SessionEvent =
       readonly action: Action;
       readonly result: ActionResult;
     }
-  /** 出撃、最初からのやり直し、次のステージ、選んだステージ、次のWaveの建設。盤面ごと表示を切り替える。 */
-  | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'stage' | 'select' }
+  /** 出撃、最初からのやり直し、次のステージ、選んだステージ、残しておいた続き、次のWaveの建設。盤面ごと表示を切り替える。 */
+  | { readonly type: 'scene'; readonly change: 'start' | 'retry' | 'stage' | 'select' | 'resume' }
   | { readonly type: 'scene'; readonly change: 'next'; readonly reward: RewardId }
   /** 撃破・到達・決着・ボスの突進。 */
   | { readonly type: 'battle' }
@@ -76,12 +76,28 @@ export class GameSession {
   }
 
   /** 途中の状態から続ける。停止、倍速、選んでいた操作は最初の設定に戻る。 */
-  static resume({ stage, seed, progress, state, firstSortie, won }: Run): GameSession {
-    const session = new GameSession(state, seed, stage);
-    session.#progress = progress;
-    session.#firstSortie = firstSortie;
-    if (won) session.#battle = { ...session.#createBattle(), ...won, outcome: 'victory' };
+  static resume(run: Run): GameSession {
+    const session = new GameSession(run.state, run.seed, run.stage);
+    session.#load(run);
     return session;
+  }
+
+  /** 別に残しておいた続きへ切り替える。防衛中と報酬選びの間は受け付けない。切り替えたかを返す。 */
+  switchTo(run: Run): boolean {
+    if (!this.#canLeave) return false;
+    this.#load(run);
+    this.#resetTool();
+    this.#enter({ type: 'scene', change: 'resume' }, this.#progress, this.#state, this.#battle);
+    return true;
+  }
+
+  #load({ stage, seed, progress, state, firstSortie, won }: Run): void {
+    this.#stage = stage;
+    this.#seed = seed;
+    this.#progress = progress;
+    this.#state = state;
+    this.#firstSortie = firstSortie;
+    this.#battle = won && { ...this.#createBattle(), ...won, outcome: 'victory' };
   }
 
   /** 端末に残す、途中の状態。続きのない決着後は null。防衛中は、出撃する前の状態になる。 */
@@ -115,9 +131,14 @@ export class GameSession {
     return this.phase !== 'result' && (this.waveNumber > 1 || this.#battle !== null || this.#state.facilities.size > 0);
   }
 
-  /** 次に進むステージ。最後のステージでは null。 */
+  /** 長く続けるモードか。 */
+  get isLong(): boolean {
+    return this.#stage === LONG_STAGE;
+  }
+
+  /** 次に進むステージ。最後のステージと、長く続けるモードでは null。 */
   get nextStage(): Stage | null {
-    return STAGES[STAGES.indexOf(this.#stage) + 1] ?? null;
+    return this.isLong ? null : STAGES[STAGES.indexOf(this.#stage) + 1] ?? null;
   }
 
   get tool(): Tool {
@@ -290,23 +311,31 @@ export class GameSession {
 
   /**
    * 全Waveを守り切ったら、次のステージへ進む。最後のステージの後は、最初のステージに戻る。
-   * 前のステージの配置、資金、報酬は持ち越さない。
+   * 前のステージの配置、資金、報酬は持ち越さない。長く続けるモードには、次のステージがない。
    */
   advanceStage(): void {
-    if (this.cleared) this.#open(this.nextStage ?? STAGES[0]!, 'stage');
+    if (this.cleared && !this.isLong) this.#open(this.nextStage ?? STAGES[0]!, 'stage');
   }
 
   /** 選んだステージを最初から始める。途中の状態は消える。防衛中と報酬選びの間は受け付けない。 */
   selectStage(stage: Stage): void {
-    if (this.phase === 'build' || this.phase === 'result') this.#open(stage, 'select');
+    if (this.#canLeave) this.#open(stage, 'select');
+  }
+
+  get #canLeave(): boolean {
+    return this.phase === 'build' || this.phase === 'result';
+  }
+
+  /** 特殊壁と強化は、替えた先の盤面で使えるとは限らないので、選んだままにしない。 */
+  #resetTool(): void {
+    if (isSpecialWall(this.#tool) || this.#tool === 'upgrade') this.#tool = 'wall';
   }
 
   #open(stage: Stage, change: 'stage' | 'select'): void {
     this.#stage = stage;
     this.#seed = nextSeed(this.#seed);
     this.#firstSortie = null;
-    // 何もない盤面から始まるので、強化も選んだままにしない。
-    if (isSpecialWall(this.#tool) || this.#tool === 'upgrade') this.#tool = 'wall';
+    this.#resetTool();
     this.#enter({ type: 'scene', change }, NEW_RUN, createGame(stage.gold, stage.field), null);
   }
 

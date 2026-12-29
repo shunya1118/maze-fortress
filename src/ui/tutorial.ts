@@ -38,7 +38,7 @@ export class Tutorial {
       } else if (scene === 'next') {
         this.#saved?.save('done');
         this.#enter('end');
-      } else if (scene === 'select' || scene === 'stage' || !canGuide(session)) {
+      } else if (scene === 'select' || scene === 'stage' || scene === 'resume' || !canGuide(session)) {
         this.close();
       } else {
         this.#enter('on');

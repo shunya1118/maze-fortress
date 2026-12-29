@@ -44,11 +44,11 @@ export class SavedRecords {
     return Math.max(stored, this.#own.get(id) ?? 0) || null;
   }
 
-  /** クリアするたびに、最高を超えていれば残す。 */
+  /** クリアするたびに、最高を超えていれば残す。長く続けるモードの記録は SavedWaves が受け持つ。 */
   follow(session: GameSession): void {
     let cleared = false;
     session.subscribe(() => {
-      if (session.cleared && !cleared) this.#latest = this.#record(session.stage.id, session.castleHp);
+      if (session.cleared && !cleared && !session.isLong) this.#latest = this.#record(session.stage.id, session.castleHp);
       if (!session.cleared) this.#latest = null;
       cleared = session.cleared;
     });

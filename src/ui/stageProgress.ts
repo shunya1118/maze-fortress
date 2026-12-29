@@ -20,16 +20,16 @@ export interface StageProgress {
 
 /**
  * 進んだところと庭ごとの記録から、クリアした庭と選べる庭を決める。どちらか片方の保存に失敗していても、進んでいる方に合わせる。
- * 今遊んでいる庭は、URLで指定したときも含めて開いておく。開くだけで、それより前の庭をクリア済みにはしない。
+ * 今遊んでいる庭と、別の枠に続きが残っている庭（kept）は、URLで指定したときも含めて開いておく。開くだけで、それより前の庭をクリア済みにはしない。
  */
-export function stageProgress(reached: Position, best: (id: StageId) => number | null, session: GameSession): readonly StageProgress[] {
+export function stageProgress(reached: Position, best: (id: StageId) => number | null, session: GameSession, kept?: Stage): readonly StageProgress[] {
   const records = STAGES.map(({ id }) => best(id));
   // 庭は順に開くので、後の庭に記録があれば、それより前もクリアしている。
   const passed = Math.max(
     reached.lap > 1 ? FIRST_STAGES : 0, STAGES.indexOf(reached.stage), records.map((hp) => hp !== null).lastIndexOf(true) + 1,
   );
   const current = STAGES.indexOf(session.stage);
-  const last = Math.max(passed, session.cleared ? current + 1 : current);
+  const last = Math.max(passed, session.cleared ? current + 1 : current, kept ? STAGES.indexOf(kept) : -1);
   return STAGES.map((stage, i) => ({
     stage, best: records[i]!, cleared: i < passed || (i === current && session.cleared), open: i <= last,
   }));

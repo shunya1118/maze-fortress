@@ -7,14 +7,15 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, starMarks, upgradeLabel, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon, spellIcon, upgradeIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
 import type { SavedRecords } from './savedRecords';
-import { mountStageMap, type StageMap } from './stageMap';
+import type { SavedWaves } from './savedWaves';
+import { mountStageMap, type LongMode, type StageMap } from './stageMap';
 import type { StageProgress } from './stageProgress';
 
 /** 魔法の結果などを出しておく時間。その後は、今の状況を伝える文に戻す。 */
@@ -43,9 +44,10 @@ export interface Panel {
   readonly map: StageMap;
 }
 
-/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。onGuide は、マップで遊び方の案内を選び、その庭を始めた後に呼ぶ。 */
+/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。waves は長く続けるモードの記録、long はマップでの選び方。onGuide は、マップで遊び方の案内を選び、その庭を始めた後に呼ぶ。 */
 export function mountPanel(
-  session: GameSession, cover: BoardCover, records: SavedRecords, progress: () => readonly StageProgress[], opening: Message,
+  session: GameSession, cover: BoardCover, records: SavedRecords, waves: SavedWaves, progress: () => readonly StageProgress[], long: LongMode,
+  opening: Message,
   onGuide: () => void,
 ): Panel {
   const app = element('app', HTMLElement);
@@ -90,7 +92,7 @@ export function mountPanel(
     text('castle-hp').textContent = String(session.castleHp);
     text('wave').textContent = String(session.waveNumber);
     text('wave-total').textContent = `/${session.stage.waves.length}`;
-    text('stage-name').textContent = `ステージ${stageNumber(session)}`;
+    text('stage-name').textContent = stageLabel(session);
     text('gold').textContent = String(state.gold + session.earnedGold);
     text('steps').textContent = String(steps);
     text('delta').textContent = change === null ? 'なし' : formatDelta(change);
@@ -122,7 +124,7 @@ export function mountPanel(
     const raised = state.levels.size ? `（うち${state.levels.size}基を強化済み）` : '';
     text('board').setAttribute(
       'aria-label',
-      `ステージ${stageNumber(session)}、${session.stage.name}の盤面。${terrain}生け垣${count('wall')}個、どんぐり小屋${count('archer')}基、かぼちゃ砲${count('cannon')}基、霧吹きの塔${count('frost')}基${raised}${specials}、入口から温室まで${steps}歩`,
+      `${session.isLong ? '' : `${stageLabel(session)}、`}${session.stage.name}の盤面。${terrain}生け垣${count('wall')}個、どんぐり小屋${count('archer')}基、かぼちゃ砲${count('cannon')}基、霧吹きの塔${count('frost')}基${raised}${specials}、入口から温室まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';
@@ -145,22 +147,25 @@ export function mountPanel(
 
     const won = battle.outcome === 'victory';
     title.textContent = !won ? '敗北…' : phase === 'reward'
-      ? `Wave ${session.waveNumber} 防衛成功！ 報酬を選ぶ` : session.nextStage ? `ステージ${stageNumber(session)} クリア！` : '全ステージ クリア！';
+      ? `Wave ${session.waveNumber} 防衛成功！ 報酬を選ぶ` : session.isLong ? `全${session.stage.waves.length}Wave 防衛！` : session.nextStage ? `${stageLabel(session)} クリア！` : '全ステージ クリア！';
     overlay.dataset.outcome = battle.outcome;
     // 勝ったら次へ、負けたらもう一度を目立たせる。
     const forward = button('forward');
-    forward.hidden = !session.cleared;
+    // 長く続けるモードには、次のステージも星もない。
+    const cleared = session.cleared && !session.isLong;
+    forward.hidden = !cleared;
     forward.textContent = session.nextStage ? '次のステージへ' : 'ステージ1から';
-    button('continue').classList.toggle('primary', !session.cleared);
+    button('continue').classList.toggle('primary', !cleared);
     const stars = text('stars');
-    stars.hidden = !session.cleared;
-    text('star-rule').textContent = session.cleared ? STAR_RULE : '';
-    if (session.cleared) {
+    stars.hidden = !cleared;
+    text('star-rule').textContent = cleared ? STAR_RULE : '';
+    if (cleared) {
       const count = starsOf(session.castleHp);
       stars.textContent = starMarks(count);
       stars.setAttribute('aria-label', `星${count}（3つまで）`);
     }
-    text('record').textContent = session.cleared ? recordMessage(session.castleHp, records.latest) : '';
+    text('record').textContent = phase !== 'result' ? '' : session.isLong
+      ? wavesMessage(session.waveNumber - (won ? 0 : 1), waves.latest) : cleared ? recordMessage(session.castleHp, records.latest) : '';
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };
 
@@ -237,8 +242,8 @@ export function mountPanel(
     show(message);
     passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), STAGE_MESSAGE_MS);
   };
-  const map = mountStageMap(session, progress, {
-    opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), list: text('map-list'), body: text('map-body'),
+  const map = mountStageMap(session, progress, long, {
+    opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), list: text('map-list'), body: text('map-body'), longBox: text('map-long'),
     confirm: text('map-confirm'),
     onClose: () => guard.phaseChanged(performance.now()),
     onGuide,

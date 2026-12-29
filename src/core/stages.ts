@@ -1,9 +1,10 @@
 import type { Wave } from './battle';
 import { INITIAL_GOLD } from './game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellIndex, type Cell, type Field } from './grid';
+import { LONG_WAVES } from './longWaves';
 import { WAVES, createWave, strongerWaves } from './waves';
 
-export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center' | 'lane' | 'sprout';
+export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center' | 'lane' | 'sprout' | 'long';
 
 export interface Stage {
   readonly id: StageId;
@@ -142,5 +143,15 @@ export const STAGES: readonly Stage[] = [
     waves: strongerWaves([80, 85, 90, 100, 110], { kind: 'mole', hp: 6000 }, true),
   },
 ];
+
+/** 長く続けるモード。順に進む庭とは別に選び、途中の状態も別に残す。 */
+export const LONG_STAGE: Stage = {
+  id: 'long', name: '長い守り', hint: `広い庭で、全${LONG_WAVES.length}Waveを守り切る`, gold: INITIAL_GOLD, field: OPEN_FIELD, waves: LONG_WAVES,
+};
+
+/** 名前から庭を探す。順に進む庭と、長く続けるモードのどちらも含む。 */
+export function findStage(id: unknown): Stage | null {
+  return [...STAGES, LONG_STAGE].find((stage) => stage.id === id) ?? null;
+}
 
 export const DEFAULT_STAGE = STAGES.find(({ id }) => id === 'open')!;
