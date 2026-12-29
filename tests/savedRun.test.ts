@@ -210,6 +210,41 @@ describe('増やした報酬と途中の状態（#8）', () => {
   });
 });
 
+describe('issue #8 レビューの指摘', () => {
+  it('P2-1: 増やした強化が、上限を超えるか半端な値の記録は使わない。前からある強化は上限を超えていても使う', () => {
+    const saved = structuredClone(second().savedRun!);
+    const restore = (stats: object) => restoreRun({ ...saved, progress: { ...saved.progress, stats: { ...saved.progress.stats, ...stats } } });
+    for (const stats of [{ cannonDamage: 18 }, { cannonDamage: 22 }, { frostDuration: 239 }, { frostDuration: 300 }]) {
+      expect(restore(stats), JSON.stringify(stats)).toBeNull();
+    }
+    for (const stats of [{ cannonDamage: 19 }, { frostDuration: 240 }, { archerDamage: 22 }]) {
+      expect(restore(stats)?.progress.stats, JSON.stringify(stats)).toMatchObject(stats);
+    }
+  });
+
+  it('P2-2: 同じ番号と配置でも、温室が傷ついたかで候補が変わる。どちらも開き直して同じ順に出る', () => {
+    const play = (meteor: boolean) => {
+      const session = open(STAGES[1], 3);
+      session.setTool('archer');
+      for (const cell of [at(4, 6), at(4, 9), at(5, 9)]) session.tapCell(cell);
+      session.setTool('wall');
+      session.traceCells(row(9, 0, 3));
+      session.startBattle();
+      while (session.phase === 'battle') {
+        if (meteor && session.battle!.tick === 480) {
+          session.toggleAim('meteor');
+          session.tapCell(at(4, 6));
+        }
+        session.tickBattle();
+      }
+      expect(reopen(session).offers).toEqual(session.offers);
+      return [session.castleHp, session.offers];
+    };
+    expect(play(false)).toEqual([6, ['archer-range', 'castle-repair', 'cannon-damage']]);
+    expect(play(true)).toEqual([20, ['archer-range', 'cannon-damage', 'magic']]);
+  });
+});
+
 describe('報酬選びの記録の検証', () => {
   it('再レビューP2-3: 撃破数と撃破金がWaveの敵と合わなければ使わない', () => {
     const session = open();
