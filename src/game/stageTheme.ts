@@ -1,7 +1,7 @@
 import type { StageId } from '../core/stages';
 
 /** 庭に散らす、切り抜いた紙の形。 */
-export type Scrap = 'petal' | 'leaf' | 'maple' | 'star' | 'drop' | 'heart';
+export type Scrap = 'petal' | 'leaf' | 'maple' | 'star' | 'drop' | 'heart' | 'snow' | 'sprout';
 
 /** 背景の色と飾り。道、壁、敵の見分けやすさを保つため、変えるのは地面と飾りだけにする。 */
 export interface StageTheme {
@@ -49,5 +49,15 @@ export const STAGE_THEME: Readonly<Record<StageId, StageTheme>> = {
   center: {
     outside: '#c9768a', sheets: ['#f3d5d8', '#eac3c9', '#e0b1ba'], scrap: { shape: 'heart', color: '#d995a4' },
     bushes: ['#a9546c', '#8c4159'], flowers: ['#fff0c2', '#ffffff', '#f7a3b2'], grid: 'rgba(130, 55, 75, 0.3)',
+  },
+  // 雪の積もった、灰色がかった白い庭。道の白い縁が見えるように、真っ白にはしない。
+  lane: {
+    outside: '#8b9aa3', sheets: ['#e3e7e6', '#d5dbdb', '#c6cecf'], scrap: { shape: 'snow', color: '#f8fbfb' },
+    bushes: ['#5e7f78', '#486760'], flowers: ['#d9534f', '#ffffff', '#f2c4c4'], grid: 'rgba(60, 75, 85, 0.3)',
+  },
+  // 芽の出始めた、黄緑がかった黄色の庭。
+  sprout: {
+    outside: '#b5aa45', sheets: ['#eeeaa0', '#e2dd84', '#d4ce69'], scrap: { shape: 'sprout', color: '#9db548' },
+    bushes: ['#8a9a35', '#6d7d2a'], flowers: ['#ffffff', '#ff9f6b', '#fff3a8'], grid: 'rgba(100, 95, 25, 0.3)',
   },
 };

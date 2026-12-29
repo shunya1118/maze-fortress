@@ -50,15 +50,18 @@ const GROUPS: readonly (readonly Group[])[] = [
 export const WAVES: readonly Wave[] = GROUPS.map((groups) => createWave(...groups));
 
 /**
- * 後のステージの敵。数と順番はそのままに、ボス以外のHPを percent %にして、ボスを差し替える。
+ * 後のステージの敵。数と順番はそのままに、ボス以外のHPを percent %にして、ボスを差し替える。percent はWaveごとに分けてもよい。
  * shamans が true なら、Wave 3と4に回復する敵を2体ずつ加える。
  */
-export function strongerWaves(percent: number, boss: Pick<Spawn, 'kind' | 'hp'>, shamans = false): readonly Wave[] {
+export function strongerWaves(
+  percent: number | readonly number[], boss: Pick<Spawn, 'kind' | 'hp'>, shamans = false,
+): readonly Wave[] {
+  const percentOf = (index: number) => (typeof percent === 'number' ? percent : percent[index]!);
   return GROUPS.map((groups, index) => createWave(...(shamans ? withShamans(groups, SHAMAN_HP[index]) : groups).map((group) => (
     ENEMIES[group.kind].boss
       ? { ...group, ...boss }
       // 画面に出す数字なので、5の倍数にそろえる。
-      : { ...group, hp: Math.round((group.hp * percent) / 500) * 5 }))));
+      : { ...group, hp: Math.round((group.hp * percentOf(index)) / 500) * 5 }))));
 }
 
 /** 回復する敵の、割合を掛ける前のHP。ないWaveには出ない。 */

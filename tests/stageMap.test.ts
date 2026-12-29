@@ -37,16 +37,41 @@ describe('選べる庭', () => {
     expect(openIds('1:open')).toEqual(['small', 'open']);
     expect(openIds('1:beds')).toEqual(['small', 'open', 'rocks', 'beds']);
     expect(openIds('1:center')).toHaveLength(6);
+    expect(openIds('1:sprout')).toHaveLength(8);
   });
 
   it('2周目以降は、どこまで進んでいてもすべて開く', () => {
-    for (const value of ['2:small', '2:rocks', '7:open']) expect(openIds(value), value).toHaveLength(6);
+    for (const value of ['2:small', '2:rocks', '7:open']) expect(openIds(value), value).toHaveLength(8);
+  });
+
+  it('庭が6つの頃に最後までクリアした人は、新しい庭を選べる。クリア済みにはせず、次の庭として示す', () => {
+    const best = { small: 20, open: 18, rocks: 12, beds: 12, uturn: 9, center: 4 };
+    // 記録を残す前にクリアした人と、2周目の途中の人も同じ。
+    for (const [value, hp] of [['2:small', best], ['2:small', {}], ['2:beds', best], ['3:open', {}]] as const) {
+      const rows = stageProgress(memory(value).saved.reached, (id) => (hp as Partial<Record<StageId, number>>)[id] ?? null, begin());
+      expect(rows.map(({ cleared }) => cleared), value).toEqual([true, true, true, true, true, true, false, false]);
+      expect(rows.find(({ open, cleared }) => open && !cleared)?.stage.id).toBe('lane');
+    }
+  });
+
+  it('2周目に入っている人が新しい庭をクリアすると、その次まで進み、開き直しても残る', () => {
+    const { local, saved } = memory('2:small');
+    expect(saved.load().id).toBe('small');
+    const session = winning('center');
+    saved.follow(session);
+    session.selectStage(stageOf('lane'));
+    const next = winning('lane');
+    saved.follow(next);
+    next.toggleSpeed();
+    expect(local.value).toBe('2:sprout');
+    const rows = stageProgress(memory(local.value).saved.reached, () => null, begin());
+    expect(rows.map(({ cleared }) => cleared)).toEqual([true, true, true, true, true, true, true, false]);
   });
 
   it('進んだステージが残っていなくても、庭ごとの記録があれば次の庭まで開く', () => {
     expect(openIds(null, { small: 12, open: 3 })).toEqual(['small', 'open', 'rocks']);
     expect(openIds('1:unknown', { small: 12 })).toEqual(['small', 'open']);
-    expect(openIds(null, { center: 1 })).toHaveLength(6);
+    expect(openIds(null, { center: 1 })).toHaveLength(7);
   });
 
   it('決着の画面では、保存できなくても、今クリアした庭の次が開く', () => {
@@ -65,21 +90,22 @@ describe('選べる庭', () => {
       const rows = stageProgress(memory(value).saved.reached, (id) => best[id] ?? null, begin());
       return [rows.map(progressLabel), rows.findIndex(({ open, cleared }) => open && !cleared)];
     };
-    expect(labels('1:open', { rocks: 12 })).toEqual([['クリア済み', 'クリア済み', 'HP 12/20', 'まだクリアなし', '前の庭をクリア', '前の庭をクリア'], 3]);
-    expect(labels(null, { center: 5 })).toEqual([[...Array<string>(5).fill('クリア済み'), 'HP 5/20'], -1]);
+    expect(labels('1:open', { rocks: 12 })).toEqual([['クリア済み', 'クリア済み', 'HP 12/20', 'まだクリアなし', ...Array<string>(4).fill('前の庭をクリア')], 3]);
+    expect(labels(null, { center: 5 })).toEqual([[...Array<string>(5).fill('クリア済み'), 'HP 5/20', 'まだクリアなし', '前の庭をクリア'], 6]);
+    expect(labels(null, { sprout: 5 })).toEqual([[...Array<string>(7).fill('クリア済み'), 'HP 5/20'], -1]);
   });
 
   it('URLで指定した庭は開くだけで、それより前の庭をクリア済みにはしない', () => {
     for (const session of [begin('rocks'), winning('rocks')]) {
       const rows = stageProgress(memory(null).saved.reached, () => null, session);
-      expect(rows.map(({ cleared }) => cleared)).toEqual([false, false, session.cleared, false, false, false]);
+      expect(rows.map(({ cleared }) => cleared)).toEqual([false, false, session.cleared, false, false, false, false, false]);
       expect(rows.filter(({ open }) => open)).toHaveLength(session.cleared ? 4 : 3);
     }
   });
 
   it('クリア済みと最高を分けて出す', () => {
     const rows = stageProgress(memory('1:rocks').saved.reached, (id) => (id === 'small' ? 18 : null), begin());
-    expect(rows.map(progressLabel)).toEqual(['HP 18/20', 'クリア済み', 'まだクリアなし', '前の庭をクリア', '前の庭をクリア', '前の庭をクリア']);
+    expect(rows.map(progressLabel)).toEqual(['HP 18/20', 'クリア済み', 'まだクリアなし', ...Array<string>(5).fill('前の庭をクリア')]);
   });
 });
 

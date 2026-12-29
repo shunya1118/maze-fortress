@@ -3,7 +3,7 @@ import { INITIAL_GOLD } from './game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellIndex, type Cell, type Field } from './grid';
 import { WAVES, createWave, strongerWaves } from './waves';
 
-export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center';
+export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center' | 'lane' | 'sprout';
 
 export interface Stage {
   readonly id: StageId;
@@ -108,6 +108,38 @@ export const STAGES: readonly Stage[] = [
     ]),
     // 道が短いので、HPの上げ幅は前の庭より小さくする。
     waves: strongerWaves(110, { kind: 'mole', hp: 5000 }, true),
+  },
+  {
+    id: 'lane', name: '細道の庭', hint: '2マス幅の道の、片側だけに置ける', gold: INITIAL_GOLD,
+    field: parseField([
+      '.E########',
+      '..########',
+      '..........',
+      '..........',
+      '########..',
+      '..........',
+      '..........',
+      '..########',
+      '..........',
+      '..........',
+      '########..',
+      '..........',
+      '..........',
+      '..########',
+      '..........',
+      '........C.',
+    ]),
+    waves: strongerWaves(110, { kind: 'boar', hp: 8000 }, true),
+  },
+  {
+    id: 'sprout', name: '芽吹きの庭', hint: '少ない資金で、最初の守りを決める', gold: 120,
+    field: parseField([
+      '.E........',
+      ...Array<string>(14).fill('..........'),
+      '........C.',
+    ]),
+    // 資金の差は最後まで残るので、初めは弱くし、増えた資金に合わせて強くする。
+    waves: strongerWaves([80, 85, 90, 100, 110], { kind: 'mole', hp: 6000 }, true),
   },
 ];
 
