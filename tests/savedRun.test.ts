@@ -257,6 +257,12 @@ describe('途中の状態の書き込み', () => {
         log.push('write');
         value = structuredClone(entry);
       },
+      clear: async () => {
+        await gate;
+        if (broken) throw new Error('消せない');
+        log.push('clear');
+        value = undefined;
+      },
     };
     return {
       store, log, started, value: () => (value as StoredRun | undefined)?.run, break: (on: boolean) => { broken = on; },

@@ -13,6 +13,8 @@ export interface StageMap {
   open(): void;
   /** 起動して、続きがないときに開く。note は伝えること。 */
   openAtStart(note?: string): void;
+  /** 遊び方の案内を始める。途中の状態が消えるときは確かめる。 */
+  startGuide(): void;
 }
 
 const NOTE = '遊ぶ庭を選びます。HPは、クリアしたときの最高です';
@@ -170,11 +172,12 @@ export function mountStageMap(
   close.addEventListener('click', () => self.setOpen(false));
   stay!.addEventListener('click', () => ask(null));
   leave!.addEventListener('click', () => { if (chosen) begin(chosen); });
-  guide.addEventListener('click', () => {
+  const startGuide = () => {
     const choice = { stage: TUTORIAL_STAGE, guided: true };
     if (session.inProgress) ask(choice);
     else begin(choice);
-  });
+  };
+  guide.addEventListener('click', startGuide);
   confirm.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     event.stopPropagation();
@@ -204,5 +207,6 @@ export function mountStageMap(
       note.textContent = message;
       note.classList.add('rejected');
     },
+    startGuide,
   };
 }

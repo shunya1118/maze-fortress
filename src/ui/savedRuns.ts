@@ -10,10 +10,11 @@ export interface StoredRun {
   readonly run: SavedRun | null;
 }
 
-/** 途中の状態を1件だけ置く場所。失敗を知らせた書き込みを、後から反映してはいけない。 */
+/** 途中の状態を1件だけ置く場所。失敗を知らせた書き込みを、後から反映してはいけない。clear は、一度も遊んでいない状態に戻す。 */
 export interface RunStore {
   read(): Promise<unknown>;
   write(entry: StoredRun): Promise<void>;
+  clear(): Promise<void>;
 }
 
 export type LoadedRun =
@@ -64,6 +65,29 @@ export class SavedRuns {
       this.#latest = { lap: lap(), run: session.savedRun };
       this.#working = this.#save(this.#latest, onFailure);
     });
+  }
+
+  /** 残した状態を消す。待っている書き込みはやめる。順番が来ないまま時間が過ぎたら失敗とし、後から消さない。 */
+  async clear(): Promise<void> {
+    this.#latest = null;
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waiting = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error('順番が来ません'));
+      }, WAIT_MS);
+    });
+    const work = this.#turn(async () => {
+      if (expired) return;
+      clearTimeout(timer);
+      await this.#store.clear();
+    });
+    try {
+      await Promise.race([work, waiting]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** 今までの変化を書き終えるまで待つ。 */

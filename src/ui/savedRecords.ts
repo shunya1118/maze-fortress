@@ -3,7 +3,7 @@ import type { GameSession } from '../core/session';
 import type { StageId } from '../core/stages';
 
 /** 庭ごとに分けて残す。1つが壊れても、別のタブが別の庭を書いても、ほかの庭の記録に影響しない。 */
-const KEY = 'maze-fortress.best.';
+export const RECORD_KEY = 'maze-fortress.best.';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -62,7 +62,7 @@ export class SavedRecords {
       const stored = this.#readTwice(id);
       previous = Math.max(previous, stored);
       const best = Math.max(hp, previous);
-      if (best > stored) this.#store().setItem(KEY + id, String(best));
+      if (best > stored) this.#store().setItem(RECORD_KEY + id, String(best));
       saved = true;
     } catch {
       // 今の記録を確かめられないときは、低い値で上書きしないように書かない。
@@ -82,7 +82,7 @@ export class SavedRecords {
 
   /** 記録がない、壊れているときは0。読み取り自体の失敗は例外のまま返し、「記録なし」と区別する。 */
   #read(id: StageId): number {
-    const value = this.#store().getItem(KEY + id) ?? '';
+    const value = this.#store().getItem(RECORD_KEY + id) ?? '';
     const hp = /^[1-9]\d*$/.test(value) ? Number(value) : 0;
     return hp <= CASTLE_MAX_HP ? hp : 0;
   }

@@ -28,6 +28,10 @@ export class RunDatabase implements RunStore {
     return this.#request('readwrite', (table) => { table.put(entry, KEY); });
   }
 
+  clear(): Promise<void> {
+    return this.#request('readwrite', (table) => { table.delete(KEY); });
+  }
+
   /** 裏に回っている間に接続が切れることがあるので、失敗したら1回だけつなぎ直す。 */
   async #request<T>(mode: IDBTransactionMode, start: (table: IDBObjectStore, done: (result: T) => void) => void): Promise<T> {
     try {

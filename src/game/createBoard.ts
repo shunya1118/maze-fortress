@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import type { GameSession } from '../core/session';
 import type { BoardCover } from '../ui/boardCover';
+import type { MotionSetting } from '../ui/motionSetting';
 import type { Tutorial } from '../ui/tutorial';
 import { BoardScene } from './BoardScene';
 
@@ -14,7 +15,9 @@ function measure(container: HTMLElement) {
   };
 }
 
-export function createBoard(container: HTMLElement, session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>): Phaser.Game {
+export function createBoard(
+  container: HTMLElement, session: GameSession, cover: BoardCover, tutorial: Pick<Tutorial, 'mark'>, motion: Pick<MotionSetting, 'reduced'>,
+): Phaser.Game {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: container,
@@ -22,7 +25,7 @@ export function createBoard(container: HTMLElement, session: GameSession, cover:
     banner: false,
     audio: { noAudio: true },
     scale: { mode: Phaser.Scale.NONE, ...measure(container) },
-    scene: new BoardScene(session, cover, tutorial),
+    scene: new BoardScene(session, cover, tutorial, motion),
   });
 
   // 画面回転、ウィンドウ変更、アドレスバーの伸縮で盤面領域が変わるたびに合わせ直す。

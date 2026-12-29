@@ -100,6 +100,7 @@
         <div class="sheet-head">
           <h2 id="map-title">庭のマップ</h2>
           <button type="button" id="map-guide">遊び方</button>
+          <button type="button" id="map-settings">設定</button>
           <button type="button" id="map-close">閉じる</button>
         </div>
         <p class="sheet-note"></p>
@@ -113,6 +114,49 @@
             <button type="button" class="primary">始める</button>
           </div>
         </div>
+        <section id="settings" class="sheet map" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+          <div class="sheet-head">
+            <h2 id="settings-title">設定</h2>
+            <button type="button" id="settings-close">戻る</button>
+          </div>
+          <div id="settings-body" class="settings-body">
+            <section class="setting">
+              <h3 id="motion-title">演出の動き</h3>
+              <div class="choices" role="group" aria-labelledby="motion-title">
+                <button type="button" data-motion-choice="system">端末に合わせる</button>
+                <button type="button" data-motion-choice="reduce">減らす</button>
+                <button type="button" data-motion-choice="full">減らさない</button>
+              </div>
+              <p>「減らす」にすると、魔法の揺れや飛び散り、敵の跳ねなどを止めます</p>
+              <p id="motion-note" class="warning" role="status"></p>
+            </section>
+            <section class="setting">
+              <h3>遊び方</h3>
+              <button type="button" id="settings-guide">案内をもう一度見る</button>
+              <p>最初の庭のWave 1から、1つずつ案内します</p>
+            </section>
+            <section class="setting">
+              <h3>進み具合と記録</h3>
+              <button type="button" id="erase">すべて消す</button>
+              <p id="erase-note" role="status"></p>
+            </section>
+            <section class="setting">
+              <h3>このゲームについて</h3>
+              <p>Maze Fortress　版 <span id="version"></span></p>
+              <details id="licenses">
+                <summary>使っているソフトウェアのライセンス</summary>
+                <pre></pre>
+              </details>
+            </section>
+          </div>
+          <div id="settings-confirm" class="map-confirm" role="alertdialog" aria-labelledby="settings-question" hidden>
+            <p id="settings-question">開いた庭、途中の状態、庭ごとの記録をすべて消して、最初の庭から始めます。元には戻せません。消しますか？</p>
+            <div class="map-answers">
+              <button type="button">やめる</button>
+              <button type="button" class="primary">消す</button>
+            </div>
+          </div>
+        </section>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
