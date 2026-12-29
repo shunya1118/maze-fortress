@@ -250,7 +250,8 @@ export function mountPanel(
     onClose: (launched) => {
       guard.phaseChanged(performance.now());
       // 開いた直後の案内は、マップに隠れている間に消えているので、もう一度出す。
-      if (launched) announce({ text: resumeMessage(session), rejected: false });
+      // 途中保存ができない警告は、庭の説明や再開の案内より優先する。
+      if (launched) announce(opening.rejected ? opening : { text: resumeMessage(session), rejected: false });
     },
     onGuide,
     onStay: () => { if (!session.inProgress) announce({ text: stageMessage(session), rejected: false }); },
