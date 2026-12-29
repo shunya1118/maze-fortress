@@ -67,6 +67,51 @@ body {
   border-left: 1px solid #d9c48f;
 }
 
+/* 中の数値が、囲みのないときと同じ幅に分かれるようにする。伸びる割合は、見えている数値の数。 */
+.hud-middle {
+  position: relative;
+  display: flex;
+  flex: 3 1 auto;
+}
+
+#app[data-phase='build'] .hud-middle {
+  flex-grow: 4;
+}
+
+.hud-middle + .stat {
+  border-left: 1px solid #d9c48f;
+}
+
+/* 選んだ敵の名前と数値。数値の場所に重ね、温室のHPとMPは隠さず、位置も動かさない。 */
+.watch {
+  position: absolute;
+  inset: -4px 0;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  background: var(--card);
+  border: 2px solid #1d5fa8;
+  border-radius: 8px;
+}
+
+.watch canvas {
+  display: block;
+}
+
+.watch p {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.watch small {
+  display: block;
+  font-size: 11px;
+}
+
 .stat-label {
   font-size: 11px;
   white-space: nowrap;
@@ -717,6 +762,18 @@ body {
   white-space: nowrap;
 }
 
+/* 操作パネルの余白まで使って2行にする。場所を取る高さは1行のときと同じにして、盤面の大きさを変えない。 */
+.message.detail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  margin: -5px 0 1px;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: normal;
+}
+
 .message.rejected {
   color: #a02f1c;
 }
@@ -1059,6 +1116,19 @@ button:disabled {
 @media (max-width: 374px) {
   .stat {
     padding: 0 2px;
+  }
+
+  /* 5桁のHPのボスも収める。どの敵かは、名前と盤面の輪で分かる。 */
+  .watch > span {
+    display: none;
+  }
+
+  .watch p {
+    font-size: 12px;
+  }
+
+  .watch small {
+    font-size: 10px;
   }
 
   .stat-value {

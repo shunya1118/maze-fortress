@@ -1,4 +1,6 @@
-import { ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, type EnemyKind, type Wave } from '../core/battle';
+import {
+  ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, enemySpeed, enemyStatuses, type BattleState, type Enemy, type EnemyKind, type EnemyStatus, type Wave,
+} from '../core/battle';
 
 export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
   boar: '鍋イノシシ', mole: 'モグラ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル',
@@ -60,3 +62,27 @@ export function describeEnemies({ spawns }: Wave): readonly EnemyInfo[] {
 /** 速さの文。例：速い（毎秒1.6マス）。 */
 export const describePace = ({ pace, speed, chargeSpeed }: EnemyInfo): string =>
   `${pace}（毎秒${speed}マス${chargeSpeed === undefined ? '' : `、突進中は${chargeSpeed}`}）`;
+
+const STATUS_NAME: Readonly<Record<EnemyStatus, string>> = { frozen: '凍結中', chilled: '減速中', charging: '突進中', burrowed: '潜行中' };
+
+/** 防衛中に選んだ敵の、今の様子。 */
+export interface WatchedEnemy {
+  readonly kind: EnemyKind;
+  readonly name: string;
+  readonly hp: number;
+  readonly maxHp: number;
+  /** 1秒に進むマス。凍結、減速、突進を含めた今の速さ。 */
+  readonly speed: number;
+  readonly damage: number;
+  readonly statuses: readonly string[];
+  /** 建設中の「次の敵」と同じ文。 */
+  readonly feature: string;
+}
+
+export function describeWatched(battle: BattleState, enemy: Enemy): WatchedEnemy {
+  const { kind, hp: maxHp } = battle.wave.spawns[enemy.id]!;
+  return {
+    kind, name: ENEMY_NAME[kind], hp: enemy.hp, maxHp, speed: cellsPerSecond(enemySpeed(battle, enemy)), damage: ENEMIES[kind].damage,
+    statuses: enemyStatuses(battle, enemy).map((status) => STATUS_NAME[status]), feature: NOTES[kind].feature,
+  };
+}

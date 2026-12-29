@@ -22,6 +22,8 @@ export interface PointerInput {
   readonly inView: boolean;
   /** 配置を変えられ、なぞって続けて操作できる場面か。防衛中は false で、押したマスのタップだけを受け付ける。 */
   readonly tracing: boolean;
+  /** 防衛中に、押した位置にいた敵の番号。押したときだけ調べる。 */
+  readonly enemy?: number | null;
   /** 入力を受け取った時刻（ミリ秒）。 */
   readonly time: number;
 }
@@ -64,6 +66,11 @@ export class TapGesture {
   upgraded(cells: readonly Cell[], now: number): void {
     if (cells.length === 0) this.#upgraded.clear();
     for (const cell of cells) this.#upgraded.set(cellIndex(cell), now);
+  }
+
+  /** 押している間の、押した位置にいた敵。いなければ null。 */
+  get pressedEnemy(): number | null {
+    return this.#press?.enemy ?? null;
   }
 
   /** 盤面が画面の中で動いていたら、押していた分を取り消す。指を動かさなくても、別のマスを指すようになるため。 */
@@ -144,6 +151,8 @@ function insideOrNull({ field, cell }: PointerInput): readonly Cell[] | null {
 }
 
 function targetCells(press: PointerInput, input: PointerInput): readonly Cell[] | null {
+  // 動く敵を押した指は、隣のマスへずれやすい。マスの区切りではなく、動かした距離で決める。
+  if (typeof press.enemy === 'number') return input.inView && movedDistance(press, input) < TRACE_DISTANCE ? [press.cell] : null;
   // 盤外にはマスの区切りがないので、盤外どうしは同じ場所とみなす。
   if (!isInside(input.field, press.cell)) return isInside(input.field, input.cell) ? null : [input.cell];
   // 端のマスとみなすより先に確かめる。小さい画面では、操作パネルも端から1マス以内に入る。
@@ -151,8 +160,11 @@ function targetCells(press: PointerInput, input: PointerInput): readonly Cell[] 
   if (!input.tracing) return sameCell(press.cell, input.cell) ? [press.cell] : null;
   const cell = nearestCell(input);
   if (!cell) return null;
-  const distance = Math.hypot(input.position.x - press.position.x, input.position.y - press.position.y);
-  return sameCell(press.cell, cell) || distance < TRACE_DISTANCE ? [press.cell] : lineCells(press.cell, cell);
+  return sameCell(press.cell, cell) || movedDistance(press, input) < TRACE_DISTANCE ? [press.cell] : lineCells(press.cell, cell);
+}
+
+function movedDistance({ position: from }: PointerInput, { position: to }: PointerInput): number {
+  return Math.hypot(to.x - from.x, to.y - from.y);
 }
 
 /** 指している位置に最も近いマス。盤面から離れすぎていれば null。 */

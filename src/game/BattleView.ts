@@ -9,7 +9,7 @@ import type { BattleUpdate } from '../core/session';
 import { cellCenter, type BoardLayout, type Point } from './boardLayout';
 import { ENEMY_LOOKS, ENEMY_SCALE, drawEnemy, enemySize, type EnemyLook } from './enemyArt';
 import { UNIT } from './paper';
-import { BAR, PushBack, drawOrder, facesLeft, gait, shownBars } from './enemyView';
+import { BAR, PushBack, drawOrder, facesLeft, gait, nearestEnemy, shownBars } from './enemyView';
 import { SPELL_PIECES, drawSpellPiece, type SpellPiece } from './spellArt';
 import { SPELL_MS, fallMs, spellFrame, windTrail } from './spellEffect';
 
@@ -28,6 +28,10 @@ export const SPELL_COLOR: Readonly<Record<SpellKind, { fill: number; line: numbe
   blizzard: { fill: 0x9fdcff, line: 0x2a6fb5 },
   tornado: { fill: 0xc4f0d8, line: 0x1f7a55 },
 };
+/** 様子を見ている敵を囲む輪の色。選んだ施設の枠と同じ。 */
+export const WATCH_COLOR = 0x1d5fa8;
+/** 敵を指で押せる、絵の中心からの距離。大きい方を使う。 */
+const REACH = { cells: 1, pixels: 24 };
 export const BOSS_MARK_COLOR = 0xe0001b;
 /** 潜っていて何も当たらない間の、ボスの印とHPバーの色。 */
 export const BURROWED_COLOR = 0x9c8f86;
@@ -197,10 +201,11 @@ export class BattleView {
    * fraction は次の刻みまでの進み具合。刻みの間も敵を滑らかに動かす。
    * slide が false なら、押し戻された敵を滑らせずに、計算と同じ位置へすぐに出す。
    * aiming は魔法の目標を選んでいるか。ボスの絵は中心より上にあるので、当たる位置の印を出す。
+   * watched は様子を見ている敵の番号。重なっていても分かるように、手前に出して輪で囲む。
    */
   draw(
     layout: BoardLayout, battle: BattleState, fraction: number, elapsedMs: number, bob: boolean,
-    { slide, aiming }: { readonly slide: boolean; readonly aiming: boolean },
+    { slide, aiming, watched = null }: { readonly slide: boolean; readonly aiming: boolean; readonly watched?: number | null },
   ): void {
     this.#effects.clear();
     this.#gauges.clear();
@@ -231,8 +236,10 @@ export class BattleView {
     }));
     for (let rank = order.length - 1; rank >= 0; rank--) {
       const enemy = order[rank]!;
-      this.#drawEnemy(layout, battle, enemy, rank, places.get(enemy.id)!, bars.has(enemy.id), slide && !aiming);
+      // 見ている敵は、先頭の敵（rank 0）よりも手前に出す。
+      this.#drawEnemy(layout, battle, enemy, enemy.id === watched ? -1 : rank, places.get(enemy.id)!, bars.has(enemy.id), slide && !aiming);
     }
+    if (watched !== null) this.#drawWatched(layout, battle, watched);
 
     if (aiming) this.#drawBossMarks(layout, battle, fraction);
 
@@ -255,6 +262,31 @@ export class BattleView {
     this.#drawFallen(layout, elapsedMs, bob);
     this.#spells = this.#spells.filter((spell) => (spell.age += elapsedMs) < SPELL_MS[spell.kind]);
     this.#drawSpells(layout, bob, aiming);
+  }
+
+  /** 押した位置にいる敵の番号。今見えている絵の場所で決める。position はマスの大きさを1とした、盤面の左上からの位置。 */
+  enemyAt({ enemies, path }: BattleState, position: Point): number | null {
+    const shown = drawOrder(enemies).flatMap(({ id }) => {
+      const look = this.#last.get(id);
+      if (!look) return [];
+      const { x, y } = positionOnPath(path, look.progress);
+      return [{ id, x: x + 0.5, y: y + 0.5 - look.rise }];
+    });
+    return nearestEnemy(shown, position, Math.max(REACH.cells, REACH.pixels / this.#cellSize))?.id ?? null;
+  }
+
+  /** 見ている敵を囲む輪。ほかの敵を塗りつぶさないように、線だけにする。 */
+  #drawWatched(layout: BoardLayout, { path, wave }: BattleState, id: number): void {
+    const look = this.#last.get(id);
+    if (!look) return;
+    const s = layout.cellSize;
+    const { kind } = wave.spawns[id]!;
+    const { x, y } = cellCenter(layout, positionOnPath(path, look.progress));
+    // 歩くときの跳ねには合わせず、輪を揺らさない。
+    const center = y - footRise(kind) * s;
+    const radius = s * 0.62 * ENEMY_SCALE[kind];
+    this.#gauges.lineStyle(s * 0.16, 0xffffff, 0.95).strokeCircle(x, center, radius);
+    this.#gauges.lineStyle(s * 0.09, WATCH_COLOR, 1).strokeCircle(x, center, radius);
   }
 
   /** いなくなった敵の絵を片付ける。倒した敵なら、消える動きに回す。 */

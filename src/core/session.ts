@@ -1,6 +1,6 @@
 import {
-  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, effectRange, isBurrowed, isCharging, stepBattle,
-  type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Heal, type Shot, type SpellKind,
+  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, effectRange, enemyStatuses, isBurrowed, isCharging, stepBattle,
+  type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Enemy, type Heal, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
 import { addCount, isSpecialWall, type FacilityKind } from './facility';
@@ -35,8 +35,10 @@ export type SessionEvent =
   | { readonly type: 'battle' }
   /** 停止・倍速・魔法の選択。 */
   | { readonly type: 'control' }
-  /** 防衛中に、範囲を見る施設を選んだ、替えた、やめた。 */
+  /** 防衛中に、範囲を見る施設か、様子を見る敵を選んだ、替えた、やめた。 */
   | { readonly type: 'inspect' }
+  /** 様子を見ている敵の、HPか状態だけが変わった。 */
+  | { readonly type: 'watch' }
   | { readonly type: 'cast'; readonly kind: SpellKind; readonly cell: Cell | null; readonly result: CastResult }
   /** MPの数値だけが変わった。 */
   | { readonly type: 'mana' };
@@ -67,6 +69,8 @@ export class GameSession {
   #speed: Speed = 1;
   #aiming: SpellKind | null = null;
   #inspected: Cell | null = null;
+  /** 様子を見ている敵の番号。#inspected とは、どちらか一方だけを持つ。 */
+  #watched: number | null = null;
   #stage: Stage;
   readonly #clock = new FixedStepClock();
   readonly #listeners = new Set<(event: SessionEvent) => void>();
@@ -233,6 +237,11 @@ export class GameSession {
     return this.#inspected;
   }
 
+  /** 防衛中に様子を見ている敵の、今の状態。倒れるか温室に着くとなくなる。見ていなければ null。 */
+  get watched(): Enemy | null {
+    return this.#battle?.enemies.find(({ id }) => id === this.#watched) ?? null;
+  }
+
   /** 次の刻みまでの進み具合。描画の補間に使う。 */
   get fraction(): number {
     return this.phase === 'battle' ? this.#clock.fraction : 0;
@@ -248,11 +257,26 @@ export class GameSession {
     return this.#evaluate(this.#cellsAction(cells));
   }
 
-  /** 盤面のタップ。魔法の目標を選んでいるときは、そこへ使う。防衛中のほかのときは、施設の範囲を見る。 */
+  /** 盤面のタップ。魔法の目標を選んでいるときは、そこへ使う。防衛中のほかのときは、施設の範囲を見る。敵を押したときは tapEnemy を使う。 */
   tapCell(cell: Cell): void {
     if (this.#aiming) this.#castAt(this.#aiming, cell);
     else if (this.#inspect(cell)) this.#emit({ type: 'inspect' });
     else this.dispatch(this.#cellsAction([cell]));
+  }
+
+  /** 防衛中に敵を押したとき。同じ敵ならやめる。押してから離すまでにいなくなった敵なら、何も変えない。 */
+  tapEnemy(id: number): void {
+    if (this.phase !== 'battle' || this.#aiming || !this.#battle?.enemies.some((enemy) => enemy.id === id)) return;
+    this.#watched = this.#watched === id ? null : id;
+    this.#inspected = null;
+    this.#emit({ type: 'inspect' });
+  }
+
+  /** そのマスに、範囲を見られる施設があるか。 */
+  hasRange(cell: Cell): boolean {
+    // 盤外の座標は、別のマスと同じ番号になることがある。
+    const kind = isInside(this.#state.field, cell) ? this.#state.facilities.get(cellIndex(cell)) : undefined;
+    return kind !== undefined && effectRange(kind, this.stats) !== null;
   }
 
   /** なぞったマスにまとめて建設、または撤去する。魔法には使わない。 */
@@ -359,8 +383,8 @@ export class GameSession {
       return;
     }
     this.#aiming = this.#aiming === kind ? null : kind;
-    // 魔法の範囲と紛れないように、施設の範囲は消す。
-    this.#inspected = null;
+    // 魔法の範囲や案内と紛れないように、見ていた施設と敵の表示は消す。
+    this.#stopInspecting();
     this.#emit({ type: 'control' });
   }
 
@@ -395,19 +419,25 @@ export class GameSession {
   /** 戦闘を1刻み進める。 */
   tickBattle(): void {
     const before = this.#battle;
-    const { charging, burrowed } = this;
+    const { charging, burrowed, watched } = this;
     if (!before || before.outcome !== 'fighting' || this.#paused || this.suspended) return;
     const after = stepBattle(before);
     this.#battle = after;
     if (after.outcome !== 'fighting') {
       this.#aiming = null;
-      this.#inspected = null;
+      this.#stopInspecting();
     }
+    const now = this.watched;
+    // 倒れるか温室に着いた敵は、もう見ない。
+    if (!now) this.#watched = null;
     if (after.kills !== before.kills || after.leaks !== before.leaks || after.outcome !== before.outcome
       || charging !== this.charging || burrowed !== this.burrowed) {
       this.#emit({ type: 'battle' });
-    } else if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) {
-      this.#emit({ type: 'mana' });
+      return;
+    }
+    if (Math.floor(after.mana / MANA_UNITS) !== Math.floor(before.mana / MANA_UNITS)) this.#emit({ type: 'mana' });
+    if (watched && now && (watched.hp !== now.hp || enemyStatuses(before, watched).join() !== enemyStatuses(after, now).join())) {
+      this.#emit({ type: 'watch' });
     }
   }
 
@@ -438,7 +468,7 @@ export class GameSession {
     this.#battle = battle;
     this.#paused = false;
     this.#aiming = null;
-    this.#inspected = null;
+    this.#stopInspecting();
     this.#clock.reset();
     this.#emit(event);
   }
@@ -453,15 +483,19 @@ export class GameSession {
     this.#emit({ type: 'cast', kind, cell, result });
   }
 
-  /** 範囲を見る施設を選び直す。同じ施設か、範囲のない所ならやめる。見るものもやめるものもなければ false。 */
+  #stopInspecting(): void {
+    this.#inspected = null;
+    this.#watched = null;
+  }
+
+  /** 範囲を見る施設を選び直す。同じ施設か、範囲のない所ならやめる。敵を見ていたら、それもやめる。見るものもやめるものもなければ false。 */
   #inspect(cell: Cell): boolean {
     if (this.phase !== 'battle') return false;
     const before = this.#inspected;
-    // 盤外の座標は、別のマスと同じ番号になることがある。
-    const kind = isInside(this.#state.field, cell) ? this.#state.facilities.get(cellIndex(cell)) : undefined;
-    const reaches = kind !== undefined && effectRange(kind, this.stats) !== null;
-    this.#inspected = reaches && !(before && sameCell(before, cell)) ? cell : null;
-    return before !== null || this.#inspected !== null;
+    const watching = this.#watched !== null;
+    this.#stopInspecting();
+    if (this.hasRange(cell) && !(before && sameCell(before, cell))) this.#inspected = cell;
+    return watching || before !== null || this.#inspected !== null;
   }
 
   /** 戦闘中は配置を固定する。 */

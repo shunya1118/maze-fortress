@@ -7,10 +7,11 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, watchedMessage, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
 } from './messages';
+import { describeWatched } from './enemyGuide';
 import { mountEnemySheet } from './enemySheet';
-import { facilityIcon, removeIcon, spellIcon, upgradeIcon } from './icons';
+import { enemyIcon, facilityIcon, removeIcon, spellIcon, upgradeIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
 import type { SavedRecords } from './savedRecords';
@@ -129,6 +130,7 @@ export function mountPanel(
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';
     renderRewards();
+    renderWatched();
     if (!battle) return;
     text('remaining').textContent = String(battle.wave.spawns.length - battle.kills - battle.leaks);
     button('pause').textContent = session.paused ? '再開' : '停止';
@@ -169,6 +171,23 @@ export function mountPanel(
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };
 
+  /** 選んだ敵の名前と数値。盤面を隠さないように、上部の、防衛中に使わない数値の場所に出す。 */
+  const watch = text('watch');
+  let watchedKind: string | null = null;
+  const renderWatched = () => {
+    const { battle, watched } = session;
+    watch.hidden = !battle || !watched;
+    if (!battle || !watched) return;
+    const { kind, name, hp, maxHp, speed, damage } = describeWatched(battle, watched);
+    if (kind !== watchedKind) {
+      watchedKind = kind;
+      watch.querySelector('span')!.replaceChildren(enemyIcon(kind, 32));
+      text('watch-name').textContent = name;
+    }
+    text('watch-hp').textContent = `${hp}/${maxHp}`;
+    text('watch-ability').textContent = `毎秒${speed}マス　温室へ${damage}ダメージ`;
+  };
+
   /** 候補が変わったときだけ作り直す。押している途中のボタンを消さないため。 */
   let shown = '';
   const renderRewards = () => {
@@ -191,7 +210,11 @@ export function mountPanel(
   let passing = 0;
   const show = ({ text: content, rejected }: Message) => {
     window.clearTimeout(passing);
-    message.textContent = content;
+    passing = 0;
+    // 同じ文を読み上げ直さない。
+    if (message.textContent !== content) message.textContent = content;
+    // 敵の特徴は長いので、同じ高さの中に2行で出す。
+    message.classList.toggle('detail', content === watchedMessage(session));
     message.classList.toggle('rejected', rejected);
   };
 
@@ -225,6 +248,12 @@ export function mountPanel(
   }
 
   session.subscribe((event) => {
+    if (event.type === 'watch') {
+      renderWatched();
+      // 魔法を使えない理由などは、時間が来るまで残す。
+      if (!passing) show({ text: currentMessage(session), rejected: false });
+      return;
+    }
     const phase = app.dataset.phase;
     render();
     if (app.dataset.phase !== phase) guard.phaseChanged(performance.now());

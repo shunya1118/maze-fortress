@@ -18,6 +18,7 @@
           <span class="stat-label">温室のHP</span>
           <span class="stat-value"><i class="heart" aria-hidden="true">♥</i><b id="castle-hp"></b></span>
         </div>
+        <div class="hud-middle">
         <button type="button" id="stages" class="stat" aria-expanded="false" aria-controls="map">
           <span class="stat-label" id="stage-name"></span>
           <span class="stat-value"><small>Wave</small><b id="wave"></b><small id="wave-total"></small></span>
@@ -37,6 +38,11 @@
         <div class="stat" data-phase="battle reward result">
           <span class="stat-label">残りの敵</span>
           <span class="stat-value"><b id="remaining"></b><small>体</small></span>
+        </div>
+        <div id="watch" class="watch" role="group" aria-label="選んだ敵" hidden>
+          <span></span>
+          <p><b id="watch-name"></b> <b>HP <span id="watch-hp"></span></b><small id="watch-ability"></small></p>
+        </div>
         </div>
         <div class="stat" data-phase="battle reward result">
           <span class="stat-label">MP</span>
