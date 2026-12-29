@@ -5,7 +5,7 @@ import { CASTLE_MAX_HP, ENEMIES, UNITS_PER_CELL, createBattle, type Defeat, type
 import { createGame } from '../src/core/game';
 import { BASE_STATS } from '../src/core/rewards';
 import { createWave } from '../src/core/waves';
-import { ARROW_FLIGHT_MS, BOSS_MARK_COLOR, BURROWED_COLOR, BattleView } from '../src/game/BattleView';
+import { ARROW_FLIGHT_MS, BOSS_MARK_COLOR, BURROWED_COLOR, BattleView, HEAL_COLOR, HEAL_MS } from '../src/game/BattleView';
 import { cellCenter, computeBoardLayout } from '../src/game/boardLayout';
 import { PUSH_BACK_MS } from '../src/game/enemyView';
 import { FALL_MS, SPELL_MS } from '../src/game/spellEffect';
@@ -32,6 +32,8 @@ function fakeScene() {
   /** 潜る前の土と、当たらない色で描いた印とHPバーの数。 */
   const soil = { count: 0 };
   const faded = { count: 0 };
+  /** 回復した敵から上がるハートの、縦の位置。 */
+  const hearts: number[] = [];
   const createGraphics = () => {
     let color = 0;
     let own = 0;
@@ -43,7 +45,7 @@ function fakeScene() {
       strokeCircle: () => graphics,
       fillEllipse: () => graphics,
       lineBetween: () => graphics,
-      fillTriangle: () => { shards.count++; return graphics; },
+      fillTriangle: (_x: number, y: number) => { if (color === HEAL_COLOR) hearts.push(y); else shards.count++; return graphics; },
       fillCircle: (_x: number, y: number) => {
         if (color === BOSS_MARK_COLOR) { marks.push(y); gaugeDepths.add(own); }
         if (color === 0x8a5a3c) soil.count++;
@@ -80,7 +82,7 @@ function fakeScene() {
   const scene = { textures: { createCanvas: () => {}, get: () => texture }, add: { graphics: createGraphics, image } };
   /** 今見えている絵。 */
   const visible = () => sprites.filter(({ alive }) => alive);
-  return { scene: scene as unknown as Phaser.Scene, bars, gaugeDepths, depths, shown, marks, sprites, shards, soil, faded, visible };
+  return { scene: scene as unknown as Phaser.Scene, bars, gaugeDepths, depths, shown, marks, sprites, shards, soil, faded, hearts, visible };
 }
 
 /** 絵を描く命令を受け流す。 */
@@ -289,6 +291,31 @@ describe('潜るボスの見た目（モグラ）', () => {
   });
 });
 
+describe('回復の表示（カエル）', () => {
+  it.each([true, false])('回復した敵の数だけハートを出し、時間が過ぎると消す。動きを減らすと上がらない（動き %s）', (moving) => {
+    const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
+    const { facilities, path } = createGame();
+    const wave = createWave({ kind: 'shaman', count: 1, hp: 100, interval: 30 });
+    const battle = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0 });
+    const { scene, hearts } = fakeScene();
+    const view = new BattleView(scene);
+    const frame = (elapsedMs: number) => {
+      hearts.length = 0;
+      view.draw(layout, battle, 0, elapsedMs, moving, { slide: moving, aiming: false });
+      return [...hearts];
+    };
+    const from = { x: 4, y: 5 };
+    view.addEffects({ shots: [], blasts: [], fallen: [], heals: [{ from, radius: 1.5, to: [from, { x: 4, y: 6 }] }], elapsedMs: 0 }, path);
+    const first = frame(0);
+    expect(first).toHaveLength(2);
+    // 停止中は進まない。
+    expect(frame(0)).toEqual(first);
+    const later = frame(HEAL_MS / 2);
+    expect(later[0]! < first[0]!).toBe(moving);
+    expect(frame(HEAL_MS / 2)).toEqual([]);
+  });
+});
+
 describe('凍った後に潜るボスの予告（庭とモグラ P2-1）', () => {
   it.each([true, false])('氷が溶けた瞬間に潜るときも、0.5秒前から氷と土を一緒に出す（動き %s）', (moving) => {
     const layout = computeBoardLayout(OPEN_FIELD, 390, 697);
@@ -323,8 +350,8 @@ describe('魔法の演出', () => {
     const draw = (elapsedMs: number, enemies: readonly Enemy[], { tick = 0, aiming = false } = {}) =>
       view.draw(shownLayout, { ...battle, tick, enemies }, 0, elapsedMs, moving, { slide: moving, aiming });
     const cast = (kind: SpellKind, cell: Cell, fallen: readonly Defeat[] = []) =>
-      view.addEffects({ shots: [], blasts: [{ kind, cell }], fallen, elapsedMs: 0 }, path);
-    const defeat = (...fallen: Defeat[]) => view.addEffects({ shots: [], blasts: [], fallen, elapsedMs: 0 }, path);
+      view.addEffects({ shots: [], blasts: [{ kind, cell }], fallen, heals: [], elapsedMs: 0 }, path);
+    const defeat = (...fallen: Defeat[]) => view.addEffects({ shots: [], blasts: [], fallen, heals: [], elapsedMs: 0 }, path);
     const goblins = () => fake.visible().filter(({ key }) => key.startsWith('goblin'));
     const rowOf = (y: number) => (y - cellCenter(shownLayout, { x: 4, y: 0 }).y) / shownLayout.cellSize;
     const resize = (width: number, height: number) => view.relayout(shownLayout = computeBoardLayout(OPEN_FIELD, width, height));

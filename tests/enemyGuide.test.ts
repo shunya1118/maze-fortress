@@ -43,6 +43,13 @@ describe('敵の情報', () => {
     expect(mole!.feature).toContain(`${walk / TICKS_PER_SECOND}秒歩いて${dig / TICKS_PER_SECOND}秒潜る`);
   });
 
+  it('カエルの説明の秒数、範囲、回復量は、計算に使う値と同じ', () => {
+    const frog = describeEnemies(strongerWaves(100, { kind: 'boar', hp: 5000 }, true)[2]!).find(({ kind }) => kind === 'shaman')!;
+    const { radius, amount, interval } = ENEMIES.shaman.heal!;
+    expect([frog.name, frog.boss, frog.count, frog.damage, describePace(frog)]).toEqual(['カエル', false, 2, 2, '普通（毎秒1マス）']);
+    expect(frog.feature).toContain(`${interval / TICKS_PER_SECOND}秒ごとに、周り${radius}マスの敵のHPを${amount}回復`);
+  });
+
   it('城へのダメージは仕様の値と同じ', () => {
     expect([find(1, 'goblin'), find(2, 'wolf'), find(3, 'slime'), find(3, 'orc'), find(5, 'boar')].map(({ damage }) => damage))
       .toEqual([2, 2, 1, 4, 10]);

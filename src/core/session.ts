@@ -1,6 +1,6 @@
 import {
   CASTLE_MAX_HP, INITIAL_MANA, MAGIC, MANA_UNITS, SPELLS, castSpell, createBattle, isBurrowed, isCharging, stepBattle,
-  type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Shot, type SpellKind,
+  type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Heal, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
 import { addCount, isSpecialWall, ownedCount, type FacilityKind } from './facility';
@@ -44,6 +44,7 @@ export interface BattleUpdate {
   readonly shots: readonly Shot[];
   readonly blasts: readonly Cast[];
   readonly fallen: readonly Defeat[];
+  readonly heals: readonly Heal[];
   /** 演出を進める時間。倍速なら2倍、停止中と復帰直後は0。 */
   readonly elapsedMs: number;
 }
@@ -340,9 +341,10 @@ export class GameSession {
     const shots: Shot[] = [];
     const blasts: Cast[] = [];
     const fallen: Defeat[] = [];
+    const heals: Heal[] = [];
     // 停止中も先に確かめる。後回しにすると、手動で再開した後の時間を捨ててしまう。
     const skipped = this.#clock.takeSkip();
-    if (skipped || this.#paused || this.suspended) return { shots, blasts, fallen, elapsedMs: 0 };
+    if (skipped || this.#paused || this.suspended) return { shots, blasts, fallen, heals, elapsedMs: 0 };
 
     const scaled = elapsedMs * this.#speed;
     if (this.phase === 'battle') {
@@ -351,10 +353,11 @@ export class GameSession {
         shots.push(...this.#battle!.shots);
         blasts.push(...this.#battle!.blasts);
         fallen.push(...this.#battle!.fallen);
+        heals.push(...this.#battle!.heals);
         if (this.phase !== 'battle') break;
       }
     }
-    return { shots, blasts, fallen, elapsedMs: scaled };
+    return { shots, blasts, fallen, heals, elapsedMs: scaled };
   }
 
   /** 戦闘を1刻み進める。 */

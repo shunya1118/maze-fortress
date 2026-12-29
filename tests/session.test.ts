@@ -516,7 +516,7 @@ describe('停止と倍速（M3）', () => {
     session.togglePause();
     const { battle, fraction } = session;
     for (let n = 0; n < 100; n++) {
-      expect(session.advance(1000)).toEqual({ shots: [], blasts: [], fallen: [], elapsedMs: 0 });
+      expect(session.advance(1000)).toEqual({ shots: [], blasts: [], fallen: [], heals: [], elapsedMs: 0 });
       session.tickBattle();
     }
     expect(session.battle).toBe(battle);
@@ -630,7 +630,7 @@ describe('停止と画面の非表示が重なったとき（M3 P2-1）', () => 
     session.suspend();
     expect(session.advance(1000)).toMatchObject({ elapsedMs: 0 });
     session.resume();
-    expect(session.advance(8000)).toEqual({ shots: [], blasts: [], fallen: [], elapsedMs: 0 });
+    expect(session.advance(8000)).toEqual({ shots: [], blasts: [], fallen: [], heals: [], elapsedMs: 0 });
     expect(session.battle?.tick).toBe(6);
     session.toggleSpeed();
     expect(session.advance(FRAME).elapsedMs).toBeCloseTo(FRAME * 2, 6);

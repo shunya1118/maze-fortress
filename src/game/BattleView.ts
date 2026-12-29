@@ -2,7 +2,7 @@ import type * as Phaser from 'phaser';
 import {
   CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isBurrowed, isCharging, isChilled,
   isFrozen, positionOnPath, ticksToBurrow,
-  type BattleState, type Cast, type Defeat, type Enemy, type EnemyKind, type Shot, type SpellKind,
+  type BattleState, type Cast, type Defeat, type Enemy, type EnemyKind, type Heal, type Shot, type SpellKind,
 } from '../core/battle';
 import type { Cell } from '../core/grid';
 import type { BattleUpdate } from '../core/session';
@@ -38,6 +38,9 @@ const DIG_WARNING = 30;
 const HOP_BACK_MS = 250;
 export const ARROW_FLIGHT_MS = 180;
 const BLAST_MS = 420;
+/** 回復の輪とハートが消えるまでの時間。 */
+export const HEAL_MS = 700;
+export const HEAL_COLOR = 0xe2476a;
 /** 広がる大きさ。効果の範囲と同じにする。 */
 const BLAST_RADIUS = { cannon: CANNON.radius, frost: FROST.radius, thaw: 0 } as const;
 const PIECES = Object.keys(SPELL_PIECES) as SpellPiece[];
@@ -99,6 +102,10 @@ interface Blast {
   age: number;
 }
 
+interface Healing extends Heal {
+  age: number;
+}
+
 /** 一度も描いていない敵の、立っている姿。 */
 function firstLook(kind: EnemyKind, path: readonly Cell[], progress: number): Look {
   return { key: enemyKey(kind, 'normal', false), progress, rise: footRise(kind), left: facesLeft(path, progress), turn: 0, depth: 1, frozen: false };
@@ -119,6 +126,7 @@ export class BattleView {
   readonly #hops = new Map<number, number>();
   #arrows: FlyingArrow[] = [];
   #blasts: Blast[] = [];
+  #heals: Healing[] = [];
   #spells: Spell[] = [];
   #pieces: Phaser.GameObjects.Image[] = [];
   #fallen: Fallen[] = [];
@@ -162,10 +170,11 @@ export class BattleView {
     return this.#shake;
   }
 
-  addEffects({ shots, blasts, fallen }: BattleUpdate, path: readonly Cell[]): void {
+  addEffects({ shots, blasts, fallen, heals }: BattleUpdate, path: readonly Cell[]): void {
     for (const shot of shots) this.#arrows.push({ shot, age: 0 });
     for (const { kind, cell } of blasts) this.#spells.push({ kind, cell, age: 0, windAt: windTrail(path, cell) });
     for (const defeat of fallen) this.#defeats.set(defeat.id, defeat);
+    for (const heal of heals) this.#heals.push({ ...heal, age: 0 });
   }
 
   clear(): void {
@@ -173,6 +182,7 @@ export class BattleView {
     this.#pushBack.clear();
     this.#arrows = [];
     this.#blasts = [];
+    this.#heals = [];
     this.#spells = [];
     this.#shake = { x: 0, y: 0 };
     this.#hops.clear();
@@ -240,6 +250,8 @@ export class BattleView {
     for (const cast of battle.pendingSpells) this.#drawTarget(layout, cast);
     this.#blasts = this.#blasts.filter((blast) => (blast.age += elapsedMs) < BLAST_MS);
     for (const blast of this.#blasts) this.#drawBlast(layout, blast, bob);
+    this.#heals = this.#heals.filter((heal) => (heal.age += elapsedMs) < HEAL_MS);
+    for (const heal of this.#heals) this.#drawHeal(layout, heal, bob);
     this.#drawFallen(layout, elapsedMs, bob);
     this.#spells = this.#spells.filter((spell) => (spell.age += elapsedMs) < SPELL_MS[spell.kind]);
     this.#drawSpells(layout, bob, aiming);
@@ -316,6 +328,27 @@ export class BattleView {
     // かぼちゃ。何度も撃つので、敵が隠れないように薄くする。
     this.#effects.fillStyle(0xfff0c0, 0.35 * alpha).fillCircle(x, y, radius);
     this.#effects.lineStyle(s * 0.07, 0xe07a26, 0.9 * alpha).strokeCircle(x, y, radius);
+  }
+
+  /** 回復の範囲いっぱいに輪を広げ、回復した敵からハートを上げる。動きを減らす設定では、その場で消える。 */
+  #drawHeal(layout: BoardLayout, { from, radius, to, age }: Healing, moving: boolean): void {
+    const s = layout.cellSize;
+    const t = age / HEAL_MS;
+    const alpha = 1 - t * t;
+    const { x, y } = cellCenter(layout, from);
+    this.#effects.lineStyle(s * 0.06, HEAL_COLOR, 0.8 * alpha).strokeCircle(x, y, radius * s * (moving ? Math.min(1, 0.3 + t * 1.6) : 1));
+    for (const cell of to) {
+      const center = cellCenter(layout, cell);
+      const top = center.y - s * (0.45 + (moving ? t * 0.35 : 0));
+      this.#drawHeart(center.x, top, s * 0.17, 0xfffaf0, alpha);
+      this.#drawHeart(center.x, top, s * 0.115, HEAL_COLOR, alpha);
+    }
+  }
+
+  #drawHeart(x: number, y: number, r: number, color: number, alpha: number): void {
+    this.#effects.fillStyle(color, alpha)
+      .fillCircle(x - r * 0.5, y - r * 0.3, r * 0.6).fillCircle(x + r * 0.5, y - r * 0.3, r * 0.6)
+      .fillTriangle(x - r * 1.05, y - r * 0.05, x + r * 1.05, y - r * 0.05, x, y + r * 1.1);
   }
 
   /** 魔法の演出。部品の絵は使い回し、足りないときだけ増やす。 */
