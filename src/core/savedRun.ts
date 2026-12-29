@@ -4,7 +4,7 @@ import { canPlace, type GameState, type Snapshot } from './game';
 import { cellAt, type Field } from './grid';
 import { findPath } from './path';
 import { SEED_LIMIT } from './random';
-import { BASE_STATS } from './rewards';
+import { BASE_STATS, REWARDS, upgradeLimit } from './rewards';
 import { STAGES, type Stage } from './stages';
 
 /** 形を変えたら上げる。知らない版の記録は使わず、ステージの最初から始める。 */
@@ -124,9 +124,19 @@ function restoreWin({ castleHp, mana, kills, leaks, bounty }: WonBattle, wave: W
   return { castleHp, mana, kills, leaks, bounty };
 }
 
-function restoreStats({ archerDamage, archerRange, meteorDamage }: BattleStats): BattleStats {
-  const stats = { archerDamage, archerRange, meteorDamage };
+/** v0.8.0までの記録には、かぼちゃ砲と霧吹きの塔の強化がない。そのときは最初の値にする。 */
+function restoreStats({
+  archerDamage, archerRange, cannonDamage = BASE_STATS.cannonDamage, frostDuration = BASE_STATS.frostDuration, meteorDamage,
+}: BattleStats): BattleStats {
+  const stats = { archerDamage, archerRange, cannonDamage, frostDuration, meteorDamage };
   check((Object.keys(BASE_STATS) as (keyof BattleStats)[]).every((key) => Number.isFinite(stats[key]) && stats[key] >= BASE_STATS[key]));
+  // 前からある強化は、上限がなかった版の値もあるので、上限を確かめない。
+  for (const id of ['cannon-damage', 'frost-duration'] as const) {
+    const reward = REWARDS[id];
+    if (reward.type !== 'upgrade') continue;
+    const value = stats[reward.stat];
+    check(value <= upgradeLimit(reward) && (value - BASE_STATS[reward.stat]) % reward.amount === 0);
+  }
   return stats;
 }
 

@@ -1,11 +1,11 @@
-import { MANA_UNITS, SPELLS, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
+import { MANA_UNITS, SPELLS, TICKS_PER_SECOND, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
   FACILITY_COST, isSpecialWall, isTower, type FacilityKind,
 } from '../core/facility';
 import { canAfford, type Action, type GameState, type RejectReason } from '../core/game';
 import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
-import { REWARDS, type RewardId } from '../core/rewards';
+import { REWARDS, repairedHp, upgradeLimit, type RewardId } from '../core/rewards';
 import { STAGES } from '../core/stages';
 import { STAR_HP, type Stars } from '../core/stars';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
@@ -99,6 +99,8 @@ export function toolMessage(state: GameState, tool: Tool): string {
 const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
   archerDamage: 'どんぐり小屋の攻撃力',
   archerRange: 'どんぐり小屋の射程',
+  cannonDamage: 'かぼちゃ砲の攻撃力',
+  frostDuration: '霧吹きの効果時間',
   meteorDamage: 'スイカの威力',
 };
 
@@ -114,20 +116,30 @@ const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
 
 /** 次の敵と並べて1行に収める、短い名前。 */
 const STAT_SHORT: Readonly<Record<keyof BattleStats, string>> = {
-  archerDamage: 'どんぐり攻撃↑', archerRange: 'どんぐり射程↑', meteorDamage: 'スイカ威力↑',
+  archerDamage: 'どんぐり攻撃↑', archerRange: 'どんぐり射程↑', cannonDamage: 'かぼちゃ攻撃↑', frostDuration: '霧吹き時間↑', meteorDamage: 'スイカ威力↑',
 };
 
 function rewardLabel(id: RewardId): string {
   const reward = REWARDS[id];
+  if (reward.type === 'repair') return '温室を修理';
   return reward.type === 'upgrade' ? STAT_SHORT[reward.stat] : `${FACILITY_NAME[reward.facility]}×${reward.amount}`;
 }
 
 /** 報酬の名前と、受け取ると何が変わるか。 */
-export function describeReward(id: RewardId, stats: BattleStats): { name: string; effect: string } {
+export function describeReward(
+  id: RewardId, { stats, castleHp }: Pick<GameSession, 'stats' | 'castleHp'>,
+): { name: string; effect: string } {
   const reward = REWARDS[id];
   if (reward.type === 'upgrade') {
     const now = stats[reward.stat];
-    return { name: `${STAT_NAME[reward.stat]}アップ`, effect: `${now} → ${now + reward.amount}` };
+    const show = (value: number) => (reward.stat === 'frostDuration' ? `${value / TICKS_PER_SECOND}秒` : String(value));
+    return {
+      name: `${STAT_NAME[reward.stat]}アップ`,
+      effect: `${show(now)} → ${show(now + reward.amount)}（最大${show(upgradeLimit(reward))}）`,
+    };
+  }
+  if (reward.type === 'repair') {
+    return { name: '温室の修理', effect: `HP ${castleHp} → ${repairedHp(castleHp, reward.amount)}` };
   }
   return {
     name: `${FACILITY_NAME[reward.facility]} ×${reward.amount}`,

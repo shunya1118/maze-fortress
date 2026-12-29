@@ -1,10 +1,18 @@
 import { expect } from 'vitest';
 import { applyAction, type Action, type GameState } from '../src/core/game';
 import type { BlockedCells } from '../src/core/path';
+import { CASTLE_MAX_HP } from '../src/core/battle';
+import { NO_FACILITIES } from '../src/core/facility';
+import { BASE_STATS, type RewardSituation } from '../src/core/rewards';
 import { OPEN_FIELD, cellIndex, isInside, type Cell } from '../src/core/grid';
 
 /** 広さや入口などの指定がないテストで使う、何もない盤面。 */
 export const { cols: COLS, rows: ROWS, entrance: ENTRANCE, castle: CASTLE } = OPEN_FIELD;
+
+/** 弓塔だけを建て、無傷で最初のWaveを守り切ったときの、報酬の候補の条件。 */
+export const ARCHER_ONLY: RewardSituation = {
+  facilities: new Map([[0, 'archer']]), stock: NO_FACILITIES, stats: BASE_STATS, castleHp: CASTLE_MAX_HP,
+};
 
 export const at = (x: number, y: number): Cell => ({ x, y });
 

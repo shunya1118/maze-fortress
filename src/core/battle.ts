@@ -194,6 +194,9 @@ export const MAGIC = {
 export interface BattleStats {
   readonly archerDamage: number;
   readonly archerRange: number;
+  readonly cannonDamage: number;
+  /** 氷結塔で遅くなっている刻み数。 */
+  readonly frostDuration: number;
   readonly meteorDamage: number;
 }
 
@@ -519,12 +522,12 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
     const to = positionOnPath(state.path, target.progress);
     shots.push({ kind, from: cell, to });
     if (kind === 'cannon') {
-      enemies = strike(state, enemies, to, CANNON.radius, CANNON.damage);
+      enemies = strike(state, enemies, to, CANNON.radius, state.stats.cannonDamage);
       return { ...tower, cooldown: CANNON.interval };
     }
     if (kind === 'frost') {
       // 撃ち直すと残りが元に戻る。前の残りには足さない。
-      const chilledUntil = state.tick + 1 + FROST.duration;
+      const chilledUntil = state.tick + 1 + state.stats.frostDuration;
       enemies = affect(
         state, strike(state, enemies, to, FROST.radius, FROST.damage),
         to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil }),

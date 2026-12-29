@@ -1,13 +1,13 @@
 import {
-  CASTLE_MAX_HP, INITIAL_MANA, MAGIC, MANA_UNITS, SPELLS, castSpell, createBattle, isBurrowed, isCharging, stepBattle,
+  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, isBurrowed, isCharging, stepBattle,
   type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Heal, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
-import { addCount, isSpecialWall, ownedCount, type FacilityKind } from './facility';
+import { addCount, isSpecialWall, type FacilityKind } from './facility';
 import { applyAction, createGame, startBuilding, type Action, type ActionResult, type GameState } from './game';
 import type { Cell } from './grid';
 import { nextSeed } from './random';
-import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from './rewards';
+import { BASE_STATS, REWARDS, repairedHp, rewardOffers, type RewardId } from './rewards';
 import { saveRun, type Progress, type Run, type SavedRun } from './savedRun';
 import { DEFAULT_STAGE, STAGES, type Stage } from './stages';
 import { CLEAR_GOLD } from './waves';
@@ -159,9 +159,8 @@ export class GameSession {
   /** 報酬の候補。報酬選びの間だけ中身がある。 */
   get offers(): readonly RewardId[] {
     if (this.phase !== 'reward') return [];
-    // 効く数の上限まで持っている魔力の壁は、もらっても役に立たないので出さない。
-    const full = ownedCount(this.#state.facilities, this.#state.stock, 'magic') >= MAGIC.limit;
-    return rewardOffers(this.#seed, this.#progress.waveIndex, full ? ['magic'] : []);
+    const { facilities, stock } = this.#state;
+    return rewardOffers(this.#seed, this.#progress.waveIndex, { facilities, stock, stats: this.stats, castleHp: this.castleHp });
   }
 
   get castleHp(): number {
@@ -253,18 +252,20 @@ export class GameSession {
   }
 
   /**
-   * 報酬を1つ受け取り、資金と一緒に次のWaveの建設へ進む。HPとMPは持ち越す。
+   * 報酬を1つ受け取り、資金と一緒に次のWaveの建設へ進む。HP（回復を選べば増える）とMPは持ち越す。
    * 候補にないものは受け取れず、受け取ると場面が変わるので、1回のWaveで1つだけになる。
    */
   chooseReward(id: RewardId): void {
     const battle = this.#battle;
     if (!battle || !this.offers.includes(id)) return;
     const reward = REWARDS[id];
-    const { castleHp, mana } = battle;
+    const { mana } = battle;
+    let { castleHp } = battle;
     const gold = this.#state.gold + this.earnedGold;
     let { stock } = this.#state;
     let { stats } = this.#progress;
     if (reward.type === 'supply') stock = addCount(stock, reward.facility, reward.amount);
+    else if (reward.type === 'repair') castleHp = repairedHp(castleHp, reward.amount);
     else stats = { ...stats, [reward.stat]: stats[reward.stat] + reward.amount };
 
     // 置き切った特殊壁を選んだままにせず、もらった方をすぐ置けるようにする。
