@@ -70,7 +70,12 @@ export class RunSlots {
 
   /** 残しておいた続きを読む。ほかのタブで進んだ分も使えるように、読み直す。 */
   read(id: SlotId) {
-    return this.#slots[id].load();
+    return this.#slots[id].reload();
+  }
+
+  /** 今遊んでいない方の枠の続きの、中身を見分ける文字列。 */
+  version(session: GameSession): string {
+    return JSON.stringify(this.#slots[slotOf(session.stage) === 'long' ? 'garden' : 'long'].kept);
   }
 
   /** 両方を消す。片方に失敗しても、もう片方は消す。 */

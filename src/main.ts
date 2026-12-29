@@ -72,6 +72,7 @@ async function start(): Promise<void> {
   const long: LongMode = {
     best: () => waves.best(),
     kept,
+    version: () => (loaded?.ok ? runs!.version(session) : ''),
     refresh: async (target) => {
       // 途中保存をしない回は、読むものも、上書きするものもない。
       if (!loaded?.ok) return true;

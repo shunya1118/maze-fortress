@@ -25,6 +25,9 @@ export type LoadedRun =
 /** 順番が来ないまま、これだけ過ぎたら知らせる。1回の書き込みは、つなぎ直しても4秒で終わる。 */
 const WAIT_MS = 5000;
 
+/** 中身が同じかを比べるための文字列。 */
+const contentOf = (stored: unknown): string => JSON.stringify(stored ?? null);
+
 /** 遊んでいる途中の状態を端末に残す。 */
 export class SavedRuns {
   readonly #store: RunStore;
@@ -33,6 +36,10 @@ export class SavedRuns {
   #latest: StoredRun | null = null;
   /** #latest を書き終えたか。 */
   #written = true;
+  /** 最後に読んだか、書けた、端末の中身。 */
+  #seen = contentOf(null);
+  /** 失敗を知らせたが、書けていたかもしれないもの。 */
+  #tried: string | null = null;
   /** 端末に残っているはずの続き。 */
   #kept: SavedRun | null = null;
   #working: Promise<void> = Promise.resolve();
@@ -54,10 +61,21 @@ export class SavedRuns {
     return this.#kept;
   }
 
-  /** このタブで残そうとして、まだ書けていないものがあれば、それを使う。 */
+  /**
+   * 端末の中身を使う。このタブで残そうとして書けていないものがあり、端末の中身が変わっていなければ、書けていない方を使う。
+   * 変わっていれば、ほかのタブで後から遊んだ分なので、端末の方を使う。
+   */
   async load(): Promise<LoadedRun> {
     try {
-      const stored = this.#latest && !this.#written ? this.#latest : await this.#store.read();
+      let stored = await this.#store.read();
+      const content = contentOf(stored);
+      if (this.#latest && !this.#written && (content === this.#seen || content === this.#tried)) stored = this.#latest;
+      else {
+        this.#latest = null;
+        this.#written = true;
+      }
+      this.#seen = content;
+      this.#tried = null;
       this.#found = stored != null;
       const { run: saved, lap } = (stored ?? {}) as Partial<StoredRun>;
       const run = restoreRun(saved);
@@ -67,6 +85,17 @@ export class SavedRuns {
     } catch {
       return { ok: false };
     }
+  }
+
+  /** 遊んでいる間に読み直す。このタブとほかのタブで、先に頼んだ書き込みが済んでから読む。 */
+  async reload(): Promise<LoadedRun> {
+    let loaded: LoadedRun = { ok: false };
+    try {
+      await this.#inTurn(async () => { loaded = await this.load(); });
+    } catch {
+      return { ok: false };
+    }
+    return loaded;
   }
 
   /** 建設の操作のたびと、場面が変わるたびに残す。防衛中は、出撃前の状態を残したままにする。lap は今の周を返す。ours は、今の庭をここに残すかを返す。 */
@@ -85,6 +114,15 @@ export class SavedRuns {
   async clear(): Promise<void> {
     this.#latest = null;
     this.#kept = null;
+    await this.#inTurn(async () => {
+      await this.#store.clear();
+      this.#seen = contentOf(null);
+      this.#tried = null;
+    });
+  }
+
+  /** 順番が来たら work をする。来ないまま時間が過ぎたら失敗とし、後からは何もしない。 */
+  async #inTurn(work: () => Promise<void>): Promise<void> {
     let expired = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waiting = new Promise<never>((_, reject) => {
@@ -93,13 +131,13 @@ export class SavedRuns {
         reject(new Error('順番が来ません'));
       }, WAIT_MS);
     });
-    const work = this.#turn(async () => {
+    const turn = this.#turn(async () => {
       if (expired) return;
       clearTimeout(timer);
-      await this.#store.clear();
+      await work();
     });
     try {
-      await Promise.race([work, waiting]);
+      await Promise.race([turn, waiting]);
     } finally {
       clearTimeout(timer);
     }
@@ -123,7 +161,10 @@ export class SavedRuns {
         clearTimeout(waiting);
         // このタブで次の操作をしていたら、そちらの順番で書く。
         if (entry !== this.#latest) return;
+        this.#tried = contentOf(entry);
         await this.#store.write(entry);
+        this.#seen = this.#tried;
+        this.#tried = null;
         if (entry === this.#latest) this.#written = true;
         this.#failed = false;
       });

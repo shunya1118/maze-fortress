@@ -6,6 +6,8 @@ import { slotOf, type KeptRun } from './runSlots';
 export interface OtherRun {
   /** 最後に読んだ、残っている続き。 */
   readonly kept: () => KeptRun | null;
+  /** kept の中身を見分ける文字列。 */
+  readonly version: () => string;
   /** 端末から読み直して kept を最新にする。読めなければ false。 */
   readonly refresh: (stage: Stage) => Promise<boolean>;
 }
@@ -36,6 +38,8 @@ export class StageChooser {
   readonly #other: OtherRun;
   /** 待っている選択。後から選ぶか、やめると変わり、遅れて届いた結果を使わない。 */
   #waiting: object | null = null;
+  /** 消えることを確かめたときの、別の枠の中身。 */
+  #asked: string | null = null;
 
   constructor(session: GameSession, other: OtherRun) {
     this.#session = session;
@@ -50,22 +54,32 @@ export class StageChooser {
    * 続きがないと覚えているときも、ほかのタブで残した続きを消さないように必ず読み直す。
    * gone：続きがあるはずだったのに、なくなっていた。failed：読めないので始めない。cancelled：待つ間に、ほかの操作をした。
    * guided は遊び方の案内で、続きがあっても最初から始める。
+   * shown は、画面に続きがあると出している、別の枠の庭。読み直しをやめても変わらないように、画面の側で覚えておく。
+   * confirmed は、消えることを確かめた後か。その間に別の枠の中身が変わっていたら、もう一度確かめる。
    */
-  async choose(stage: Stage, { starting = false, guided = false } = {}): Promise<Choice | 'gone' | 'failed' | 'cancelled'> {
+  async choose(
+    stage: Stage,
+    { starting = false, guided = false, shown = null, confirmed = false }: {
+      readonly starting?: boolean; readonly guided?: boolean; readonly shown?: Stage | null; readonly confirmed?: boolean;
+    } = {},
+  ): Promise<Choice | 'gone' | 'failed' | 'cancelled'> {
     const mine = {};
     this.#waiting = mine;
     const session = this.#session;
     if (slotOf(stage) !== slotOf(session.stage)) {
-      const expected = this.#other.kept()?.stage === stage;
       const ok = await this.#other.refresh(stage);
       if (this.#waiting !== mine) return 'cancelled';
       this.#waiting = null;
       if (!ok) return 'failed';
-      if (!guided && expected && this.#other.kept()?.stage !== stage) return 'gone';
+      if (!guided && shown === stage && this.#other.kept()?.stage !== stage) return 'gone';
     }
     this.#waiting = null;
     const kept = this.#other.kept();
-    if (guided) return losing(session, stage, kept) ? 'ask' : 'start';
-    return choiceOf(session, stage, starting, kept);
+    const choice = guided ? (losing(session, stage, kept) ? 'ask' : 'start') : choiceOf(session, stage, starting, kept);
+    if (choice !== 'ask') return choice;
+    const version = this.#other.version();
+    if (confirmed && version === this.#asked) return 'start';
+    this.#asked = version;
+    return 'ask';
   }
 }

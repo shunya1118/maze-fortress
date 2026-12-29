@@ -94,6 +94,8 @@ export function mountStageMap(
   /** 確かめている途中の選択。guided は、遊び方の案内を始めるか。 */
   let chosen: { readonly stage: Stage; readonly guided: boolean } | null = null;
   let starting = false;
+  /** 画面に出している、別に残した続きの庭。 */
+  let shown: Stage | null = null;
   const chooser = new StageChooser(session, long);
 
   const begin = ({ stage, guided }: NonNullable<typeof chosen>) => {
@@ -103,6 +105,7 @@ export function mountStageMap(
 
   const ask = (next: typeof chosen) => {
     const asked = chosen !== null;
+    if (!next) chooser.cancel();
     chosen = next;
     confirm.hidden = next === null;
     for (const part of front) part.toggleAttribute('inert', next !== null);
@@ -120,10 +123,10 @@ export function mountStageMap(
     note.classList.toggle('rejected', rejected);
   };
 
-  const choose = async (stage: Stage, guided = false) => {
+  const choose = async (stage: Stage, guided = false, confirmed = false) => {
     // 開いている間に決着や別のタブで変わることがあるので、押したときにもう一度確かめる。
-    if (!guided && !(stage === LONG_STAGE ? longOpen() : progress().some((row) => row.stage === stage && row.open))) return;
-    const choice = await chooser.choose(stage, { starting, guided });
+    if (!guided && !confirmed && !(stage === LONG_STAGE ? longOpen() : progress().some((row) => row.stage === stage && row.open))) return;
+    const choice = await chooser.choose(stage, { starting, guided, shown, confirmed });
     switch (choice) {
       case 'cancelled':
         return;
@@ -143,6 +146,7 @@ export function mountStageMap(
         return;
       case 'gone':
       case 'failed':
+        ask(null);
         say(choice === 'gone' ? RUN_GONE : RUN_UNREADABLE_NOW, true);
         render();
     }
@@ -176,6 +180,7 @@ export function mountStageMap(
   };
 
   const render = () => {
+    shown = long.kept()?.stage ?? null;
     renderLong();
     const rows = progress();
     const next = rows.find(({ open, cleared }) => open && !cleared);
@@ -233,7 +238,7 @@ export function mountStageMap(
   }, { capture: true });
   close.addEventListener('click', () => self.setOpen(false));
   stay!.addEventListener('click', () => ask(null));
-  leave!.addEventListener('click', () => { if (chosen) begin(chosen); });
+  leave!.addEventListener('click', () => { if (chosen) void choose(chosen.stage, chosen.guided, true); });
   const startGuide = () => void choose(TUTORIAL_STAGE, true);
   guide.addEventListener('click', startGuide);
   confirm.addEventListener('keydown', (event) => {
