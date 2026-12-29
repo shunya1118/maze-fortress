@@ -38,11 +38,11 @@ export function losing(session: GameSession, stage: Stage, kept: KeptRun | null)
 
 /**
  * 庭を選んだときの動き。
- * starting は、起動して自動で開いたマップか。そこで何もしていない今の庭を選んだときも、始まりを端末に残すために始め直す。
+ * starting は、続きがないまま起動して、自動で開いたマップか。そこで何もしていない今の庭を選んだときも、始まりを端末に残すために始め直す。
  */
 export function choiceOf(session: GameSession, stage: Stage, starting: boolean, kept: KeptRun | null = null): Choice {
   if (stage === session.stage) {
-    if (session.phase === 'build' && !(starting && !session.inProgress)) return 'stay';
+    if (session.phase !== 'result' && !(starting && !session.inProgress)) return 'stay';
   } else if (kept?.stage === stage) return 'resume';
   return losing(session, stage, kept) ? 'ask' : 'start';
 }

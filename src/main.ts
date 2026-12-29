@@ -116,8 +116,8 @@ async function start(): Promise<void> {
   // 案内が入る前から遊んでいる人には、急に始めない。途中の状態を読めないときは、初めてかどうかが分からないので始めない。
   const played = runs?.found === true || progress().some(({ cleared }) => cleared);
   if (!unreadable && startsTutorial(guided.load(), played, session)) tutorial.start();
-  // 続きがないか、最後に遊んだ方が決着していれば、遊ぶ庭を選ぶところから始める。URLで指定したときは、すぐに始める。
-  else if (!resumed || (loaded?.ok && loaded.closed && session.phase === 'build')) map.openAtStart(unreadable ? RUN_UNREADABLE : undefined);
+  // 続きがあってもなくても、庭のマップから始める。URLで指定したときは、すぐに始める。
+  else map.openAtStart(resumed !== null, unreadable ? RUN_UNREADABLE : undefined);
 }
 
 void start();

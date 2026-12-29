@@ -8,12 +8,19 @@ export const PHASE_GUARD_MS = 500;
 export class PhaseGuard {
   #changedAt = -Infinity;
 
-  /** 画面が切り替わった時刻を記録する。無視したクリックでは呼ばない。 */
+  /** 画面が切り替わった時刻を記録する。accepts で無視したクリックでは呼ばない。 */
   phaseChanged(now: number): void {
     this.#changedAt = now;
   }
 
   accepts(now: number): boolean {
     return now - this.#changedAt >= PHASE_GUARD_MS;
+  }
+
+  /** accepts と違い、無視している間に押すたびに待ち直す。押し続けている間は、いつまでも受け付けない。 */
+  acceptsAfterPause(now: number): boolean {
+    if (this.accepts(now)) return true;
+    this.#changedAt = now;
+    return false;
   }
 }

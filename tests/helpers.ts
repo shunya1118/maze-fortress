@@ -5,6 +5,8 @@ import { CASTLE_MAX_HP } from '../src/core/battle';
 import { NO_FACILITIES } from '../src/core/facility';
 import { BASE_STATS, type RewardSituation } from '../src/core/rewards';
 import { OPEN_FIELD, cellIndex, isInside, type Cell } from '../src/core/grid';
+import type { GameSession } from '../src/core/session';
+import { STAGES } from '../src/core/stages';
 
 /** 広さや入口などの指定がないテストで使う、何もない盤面。 */
 export const { cols: COLS, rows: ROWS, entrance: ENTRANCE, castle: CASTLE } = OPEN_FIELD;
@@ -66,3 +68,8 @@ export function referenceDistance(walls: ReadonlySet<number>): number {
 }
 
 export { seededRandom } from '../src/core/random';
+
+/** クリアした後に、マップで次の庭を選ぶ。最後の庭の後は、最初の庭を選ぶ。 */
+export function goNext(session: GameSession): void {
+  session.selectStage(session.nextStage ?? STAGES[0]!);
+}

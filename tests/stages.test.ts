@@ -17,7 +17,7 @@ import { previewReason, recordMessage, rejectMessage } from '../src/ui/messages'
 import { SavedRecords } from '../src/ui/savedRecords';
 import { SavedStage } from '../src/ui/savedStage';
 import { rewardOffers, type RewardId } from '../src/core/rewards';
-import { ARCHER_ONLY, at, mustApply, row, seededRandom } from './helpers';
+import { ARCHER_ONLY, at, goNext, mustApply, row, seededRandom } from './helpers';
 
 const stageOf = (id: StageId): Stage => STAGES.find((stage) => stage.id === id)!;
 /** 勝てる配置で受け取る報酬。Wave 1から順に4つ。 */
@@ -452,46 +452,22 @@ describe('ステージの進み方', () => {
     const { seed } = session;
     const changes: string[] = [];
     session.subscribe((event) => event.type === 'scene' && changes.push(event.change));
-    session.advanceStage();
+    goNext(session);
     const { field, gold } = stageOf('open');
     expect(session.state).toEqual(createGame(gold, field));
     expect([session.stage.id, session.waveNumber, session.castleHp, session.mana, session.phase, session.cleared])
       .toEqual(['open', 1, 20, 50, 'build', false]);
     expect(session.stats).toEqual(start(stageOf('open')).stats);
     expect(session.seed).toBe(nextSeed(seed));
-    // 続けて呼ばれても、ステージを飛ばさない。前のステージの配置へも戻れない。
-    session.advanceStage();
+    // 前のステージの配置へは戻れない。
     session.retry();
-    expect([session.stage.id, changes]).toEqual(['open', ['stage']]);
+    expect([session.stage.id, changes]).toEqual(['open', ['select']]);
   });
 
-  it('最後のステージをクリアすると、最初のステージに戻る', () => {
+  it('最後のステージには、次のステージがない', () => {
     const session = start(stageOf('sprout'));
     clear(session);
     expect(session.nextStage).toBeNull();
-    session.advanceStage();
-    expect(session.stage.id).toBe('small');
-  });
-
-  it('建設中、戦闘中、報酬選びの間、敗北した後は進めない', () => {
-    const session = start(stageOf('small'));
-    const stay = (phase: string) => {
-      session.advanceStage();
-      expect([session.stage.id, session.phase]).toEqual(['small', phase]);
-    };
-    stay('build');
-    rebuild(session, WINNING.small[0]!);
-    session.startBattle();
-    stay('battle');
-    while (session.phase === 'battle') session.tickBattle();
-    stay('reward');
-    const lost = start(stageOf('small'));
-    while (lost.phase !== 'result') {
-      fight(lost);
-      if (lost.phase === 'reward') reward(lost);
-    }
-    lost.advanceStage();
-    expect([lost.stage.id, lost.phase]).toEqual(['small', 'result']);
   });
 
   it('クリアした後に「もう一度」を選ぶと、同じステージのWave 1に戻る', () => {
@@ -527,7 +503,7 @@ describe('ステージの進み方', () => {
       const session = start(stageOf('small'));
       clear(session);
       session.setTool(tool);
-      session.advanceStage();
+      goNext(session);
       expect(session.tool).toBe(expected);
     }
   });
@@ -575,7 +551,7 @@ describe('進んだステージの保存', () => {
     saved.follow(session);
     return session;
   }
-  const winAndGo = (session: GameSession) => { win(session); session.advanceStage(); };
+  const winAndGo = (session: GameSession) => { win(session); goNext(session); };
 
   it('保存したステージから始まる。記録がないか、知らない名前なら最初から', () => {
     for (const [value, id] of [[null, 'small'], ['1:rocks', 'rocks'], ['12:beds', 'beds'], ['1:center', 'center'], ['1:unknown', 'small'], ['rocks', 'small'], ['', 'small']] as const) {
@@ -668,11 +644,13 @@ describe('進んだステージの保存', () => {
     const reopened = () => new SavedStage(shared.store).load().id;
     expect(reopened()).toBe('open');
     winAndGo(a);
+    expect(shared.value()).toBe('2:open');
+    // マップで次の庭を選んだ後は、記録と同じ周で数えるので、クリアすると記録より先へ進む。
     winAndGo(a);
-    expect(reopened()).toBe('open');
+    expect(shared.value()).toBe('2:uturn');
     // 開き直しても、何周目かを引き継ぐ。
     winAndGo(open(shared));
-    expect(reopened()).toBe('rocks');
+    expect(shared.value()).toBe('2:center');
   });
 
   it('P2-5: 保存の前に記録を読めなかったら、その回は書かずに今の記録を残す', () => {
@@ -695,8 +673,10 @@ describe('進んだステージの保存', () => {
     store.getItem = getItem;
     expect(shared.value()).toBe('2:open');
     // 読めるようになった後は、記録を追い越したところからまた保存する。
-    for (let i = 0; i < 7; i++) winAndGo(a);
-    expect(shared.value()).toBe('2:rocks');
+    winAndGo(a);
+    expect(shared.value()).toBe('2:open');
+    winAndGo(a);
+    expect(shared.value()).toBe('2:center');
   });
 
   it('P2-7: 0周目の記録は使わず、大きな周でも書いた記録を読み戻せる', () => {
@@ -772,7 +752,7 @@ describe('庭ごとの記録', () => {
     const shared = memory();
     const { records, session } = follow(shared.open);
     clearWith(session, 12);
-    session.advanceStage();
+    goNext(session);
     expect(records.latest).toBeNull();
     clearWith(session, 7);
     expect(records.latest).toEqual({ hp: 7, previous: null, saved: true });

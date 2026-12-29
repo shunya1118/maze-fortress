@@ -18,6 +18,12 @@ export interface StageProgress {
   readonly best: number | null;
 }
 
+/** 次に遊ぶ庭。クリアした直後は、その次の庭。すでにクリアしていれば、まだクリアしていない最初の庭。すべてクリアしていれば undefined。 */
+export function nextToPlay(rows: readonly StageProgress[], session: GameSession): StageProgress | undefined {
+  const fresh = rows.filter(({ open, cleared }) => open && !cleared);
+  return (session.cleared ? fresh.find(({ stage }) => stage === session.nextStage) : undefined) ?? fresh[0];
+}
+
 /**
  * 進んだところと庭ごとの記録から、クリアした庭と選べる庭を決める。どちらか片方の保存に失敗していても、進んでいる方に合わせる。
  * 今遊んでいる庭と、別の枠に続きが残っている庭（kept）は、URLで指定したときも含めて開いておく。開くだけで、それより前の庭をクリア済みにはしない。

@@ -286,6 +286,11 @@ export function resumeMessage(session: GameSession): string {
   return `${stageLabel(session)} Wave ${waveNumber}の${phase === 'reward' ? '報酬選び' : '準備'}から再開しました`;
 }
 
+/** 起動したときのマップで、途中の状態に戻るボタンの2行目。 */
+export function resumeLabel(session: Pick<GameSession, 'stage' | 'isLong' | 'waveNumber'>): string {
+  return `${session.isLong ? '' : `${stageLabel(session)} `}${session.stage.name} Wave ${session.waveNumber}`;
+}
+
 export const RUN_UNREADABLE = '途中の記録を読めません。今回は途中保存しません';
 export const RUN_UNREADABLE_NOW = '続きを読めませんでした。もう一度押してください';
 export const RUN_UNSAVED = '途中の状態を保存できませんでした';
@@ -297,7 +302,6 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
       return `Wave ${waveNumber}：${describeWave(wave, 4)}`;
     case 'next':
       return `${rewardLabel(event.reward)}！ 次は${nextWave(session)}`;
-    case 'stage':
     case 'select':
       return stageMessage(session);
     case 'resume':

@@ -7,7 +7,7 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon, spellIcon, upgradeIcon } from './icons';
@@ -149,12 +149,12 @@ export function mountPanel(
     title.textContent = !won ? '敗北…' : phase === 'reward'
       ? `Wave ${session.waveNumber} 防衛成功！ 報酬を選ぶ` : session.isLong ? `全${session.stage.waves.length}Wave 防衛！` : session.nextStage ? `${stageLabel(session)} クリア！` : '全ステージ クリア！';
     overlay.dataset.outcome = battle.outcome;
-    // 勝ったら次へ、負けたらもう一度を目立たせる。
-    const forward = button('forward');
+    // 庭をクリアしたらマップへ、負けたらもう一度を目立たせる。
+    const toMap = button('to-map');
     // 長く続けるモードには、次のステージも星もない。
     const cleared = session.cleared && !session.isLong;
-    forward.hidden = !cleared;
-    forward.textContent = session.nextStage ? '次のステージへ' : 'ステージ1から';
+    toMap.classList.toggle('primary', cleared);
+    toMap.textContent = cleared ? 'マップへ進む' : 'マップ';
     button('continue').classList.toggle('primary', !cleared);
     const stars = text('stars');
     stars.hidden = !cleared;
@@ -208,7 +208,6 @@ export function mountPanel(
     node.addEventListener('click', () => session.toggleAim(kind));
   }
   button('continue').addEventListener('click', () => session.retry());
-  button('forward').addEventListener('click', () => session.advanceStage());
 
   // 各ボタンに届く前に止めるため、上部の表示、パネル、報酬の全体で先に受け取る。
   const guard = new PhaseGuard();
@@ -216,7 +215,10 @@ export function mountPanel(
     area.addEventListener(
       'click',
       (event) => {
-        if (!guard.accepts(performance.now())) event.stopPropagation();
+        const now = performance.now();
+        // 決着の直前からの連打で、結果を見ないうちに「もう一度」やマップへ進まないように、止まるまで受け付けない。
+        const accepted = session.phase === 'result' ? guard.acceptsAfterPause(now) : guard.accepts(now);
+        if (!accepted) event.stopPropagation();
       },
       { capture: true },
     );
@@ -243,9 +245,13 @@ export function mountPanel(
     passing = window.setTimeout(() => show({ text: currentMessage(session), rejected: false }), STAGE_MESSAGE_MS);
   };
   const map = mountStageMap(session, progress, long, {
-    opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), list: text('map-list'), body: text('map-body'), longBox: text('map-long'),
+    opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), resume: button('map-resume'), list: text('map-list'), body: text('map-body'), longBox: text('map-long'),
     confirm: text('map-confirm'),
-    onClose: () => guard.phaseChanged(performance.now()),
+    onClose: (launched) => {
+      guard.phaseChanged(performance.now());
+      // 開いた直後の案内は、マップに隠れている間に消えているので、もう一度出す。
+      if (launched && session.inProgress) announce({ text: resumeMessage(session), rejected: false });
+    },
     onGuide,
     onStay: () => { if (!session.inProgress) announce({ text: stageMessage(session), rejected: false }); },
   }, cover);

@@ -24,11 +24,12 @@ export function mountSheet(
       if (open && current !== self) current?.setOpen(false);
       current = open ? self : null;
       sheet.hidden = !open;
+      // onChange で、見せたい所までスクロールできるように、先に戻す。
+      if (open) list.scrollTop = 0;
       opener.setAttribute('aria-expanded', String(open));
       onChange(open);
       if (open) {
         cover.cover();
-        list.scrollTop = 0;
         close.focus({ preventScroll: true });
         return;
       }
