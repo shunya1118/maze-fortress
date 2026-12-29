@@ -38,6 +38,22 @@ export const removeIcon = (size: number) => icon(size, (ctx, s) => {
   }
 });
 
+/** 塔の強化を表す、上向きの矢印。 */
+export const upgradeIcon = (size: number) => icon(size, (ctx, s) => {
+  ctx.lineJoin = 'round';
+  const shape = new Path2D();
+  for (const [i, [x, y]] of ([[0.5, 0.08], [0.9, 0.5], [0.66, 0.5], [0.66, 0.92], [0.34, 0.92], [0.34, 0.5], [0.1, 0.5]] as const).entries()) {
+    if (i === 0) shape.moveTo(s * x, s * y);
+    else shape.lineTo(s * x, s * y);
+  }
+  shape.closePath();
+  ctx.strokeStyle = '#fff6dc';
+  ctx.lineWidth = s * 0.14;
+  ctx.stroke(shape);
+  ctx.fillStyle = '#e59a2e';
+  ctx.fill(shape);
+});
+
 export const enemyIcon = (kind: EnemyKind, size: number) =>
   icon(size, (ctx, pixels) => drawEnemyIcon(ctx, pixels, kind));
 

@@ -1,4 +1,4 @@
-import type { FacilityKind } from '../core/facility';
+import type { FacilityKind, TowerLevel } from '../core/facility';
 import { UNIT, cutOut, type Art, type Box, type Context, type Pen } from './paper';
 
 /** 隣とつながっている向き。つながる側は、縁を付けずに続けて描く。 */
@@ -161,6 +161,19 @@ export function drawTower(pen: Pen, kind: FacilityKind): void {
   pen.at(0, PLACED.bottom - TOWER_BOTTOM * scale, () => tower.art(pen), { scale });
 }
 
+/** 強化した塔の札。色が見分けられなくても、星の数で段階が分かるようにする。 */
+export function drawLevel(pen: Pen, level: TowerLevel): void {
+  const half = level * 14 + 3;
+  pen.rect(-half, 17, half * 2, 30, 8, level === 3 ? '#a8323a' : '#2f5f8f');
+  for (let i = 0; i < level; i++) {
+    const points = Array.from({ length: 10 }, (_, n) => {
+      const [angle, r] = [(n * Math.PI) / 5 - Math.PI / 2, n % 2 ? 6.5 : 14];
+      return `${((i - (level - 1) / 2) * 28 + Math.cos(angle) * r).toFixed(2)} ${(33 + Math.sin(angle) * r).toFixed(2)}`;
+    });
+    pen.path(`M${points.join(' L')}Z`, '#ffe04d');
+  }
+}
+
 /** 盤面の絵の範囲。屋根と影がはみ出す分を含める。 */
 export const FACILITY_BOX: Box = { x: 0, y: -10, size: 172 };
 
@@ -171,7 +184,7 @@ export function imageSize(box: Box, cellSize: number): { readonly margin: number
 }
 
 /** 盤面に置いた施設。塔も道をふさぐので、足元に生け垣を続けて描く。 */
-export function facilityImage(cellSize: number, kind: FacilityKind, joined: Joined, variant: number): HTMLCanvasElement {
+export function facilityImage(cellSize: number, kind: FacilityKind, joined: Joined, variant: number, level: TowerLevel = 1): HTMLCanvasElement {
   const { margin, pixels } = imageSize(FACILITY_BOX, cellSize);
   const hedge = cutOut(pixels, FACILITY_BOX, (pen) => drawHedge(pen, kind, joined, TOWER[kind] ? 3 : variant));
   const canvas = document.createElement('canvas');
@@ -183,6 +196,7 @@ export function facilityImage(cellSize: number, kind: FacilityKind, joined: Join
   const to = joined.right ? margin + cellSize : pixels;
   ctx.drawImage(hedge, from, 0, to - from, pixels, from, 0, to - from, pixels);
   if (TOWER[kind]) ctx.drawImage(cutOut(pixels, FACILITY_BOX, (pen) => drawTower(pen, kind)), 0, 0);
+  if (level > 1) ctx.drawImage(cutOut(pixels, FACILITY_BOX, (pen) => drawLevel(pen, level)), 0, 0);
   return canvas;
 }
 

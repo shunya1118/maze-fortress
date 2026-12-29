@@ -1,5 +1,7 @@
 import { CASTLE_MAX_HP, ENEMIES, MAX_MANA, type BattleStats, type Wave } from './battle';
-import { FACILITY_COST, NO_FACILITIES, type FacilityCounts, type FacilityKind } from './facility';
+import {
+  FACILITY_COST, MAX_LEVEL, NO_FACILITIES, isTower, upgradeSpent, type FacilityCounts, type FacilityKind, type TowerLevel,
+} from './facility';
 import { canPlace, type GameState, type Snapshot } from './game';
 import { cellAt, type Field } from './grid';
 import { findPath } from './path';
@@ -13,6 +15,8 @@ const VERSION = 1;
 /** 経路は施設から決まるので残さない。 */
 interface SavedSnapshot {
   readonly facilities: readonly (readonly [number, FacilityKind])[];
+  /** 強化した塔だけの段階。v0.9.0までの記録にはない。 */
+  readonly levels?: readonly (readonly [number, TowerLevel])[];
   readonly gold: number;
   readonly stock: FacilityCounts;
   readonly bought: FacilityCounts;
@@ -60,7 +64,8 @@ export interface SavedRun {
   readonly won: WonBattle | null;
 }
 
-const pack = ({ facilities, gold, stock, bought }: Snapshot): SavedSnapshot => ({ facilities: [...facilities], gold, stock, bought });
+const pack = ({ facilities, levels, gold, stock, bought }: Snapshot): SavedSnapshot => (
+  { facilities: [...facilities], levels: [...levels], gold, stock, bought });
 
 export function saveRun({ stage, seed, progress, state, firstSortie, won }: Run): SavedRun {
   return {
@@ -146,16 +151,20 @@ function restoreCounts(saved: FacilityCounts): FacilityCounts {
   return Object.fromEntries(kinds.map((kind) => [kind, saved[kind]])) as FacilityCounts;
 }
 
-function restoreSnapshot(field: Field, { facilities, gold, stock, bought }: SavedSnapshot): Snapshot {
+function restoreSnapshot(field: Field, { facilities, levels = [], gold, stock, bought }: SavedSnapshot): Snapshot {
   check(isCount(gold));
   for (const [index, kind] of facilities) {
     check(isCount(index) && canPlace(field, cellAt(index)) && Object.hasOwn(NO_FACILITIES, kind));
   }
   const placed = new Map(facilities);
   check(placed.size === facilities.length);
+  // 段階が付くのは、置いてある塔だけ。建てたままの段階1は残さない。
+  for (const [index, level] of levels) check(isTower(placed.get(index) ?? '') && isCount(level, MAX_LEVEL) && level > 1);
+  const raised = new Map(levels);
+  check(raised.size === levels.length);
   const path = findPath(field, placed);
   if (!path) throw new Error('温室までの道がありません');
-  return { facilities: placed, gold, path, stock: restoreCounts(stock), bought: restoreCounts(bought) };
+  return { facilities: placed, levels: raised, gold, path, stock: restoreCounts(stock), bought: restoreCounts(bought) };
 }
 
 function restoreState(field: Field, board: SavedSnapshot, start: SavedSnapshot): GameState {
@@ -165,11 +174,16 @@ function restoreState(field: Field, board: SavedSnapshot, start: SavedSnapshot):
   return { field, ...now, start: before, stepDelta: null, history: [] };
 }
 
-/** 建設では、資金と購入額の合計も、支給された数も変わらない。食い違う記録を使うと、撤去で資金や施設が増える。 */
+/** 建設では、資金と、購入と強化に使った額の合計も、支給された数も変わらない。食い違う記録を使うと、撤去で資金や施設が増える。 */
 function checkBalance(now: Snapshot, before: Snapshot): void {
   const kinds = Object.keys(NO_FACILITIES) as FacilityKind[];
   const placed = ({ facilities }: Snapshot, kind: FacilityKind) => [...facilities.values()].filter((k) => k === kind).length;
-  const worth = ({ gold, bought }: Snapshot) => kinds.reduce((sum, kind) => sum + bought[kind] * (FACILITY_COST[kind] ?? 0), gold);
+  const upgrades = ({ facilities, levels }: Snapshot) => [...levels].reduce((sum, [index, level]) => {
+    const kind = facilities.get(index);
+    return sum + (kind && isTower(kind) ? upgradeSpent(kind, level) : 0);
+  }, 0);
+  const worth = (snapshot: Snapshot) => kinds.reduce(
+    (sum, kind) => sum + snapshot.bought[kind] * (FACILITY_COST[kind] ?? 0), snapshot.gold + upgrades(snapshot));
   const supplied = (snapshot: Snapshot, kind: FacilityKind) => snapshot.stock[kind] + placed(snapshot, kind) - snapshot.bought[kind];
   for (const snapshot of [now, before]) {
     check(kinds.every((kind) => snapshot.bought[kind] <= (FACILITY_COST[kind] === null ? 0 : placed(snapshot, kind))));

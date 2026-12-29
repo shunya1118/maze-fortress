@@ -741,6 +741,25 @@ body {
   }
 }
 
+/* 特殊な垣が3種類とも出て9個並んでも、名前と「60G〜」がボタンに収まるようにする。 */
+@media (max-width: 400px) {
+  .tools #tool-upgrade small {
+    font-size: 9px;
+    letter-spacing: -0.08em;
+  }
+}
+
+@media (max-width: 360px) {
+  .tools:not(:has(> [hidden])) button {
+    font-size: 8px;
+  }
+
+  .tools:not(:has(> [hidden])) #tool-upgrade small {
+    font-size: 8px;
+    letter-spacing: -0.12em;
+  }
+}
+
 .tools canvas,
 .spells canvas,
 .enemy-count canvas {

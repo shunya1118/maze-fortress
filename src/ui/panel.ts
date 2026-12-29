@@ -2,15 +2,15 @@ import type { SpellKind } from '../core/battle';
 import {
   SPECIAL_WALLS, TOWERS, isSpecialWall, ownedSpecialWalls, type FacilityKind,
 } from '../core/facility';
-import { canAfford } from '../core/game';
+import { canAfford, cheapestUpgrade } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, starMarks, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, starMarks, upgradeLabel, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
-import { facilityIcon, removeIcon, spellIcon } from './icons';
+import { facilityIcon, removeIcon, spellIcon, upgradeIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
 import type { SavedRecords } from './savedRecords';
@@ -28,7 +28,7 @@ const SHORT_NAME: Readonly<Record<FacilityKind, string>> = {
 };
 
 /** ボタンを並べる順。特殊壁は、手に入れるまで隠しておく。 */
-const TOOLS: readonly Tool[] = ['wall', ...TOWERS, ...SPECIAL_WALLS, 'remove'];
+const TOOLS: readonly Tool[] = ['wall', ...TOWERS, ...SPECIAL_WALLS, 'upgrade', 'remove'];
 const TOOL_ICON_SIZE = 22;
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -71,6 +71,8 @@ export function mountPanel(
     if (tool === 'remove') {
       label.textContent = '返却';
       node.append(removeIcon(TOOL_ICON_SIZE), '撤去', label);
+    } else if (tool === 'upgrade') {
+      node.append(upgradeIcon(TOOL_ICON_SIZE), '強化', label);
     } else {
       node.append(facilityIcon(tool, TOOL_ICON_SIZE), SHORT_NAME[tool], label);
     }
@@ -100,6 +102,12 @@ export function mountPanel(
     for (const { tool: kind, node, label } of toolButtons) {
       node.setAttribute('aria-pressed', String(kind === tool));
       if (kind === 'remove') continue;
+      if (kind === 'upgrade') {
+        label.textContent = upgradeLabel(state);
+        const cost = cheapestUpgrade(state);
+        node.classList.toggle('short', cost === null || state.gold < cost);
+        continue;
+      }
       node.hidden = isSpecialWall(kind) && !owned.includes(kind);
       label.textContent = priceLabel(state, kind);
       node.setAttribute('aria-label', `${FACILITY_NAME[kind]} ${label.textContent}`);
@@ -111,9 +119,10 @@ export function mountPanel(
     const specials = owned.map((kind) => `、${FACILITY_NAME[kind]}${count(kind)}個`).join('');
     const { rocks, beds } = state.field;
     const terrain = `${rocks.size ? `岩${rocks.size}個、` : ''}${beds.size ? `花壇${beds.size}マス、` : ''}`;
+    const raised = state.levels.size ? `（うち${state.levels.size}基を強化済み）` : '';
     text('board').setAttribute(
       'aria-label',
-      `ステージ${stageNumber(session)}、${session.stage.name}の盤面。${terrain}生け垣${count('wall')}個、どんぐり小屋${count('archer')}基、かぼちゃ砲${count('cannon')}基、霧吹きの塔${count('frost')}基${specials}、入口から温室まで${steps}歩`,
+      `ステージ${stageNumber(session)}、${session.stage.name}の盤面。${terrain}生け垣${count('wall')}個、どんぐり小屋${count('archer')}基、かぼちゃ砲${count('cannon')}基、霧吹きの塔${count('frost')}基${raised}${specials}、入口から温室まで${steps}歩`,
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';

@@ -19,6 +19,32 @@ export const FACILITY_COST: Readonly<Record<FacilityKind, number | null>> = {
   magic: null,
 };
 
+/** 塔の段階。建てたときは1。 */
+export type TowerLevel = 1 | 2 | 3;
+export const MAX_LEVEL = 3;
+
+/** 強化した塔の段階。キーはマス番号。建てたままの塔は含めない。 */
+export type Levels = ReadonlyMap<number, TowerLevel>;
+
+export const NO_LEVELS: Levels = new Map();
+
+/** 次の段階にする価格。段階1から2、2から3の順。新しく建てるより割高にし、空きがあるうちは広げる方を得にする。 */
+export const UPGRADE_COST: Readonly<Record<TowerKind, readonly [number, number]>> = {
+  archer: [60, 120],
+  cannon: [90, 180],
+  frost: [70, 140],
+};
+
+/** 次の段階にする価格。最大なら null。 */
+export function nextUpgradeCost(kind: TowerKind, level: TowerLevel): number | null {
+  return UPGRADE_COST[kind][level - 1] ?? null;
+}
+
+/** その段階までの強化に使った資金の合計。 */
+export function upgradeSpent(kind: TowerKind, level: TowerLevel): number {
+  return UPGRADE_COST[kind].slice(0, level - 1).reduce((sum, cost) => sum + cost, 0);
+}
+
 export type FacilityCounts = Readonly<Record<FacilityKind, number>>;
 
 export const NO_FACILITIES: FacilityCounts = { wall: 0, archer: 0, cannon: 0, frost: 0, thorn: 0, ice: 0, magic: 0 };

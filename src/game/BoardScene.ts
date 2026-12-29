@@ -6,7 +6,7 @@ import { OPEN_FIELD, cellIndex, sameCell, type Cell } from '../core/grid';
 import type { GameSession, SessionEvent } from '../core/session';
 import type { GameSounds } from '../audio/gameSounds';
 import type { BoardCover } from '../ui/boardCover';
-import { formatDelta, previewReason } from '../ui/messages';
+import { formatDelta, nextUpgrade, previewReason } from '../ui/messages';
 import type { MotionSetting } from '../ui/motionSetting';
 import type { Tutorial } from '../ui/tutorial';
 import { BattleView, SPELL_COLOR } from './BattleView';
@@ -16,7 +16,7 @@ import { previewMarks } from './previewMarks';
 import { ShownOffset } from './shownOffset';
 import { STAGE_THEME } from './stageTheme';
 import { besideColumn, tagRow } from './tagPosition';
-import { TapGesture, type PointerInput } from './tapGesture';
+import { TapGesture, upgradedCells, type PointerInput } from './tapGesture';
 
 const TEXTURE_KEY = 'board';
 const ARROW_CELLS_PER_SECOND = 0.8;
@@ -255,6 +255,11 @@ export class BoardScene extends Phaser.Scene {
         return;
       }
       case 'tool':
+        // 操作を選び直した後は、同じ塔への操作も続けて受け付ける。
+        this.#gesture.upgraded([], 0);
+        this.#cancelPointer();
+        this.#drawPreview();
+        return;
       case 'control':
         this.#cancelPointer();
         this.#drawPreview();
@@ -270,6 +275,8 @@ export class BoardScene extends Phaser.Scene {
     const { before, after, action, result } = event;
     // 押している間に戻す・リセットが行われたら、離しても確定させない。
     if (action.type === 'undo' || action.type === 'reset') this.#cancelPointer();
+    // 予告を描き直す前に伝え、続けて押した分を確定させない。
+    if (result.ok) this.#gesture.upgraded(upgradedCells(action, result), performance.now());
     if (before !== after) this.#redrawBoard();
     this.#drawPreview();
     // 古い結果が残って見えないように、盤面上に出す結果は常に最新の1件だけにする。
@@ -278,6 +285,7 @@ export class BoardScene extends Phaser.Scene {
     const cell = 'cell' in action ? action.cell : action.cells.at(-1);
     if (!cell) return;
     if (!result.ok) this.#showPopup(cell, '✕', '#b3261e');
+    else if (action.type === 'upgrade') this.#showPopup(cell, `Lv${after.levels.get(cellIndex(cell))}`, '#1d5fa8');
     else if (after.stepDelta) this.#showPopup(cell, `${formatDelta(after.stepDelta)}歩`, '#1d5fa8');
   }
 
@@ -320,8 +328,8 @@ export class BoardScene extends Phaser.Scene {
 
   #redrawBoard(): void {
     const texture = this.#texture();
-    const { state: { facilities, path }, phase } = this.#session;
-    this.#painter.draw(texture.context, facilities, path, phase === 'build');
+    const { state: { facilities, levels, path }, phase } = this.#session;
+    this.#painter.draw(texture.context, facilities, levels, path, phase === 'build');
     texture.refresh();
   }
 
@@ -369,9 +377,10 @@ export class BoardScene extends Phaser.Scene {
     const result = session.preview(...cells);
     const { tool, state } = session;
     const marks = previewMarks(cells, result);
+    const facility = tool === 'remove' || tool === 'upgrade' ? null : tool;
     // なぞっている間は、指のあるマスの範囲だけを出す。
     const last = cells.at(-1)!;
-    const placing = tool !== 'remove' && marks.at(-1)!.mark === 'ok' ? tool : null;
+    const placing = marks.at(-1)!.mark === 'ok' ? facility : null;
     this.#drawRange(cellCenter(this.#layout, last), placing ?? state.facilities.get(cellIndex(last)));
 
     if (result.ok && !sameCells(result.state.path, state.path)) {
@@ -388,8 +397,8 @@ export class BoardScene extends Phaser.Scene {
         if (mark === 'cross') this.#drawCross(center);
         continue;
       }
-      if (tool !== 'remove') {
-        this.#overlay.fillStyle(PREVIEW_COLOR[tool], 0.75);
+      if (facility) {
+        this.#overlay.fillStyle(PREVIEW_COLOR[facility], 0.75);
         this.#overlay.fillRect(center.x - s * 0.44, center.y - s * 0.44, s * 0.88, s * 0.88);
       }
       this.#strokeCell(center, COLOR.ok);
@@ -400,10 +409,16 @@ export class BoardScene extends Phaser.Scene {
 
   /** 予告の文。なぞっているときは、置ける数と資金の増減も出す。 */
   #previewText(cells: readonly Cell[], result: ActionResult): string | undefined {
-    if (!result.ok) return previewReason(result.reason, this.#session.tool === 'remove');
+    const { state, tool } = this.#session;
+    if (tool === 'upgrade' && cells.length === 1) {
+      const next = nextUpgrade(state, cells[0]!);
+      if (next) return result.ok ? `Lv${next.level} −${next.cost}G` : `${next.cost}G ${previewReason(result.reason) ?? ''}`;
+    }
+    if (!result.ok) return previewReason(result.reason, tool === 'remove');
     const steps = `${formatDelta(result.state.stepDelta ?? 0)}歩`;
     if (cells.length === 1) return steps;
-    const gold = result.state.gold - this.#session.state.gold;
+    const gold = result.state.gold - state.gold;
+    if (tool === 'upgrade') return `${cells.length - (result.skipped?.length ?? 0)}基 ${formatDelta(gold)}G`;
     return `${cells.length - (result.skipped?.length ?? 0)}マス ${gold ? `${formatDelta(gold)}G ` : ''}${steps}`;
   }
 

@@ -1,4 +1,4 @@
-import type { Facilities, FacilityKind } from '../core/facility';
+import type { Facilities, FacilityKind, Levels } from '../core/facility';
 import { cellAt, cellIndex, isInside, type Cell, type Field } from '../core/grid';
 import { cellCenter, sameLayout, type BoardLayout } from './boardLayout';
 import { FACILITY_BOX, facilityImage, imageSize, type Joined } from './facilityArt';
@@ -46,7 +46,7 @@ export class BoardPainter {
   }
 
   /** 建設中だけ、マス目を出す。 */
-  draw(ctx: Context, facilities: Facilities, path: readonly Cell[], building: boolean): void {
+  draw(ctx: Context, facilities: Facilities, levels: Levels, path: readonly Cell[], building: boolean): void {
     const { width, height, field, cellSize } = this.#layout;
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(this.#ground, 0, 0);
@@ -65,8 +65,9 @@ export class BoardPainter {
       }
       const joined = joinedHedge(field, facilities, cell, kind);
       const variant = (cell.x * 7 + cell.y * 5) % 4;
-      this.#blit(ctx, cell, FACILITY_BOX, `${kind}-${joined.left}-${joined.right}-${joined.down}-${variant}`,
-        () => facilityImage(cellSize, kind, joined, variant));
+      const level = levels.get(index) ?? 1;
+      this.#blit(ctx, cell, FACILITY_BOX, `${kind}-${joined.left}-${joined.right}-${joined.down}-${variant}-${level}`,
+        () => facilityImage(cellSize, kind, joined, variant, level));
     }
   }
 

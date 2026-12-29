@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FacilityKind } from '../src/core/facility';
+import { NO_LEVELS, type FacilityKind } from '../src/core/facility';
 import { OPEN_FIELD, cellIndex } from '../src/core/grid';
 import { STAGES } from '../src/core/stages';
 import { BoardPainter } from '../src/game/boardArt';
 import { computeBoardLayout } from '../src/game/boardLayout';
-import { FACILITY_BOX, drawTower, facilityImage } from '../src/game/facilityArt';
+import { FACILITY_BOX, drawLevel, drawTower, facilityImage } from '../src/game/facilityArt';
 import type { Context, Pen } from '../src/game/paper';
 import { STAGE_THEME } from '../src/game/stageTheme';
 
@@ -38,17 +38,17 @@ beforeEach(() => {
 const wall = new Map<number, FacilityKind>([0, 1, 2].map((x) => [cellIndex({ x, y: 3 }), 'wall']));
 const path = [OPEN_FIELD.entrance, OPEN_FIELD.castle];
 
-describe('絵の使い回し（紙の絵 P2-1）', () => {
-  const layoutOf = (width: number, height: number, field = OPEN_FIELD) => computeBoardLayout(field, width, height);
-  const count = (work: () => void) => {
-    const before = created;
-    work();
-    return created - before;
-  };
+const layoutOf = (width: number, height: number, field = OPEN_FIELD) => computeBoardLayout(field, width, height);
+const count = (work: () => void) => {
+  const before = created;
+  work();
+  return created - before;
+};
 
+describe('絵の使い回し（紙の絵 P2-1）', () => {
   it('同じ大きさの通知では何も作らず、マスの大きさが同じなら施設の絵を作り直さない', () => {
     const painter = new BoardPainter();
-    const draw = () => painter.draw(fakeContext(), wall, path, true);
+    const draw = () => painter.draw(fakeContext(), wall, NO_LEVELS, path, true);
     painter.relayout(layoutOf(750, 966), STAGE_THEME.open);
     expect(count(draw)).toBeGreaterThan(0);
     expect(count(() => { painter.relayout(layoutOf(750, 966), STAGE_THEME.open); draw(); })).toBe(0);
@@ -71,9 +71,29 @@ describe('絵の使い回し（紙の絵 P2-1）', () => {
   it('マスの大きさが変われば、施設の絵も作り直す', () => {
     const painter = new BoardPainter();
     painter.relayout(layoutOf(750, 966), STAGE_THEME.open);
-    painter.draw(fakeContext(), wall, path, true);
+    painter.draw(fakeContext(), wall, NO_LEVELS, path, true);
     painter.relayout(layoutOf(500, 966), STAGE_THEME.open);
-    expect(count(() => painter.draw(fakeContext(), wall, path, true))).toBeGreaterThan(0);
+    expect(count(() => painter.draw(fakeContext(), wall, NO_LEVELS, path, true))).toBeGreaterThan(0);
+  });
+});
+
+describe('強化した塔の札', () => {
+  it('段階が変わった塔だけ、絵を作り直す', () => {
+    const painter = new BoardPainter();
+    painter.relayout(layoutOf(750, 966), STAGE_THEME.open);
+    const tower = new Map([[31, 'archer' as const]]);
+    const draw = (level?: 2 | 3) => painter.draw(fakeContext(), tower, level ? new Map([[31, level]]) : NO_LEVELS, path, true);
+    draw();
+    expect(count(() => draw())).toBe(0);
+    expect(count(() => draw(2))).toBeGreaterThan(0);
+    expect(count(() => draw(3))).toBeGreaterThan(0);
+    expect(count(() => { draw(2); draw(3); draw(); })).toBe(0);
+  });
+
+  it.each([2, 3] as const)('Lv%iの札は、押せるマスからはみ出さない', (level) => {
+    const { left, right, top, bottom } = measureArt((pen) => drawLevel(pen, level));
+    expect(Math.min(left, top)).toBeGreaterThanOrEqual(-50);
+    expect(Math.max(right, bottom)).toBeLessThanOrEqual(50);
   });
 });
 
@@ -92,9 +112,9 @@ describe('つないだ生け垣の境目（紙の絵 P2-6）', () => {
     expect(layout.cellSize).toBe(cellSize);
     painter.relayout(layout, STAGE_THEME.open);
     // 1回目は部品を作る描画も混ざるので、使い回す2回目を見る。
-    painter.draw(fakeContext(), wall, path, false);
+    painter.draw(fakeContext(), wall, NO_LEVELS, path, false);
     draws = [];
-    painter.draw(fakeContext(), wall, path, false);
+    painter.draw(fakeContext(), wall, NO_LEVELS, path, false);
     const lefts = draws.filter((args) => args.length === 3).slice(-3).map(([, x]) => x as number);
     expect(lefts.map((x) => x + margin)).toEqual([0, 1, 2].map((x) => layout.left + x * cellSize));
   });
