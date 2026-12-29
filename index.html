@@ -62,6 +62,7 @@
           <div id="rewards" class="rewards" role="group" aria-label="報酬を1つ選ぶ"></div>
           <p id="stars" class="stars" role="img" hidden></p>
           <p id="record" class="record"></p>
+          <p id="title-news" class="title-news" role="status"></p>
           <p id="star-rule" class="star-rule"></p>
           <p id="seed" class="seed"></p>
         </div>
@@ -111,6 +112,7 @@
           <button type="button" id="map-close">閉じる</button>
         </div>
         <p class="sheet-note"></p>
+        <button type="button" id="map-titles" class="map-titles" aria-expanded="false" aria-controls="titles"></button>
         <button type="button" id="map-resume" class="map-resume primary" hidden>続きから<small></small></button>
         <div id="map-body" class="map-body">
           <div class="map-land">
@@ -126,6 +128,13 @@
             <button type="button" class="primary">始める</button>
           </div>
         </div>
+        <section id="titles" class="sheet map" role="dialog" aria-modal="true" aria-labelledby="titles-title" hidden>
+          <div class="sheet-head">
+            <h2 id="titles-title">称号</h2>
+            <button type="button" id="titles-close">戻る</button>
+          </div>
+          <div id="titles-list" class="settings-body titles-list" tabindex="0" role="group" aria-labelledby="titles-title"></div>
+        </section>
         <section id="settings" class="sheet map" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
           <div class="sheet-head">
             <h2 id="settings-title">設定</h2>
@@ -184,7 +193,7 @@
             </section>
           </div>
           <div id="settings-confirm" class="map-confirm" role="alertdialog" aria-labelledby="settings-question" hidden>
-            <p id="settings-question">開いた庭、途中の状態、庭と長い守りの記録をすべて消して、最初の庭から始めます。元には戻せません。消しますか？</p>
+            <p id="settings-question">開いた庭、途中の状態、庭と長い守りの記録、称号と倒した敵の合計をすべて消して、最初の庭から始めます。元には戻せません。消しますか？</p>
             <div class="map-answers">
               <button type="button">やめる</button>
               <button type="button" class="primary">消す</button>

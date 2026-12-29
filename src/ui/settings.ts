@@ -3,7 +3,7 @@ import type { MotionChoice, MotionSetting } from './motionSetting';
 import { PhaseGuard } from './phaseGuard';
 import type { SoundChannel, SoundLevel, SoundSetting } from './soundSetting';
 
-const ERASE_NOTE = '開いた庭、途中の状態、庭ごとの最高HPを消します。演出と音の設定は残ります';
+const ERASE_NOTE = '開いた庭、途中の状態、庭ごとの最高HP、称号を消します。演出と音の設定は残ります';
 const ERASE_UNAVAILABLE = 'URLで番号か庭を指定して開いている間は、消せません';
 const ERASE_FAILED = '消せなかったものがあります。もう一度試してください';
 const UNSAVED = '端末に残せませんでした。閉じるまでは、この設定で遊べます';

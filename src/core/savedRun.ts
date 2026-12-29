@@ -29,6 +29,18 @@ export interface WonBattle {
   readonly kills: number;
   readonly leaks: number;
   readonly bounty: number;
+  /** 魔法を使ったか。v0.16.0までの記録にはない。 */
+  readonly cast?: boolean;
+}
+
+/** 今の挑戦での戦い方。決着したWaveの分だけを含む。 */
+export interface Deeds {
+  /** 魔法を使ったか。 */
+  readonly cast: boolean;
+  /** 強化した塔で戦ったか。 */
+  readonly upgraded: boolean;
+  /** 敵が温室に着いたか。 */
+  readonly leaked: boolean;
 }
 
 /** Waveの間で持ち越すもの。 */
@@ -38,6 +50,8 @@ export interface Progress {
   readonly mana: number;
   /** 報酬で伸ばした能力。 */
   readonly stats: BattleStats;
+  /** v0.16.0までの記録にはない。 */
+  readonly deeds?: Deeds;
 }
 
 /** 遊んでいる途中の状態。盤面と進行だけで、選んだ操作や倍速は含めない。 */
@@ -82,7 +96,7 @@ export function restoreRun(value: unknown): Run | null {
     if (saved.version !== VERSION) return null;
     const stage = findStage(saved.stage);
     if (!stage) return null;
-    const { waveIndex, castleHp, mana, stats } = saved.progress;
+    const { waveIndex, castleHp, mana, stats, deeds } = saved.progress;
     check(isCount(saved.seed, SEED_LIMIT - 1));
     check(isCount(waveIndex, stage.waves.length - 1));
     checkHealth(castleHp, mana);
@@ -92,7 +106,7 @@ export function restoreRun(value: unknown): Run | null {
     check(saved.first ? true : saved.first === null && waveIndex === 0 && !won);
     return {
       stage, seed: saved.seed, won,
-      progress: { waveIndex, castleHp, mana, stats: restoreStats(stats) },
+      progress: { waveIndex, castleHp, mana, stats: restoreStats(stats), ...(deeds && { deeds: restoreDeeds(deeds) }) },
       state: restoreState(stage.field, saved.board, saved.start),
       firstSortie: saved.first && restoreState(stage.field, saved.first.board, saved.first.start),
     };
@@ -115,8 +129,9 @@ function checkHealth(castleHp: number, mana: number): void {
 }
 
 /** 撃破金はそのまま資金に加わるので、そのWaveの敵を倒して得られる額かを確かめる。 */
-function restoreWin({ castleHp, mana, kills, leaks, bounty }: WonBattle, wave: Wave): WonBattle {
+function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, wave: Wave): WonBattle {
   checkHealth(castleHp, mana);
+  check(cast === undefined || typeof cast === 'boolean');
   check([kills, leaks, bounty].every((count) => isCount(count)));
   // 守り切ったなら、出てきた敵はすべて倒したか、温室に着いている。
   // v0.6.0までは回復する敵がいなかった。そのときの記録も、更新した後に続けられるようにする。
@@ -126,7 +141,12 @@ function restoreWin({ castleHp, mana, kills, leaks, bounty }: WonBattle, wave: W
   const gold = spawns.map(({ kind }) => ENEMIES[kind].gold).sort((a, b) => a - b);
   const sum = (list: readonly number[]) => list.reduce((total, value) => total + value, 0);
   check(bounty >= sum(gold.slice(0, kills)) && bounty <= sum(gold.slice(leaks)));
-  return { castleHp, mana, kills, leaks, bounty };
+  return { castleHp, mana, kills, leaks, bounty, ...(cast !== undefined && { cast }) };
+}
+
+function restoreDeeds({ cast, upgraded, leaked }: Deeds): Deeds {
+  check([cast, upgraded, leaked].every((done) => typeof done === 'boolean'));
+  return { cast, upgraded, leaked };
 }
 
 /** v0.8.0までの記録には、かぼちゃ砲と霧吹きの塔の強化がない。そのときは最初の値にする。 */
