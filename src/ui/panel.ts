@@ -5,8 +5,9 @@ import {
 import { canAfford } from '../core/game';
 import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
+import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, currentMessage, describeEvent, isPassing, describeReward, formatDelta, priceLabel, recordMessage, spellCost, stageMessage, stageNumber, starMarks, type Message,
 } from './messages';
 import { mountEnemySheet } from './enemySheet';
 import { facilityIcon, removeIcon, spellIcon } from './icons';
@@ -142,6 +143,14 @@ export function mountPanel(
     forward.hidden = !session.cleared;
     forward.textContent = session.nextStage ? '次のステージへ' : 'ステージ1から';
     button('continue').classList.toggle('primary', !session.cleared);
+    const stars = text('stars');
+    stars.hidden = !session.cleared;
+    text('star-rule').textContent = session.cleared ? STAR_RULE : '';
+    if (session.cleared) {
+      const count = starsOf(session.castleHp);
+      stars.textContent = starMarks(count);
+      stars.setAttribute('aria-label', `星${count}（3つまで）`);
+    }
     text('record').textContent = session.cleared ? recordMessage(session.castleHp, records.latest) : '';
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };

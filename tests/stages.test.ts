@@ -8,6 +8,7 @@ import { findPath, stepCount } from '../src/core/path';
 import { nextSeed } from '../src/core/random';
 import { GameSession } from '../src/core/session';
 import { STAGES, parseField, type Stage, type StageId } from '../src/core/stages';
+import { starsOf } from '../src/core/stars';
 import { WAVES } from '../src/core/waves';
 import { cellCenter, computeBoardLayout, pointToCell } from '../src/game/boardLayout';
 import { previewMarks } from '../src/game/previewMarks';
@@ -247,6 +248,7 @@ describe('難しさ', () => {
     });
     expect([session.phase, session.battle?.outcome]).toEqual(['result', 'victory']);
     expect(session.cleared).toBe(true);
+    expect(starsOf(session.castleHp)).toBe(3);
   });
 
   it.each(STAGES)('$name：何も建てなければ負ける', (stage) => {

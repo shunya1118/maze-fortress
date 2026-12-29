@@ -7,6 +7,7 @@ import { cellIndex } from '../core/grid';
 import { stepCount } from '../core/path';
 import { REWARDS, type RewardId } from '../core/rewards';
 import { STAGES } from '../core/stages';
+import { STAR_HP, type Stars } from '../core/stars';
 import type { GameSession, SessionEvent, Tool } from '../core/session';
 import type { ClearRecord } from './savedRecords';
 import { ENEMY_NAME, ENEMY_ORDER, describeEnemies } from './enemyGuide';
@@ -209,6 +210,14 @@ export function recordMessage(hp: number, record: ClearRecord | null): string {
   if (record.previous === null) return `${result}（初めての記録）`;
   return hp > record.previous ? `${result} 記録更新！（前は${record.previous}）` : `${result}（最高は${record.previous}）`;
 }
+
+/** 塗った星と、輪郭だけの星。色が見分けられなくても数が分かるようにする。 */
+export function starMarks(stars: Stars): string {
+  return '★'.repeat(stars) + '☆'.repeat(3 - stars);
+}
+
+/** 星の条件。決着の画面とマップで同じ文を使う。 */
+export const STAR_RULE = `温室の残りHPが${STAR_HP[2]}以上で${starMarks(2)}、${STAR_HP[3]}以上で${starMarks(3)}`;
 
 export function stageNumber({ stage }: GameSession): number {
   return STAGES.indexOf(stage) + 1;

@@ -233,6 +233,17 @@ body {
   font-size: 15px;
 }
 
+.stars {
+  color: #ffd76a;
+  letter-spacing: 0.08em;
+}
+
+.star-rule {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: normal;
+}
+
 .hint {
   display: flex;
   flex: 1;
@@ -370,6 +381,7 @@ body {
   margin: 4px auto 0;
   color: var(--parchment);
   font-size: 12px;
+  white-space: pre-line;
 }
 
 .sheet-note.rejected {
@@ -473,6 +485,17 @@ body {
 
 .map-text small {
   font-size: 12px;
+}
+
+/* 途中の印と並ぶと狭い画面で収まらないので、行を分ける。 */
+.map-text .map-record {
+  display: block;
+}
+
+.map-text .stars {
+  margin-right: 6px;
+  color: #8a4b00;
+  font-size: 14px;
 }
 
 .map-text .map-badge {
