@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { CANNON, FROST, ICE, SPELLS, THORN } from '../core/battle';
+import { SPELLS, effectRange } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
 import type { ActionResult } from '../core/game';
 import { OPEN_FIELD, cellIndex, sameCell, type Cell } from '../core/grid';
@@ -26,6 +26,17 @@ const PREVIEW_COLOR: Readonly<Record<FacilityKind, number>> = {
   wall: 0x4f9f6b, archer: 0xc98544, cannon: 0xf08a2c, frost: 0x4f86d2, thorn: 0xc23a5c, ice: 0x5fb4dc, magic: 0x7a4fb0,
 };
 
+/** 届く範囲の円の色。範囲のない施設には使わない。 */
+const RANGE_COLOR: Readonly<Record<FacilityKind, { readonly fill: number; readonly line: number }>> = {
+  wall: { fill: 0xffffff, line: COLOR.outline },
+  archer: { fill: 0xfff3b0, line: 0x8a5a22 },
+  cannon: { fill: 0xffe2b8, line: 0xc2601a },
+  frost: { fill: 0xd6ecff, line: 0x3f6fc4 },
+  thorn: { fill: 0xf3c0c8, line: 0x8c2f4a },
+  ice: { fill: 0xc6ecfb, line: 0x2f7fa8 },
+  magic: { fill: 0xffffff, line: COLOR.outline },
+};
+
 function sameCells(a: readonly Cell[] | null, b: readonly Cell[] | null): boolean {
   return a === b || (a !== null && b !== null && a.length === b.length && a.every((cell, i) => sameCell(cell, b[i]!)));
 }
@@ -42,6 +53,7 @@ export class BoardScene extends Phaser.Scene {
   readonly #painter = new BoardPainter();
   #theme: StageTheme | null = null;
   #arrows!: Phaser.GameObjects.Graphics;
+  #range!: Phaser.GameObjects.Graphics;
   #guide!: Phaser.GameObjects.Graphics;
   #overlay!: Phaser.GameObjects.Graphics;
   #tag!: Phaser.GameObjects.Text;
@@ -67,6 +79,7 @@ export class BoardScene extends Phaser.Scene {
     this.textures.createCanvas(TEXTURE_KEY, this.scale.width, this.scale.height);
     this.#board = this.add.image(0, 0, TEXTURE_KEY).setOrigin(0);
     this.#arrows = this.add.graphics();
+    this.#range = this.add.graphics();
     this.#battleView = new BattleView(this);
     this.#guide = this.add.graphics().setDepth(3);
     this.#overlay = this.add.graphics().setDepth(3);
@@ -175,7 +188,7 @@ export class BoardScene extends Phaser.Scene {
     if (cells.length > 1) {
       if (phase === 'build') this.#session.traceCells(cells);
     } else if (phase === 'build' || phase === 'battle') {
-      // 決着後は結果の表示を残す。戦闘中のタップは、変更できない理由を出すために通す。
+      // 決着後は結果の表示を残す。戦闘中のタップは、範囲を見るためと、変更できない理由を出すために通す。
       this.#session.tapCell(cells[0]!);
     }
   }
@@ -244,6 +257,7 @@ export class BoardScene extends Phaser.Scene {
   }
 
   #onSessionEvent(event: SessionEvent): void {
+    if (event.type !== 'mana') this.#drawInspected();
     switch (event.type) {
       case 'scene': {
         const moved = event.change === 'select' || event.change === 'resume';
@@ -264,6 +278,9 @@ export class BoardScene extends Phaser.Scene {
       case 'control':
         this.#cancelPointer();
         this.#drawPreview();
+        return;
+      case 'inspect':
+        this.#clearPopup();
         return;
       case 'battle':
       case 'cast':
@@ -321,6 +338,7 @@ export class BoardScene extends Phaser.Scene {
     // 揺れたときに、盤面の端から見える色。
     this.cameras.main.setBackgroundColor(theme.outside);
     this.#redrawBoard();
+    this.#drawInspected();
     this.#drawPreview();
   }
 
@@ -371,7 +389,7 @@ export class BoardScene extends Phaser.Scene {
     if (session.battle) {
       const spell = session.aiming;
       if (spell) {
-        this.#drawCircle(cellCenter(this.#layout, cells[0]!), SPELLS[spell].radius, SPELL_COLOR[spell].fill, SPELL_COLOR[spell].line);
+        this.#drawCircle(this.#overlay, cellCenter(this.#layout, cells[0]!), SPELLS[spell].radius, SPELL_COLOR[spell].fill, SPELL_COLOR[spell].line);
       }
       return;
     }
@@ -383,7 +401,7 @@ export class BoardScene extends Phaser.Scene {
     // なぞっている間は、指のあるマスの範囲だけを出す。
     const last = cells.at(-1)!;
     const placing = marks.at(-1)!.mark === 'ok' ? facility : null;
-    this.#drawRange(cellCenter(this.#layout, last), placing ?? state.facilities.get(cellIndex(last)));
+    this.#drawRange(this.#overlay, cellCenter(this.#layout, last), placing ?? state.facilities.get(cellIndex(last)));
 
     if (result.ok && !sameCells(result.state.path, state.path)) {
       this.#overlay.fillStyle(COLOR.ok, 0.85);
@@ -395,7 +413,7 @@ export class BoardScene extends Phaser.Scene {
     for (const { cell, mark } of marks) {
       const center = cellCenter(this.#layout, cell);
       if (mark !== 'ok') {
-        this.#strokeCell(center, mark === 'cross' ? COLOR.ng : COLOR.outline);
+        this.#strokeCell(this.#overlay, center, mark === 'cross' ? COLOR.ng : COLOR.outline);
         if (mark === 'cross') this.#drawCross(center);
         continue;
       }
@@ -403,7 +421,7 @@ export class BoardScene extends Phaser.Scene {
         this.#overlay.fillStyle(PREVIEW_COLOR[facility], 0.75);
         this.#overlay.fillRect(center.x - s * 0.44, center.y - s * 0.44, s * 0.88, s * 0.88);
       }
-      this.#strokeCell(center, COLOR.ok);
+      this.#strokeCell(this.#overlay, center, COLOR.ok);
     }
     const text = this.#previewText(cells, result);
     if (text) this.#showTag(cells, text);
@@ -425,12 +443,19 @@ export class BoardScene extends Phaser.Scene {
   }
 
   /** 塔や壁の効果が届く範囲。 */
-  #drawRange(center: Point, kind: FacilityKind | undefined): void {
-    if (kind === 'archer') this.#drawCircle(center, this.#session.stats.archerRange, 0xfff3b0, 0x8a5a22);
-    if (kind === 'cannon') this.#drawCircle(center, CANNON.range, 0xffe2b8, 0xc2601a);
-    if (kind === 'frost') this.#drawCircle(center, FROST.range, 0xd6ecff, 0x3f6fc4);
-    if (kind === 'thorn') this.#drawCircle(center, THORN.radius, 0xf3c0c8, 0x8c2f4a);
-    if (kind === 'ice') this.#drawCircle(center, ICE.radius, 0xc6ecfb, 0x2f7fa8);
+  #drawRange(graphics: Phaser.GameObjects.Graphics, center: Point, kind: FacilityKind | undefined): void {
+    const radius = kind && effectRange(kind, this.#session.stats);
+    if (kind && radius) this.#drawCircle(graphics, center, radius, RANGE_COLOR[kind].fill, RANGE_COLOR[kind].line);
+  }
+
+  /** 防衛中に選んだ施設の範囲。指を離しても残し、敵とHPバーを隠さないように、その下に描く。 */
+  #drawInspected(): void {
+    this.#range.clear();
+    const { inspected, state } = this.#session;
+    if (!inspected) return;
+    const center = cellCenter(this.#layout, inspected);
+    this.#drawRange(this.#range, center, state.facilities.get(cellIndex(inspected)));
+    this.#strokeCell(this.#range, center, COLOR.ok);
   }
 
   #drawCross(center: Point): void {
@@ -441,15 +466,15 @@ export class BoardScene extends Phaser.Scene {
   }
 
   /** 塔や魔法が届く範囲。敵の中心がこの円に入ると当たる。 */
-  #drawCircle({ x, y }: Point, radius: number, fill: number, line: number): void {
+  #drawCircle(graphics: Phaser.GameObjects.Graphics, { x, y }: Point, radius: number, fill: number, line: number): void {
     const s = this.#layout.cellSize;
-    this.#overlay.fillStyle(fill, 0.3).fillCircle(x, y, radius * s);
-    this.#overlay.lineStyle(s * 0.06, line, 0.9).strokeCircle(x, y, radius * s);
+    graphics.fillStyle(fill, 0.3).fillCircle(x, y, radius * s);
+    graphics.lineStyle(s * 0.06, line, 0.9).strokeCircle(x, y, radius * s);
   }
 
-  #strokeCell({ x, y }: Point, color: number): void {
+  #strokeCell(graphics: Phaser.GameObjects.Graphics, { x, y }: Point, color: number): void {
     const s = this.#layout.cellSize;
-    this.#overlay.lineStyle(s * 0.09, color, 1).strokeRect(x - s / 2, y - s / 2, s, s);
+    graphics.lineStyle(s * 0.09, color, 1).strokeRect(x - s / 2, y - s / 2, s, s);
   }
 
   /** 指と、なぞったマスに重ならない位置へ出す。横に出すときは、狭い側でも収まるように歩数を2行目に送る。 */

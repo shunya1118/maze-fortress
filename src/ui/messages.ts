@@ -1,6 +1,6 @@
-import { MANA_UNITS, SPELLS, TICKS_PER_SECOND, towerPower, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
+import { ICE, MANA_UNITS, SPELLS, THORN, TICKS_PER_SECOND, effectRange, towerPower, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
-  FACILITY_COST, MAX_LEVEL, isSpecialWall, isTower, nextUpgradeCost, type FacilityKind,
+  FACILITY_COST, MAX_LEVEL, isSpecialWall, isTower, nextUpgradeCost, type FacilityKind, type TowerKind, type TowerLevel,
 } from '../core/facility';
 import { canAfford, cheapestUpgrade, type Action, type GameState, type RejectReason } from '../core/game';
 import { cellIndex, type Cell } from '../core/grid';
@@ -203,6 +203,7 @@ function battleMessage(session: GameSession): string {
       ? `全Waveを防衛：${summary}、温室のHP ${battle.castleHp}`
       : `Wave ${waveNumber}を防衛：${summary}、+${session.earnedGold}G`;
   }
+  if (session.inspected) return describeFacility(session, session.inspected);
   const boss = bossMessage(session);
   if (session.aiming && boss) return `${boss} ${SPELL_NAME[session.aiming]}のマスをタップ`;
   if (session.aiming) return AIM_MESSAGE[session.aiming];
@@ -358,13 +359,33 @@ function describeSuccess(session: GameSession, event: SessionEvent): string {
   return `${removed ? FACILITY_NAME[removed] : '施設'}を撤去：${change}`;
 }
 
+/** 1発の強さ。遅くする塔は、その時間も書く。 */
+function describePower(kind: TowerKind, level: TowerLevel, stats: BattleStats): string {
+  const { damage, duration } = towerPower(kind, level, stats);
+  return `攻撃力${damage}${duration ? `・効果${duration / TICKS_PER_SECOND}秒` : ''}`;
+}
+
+/** 防衛中に選んだ施設の、今の強さと届く範囲。320pxの幅でも1行に収まる長さにする。 */
+function describeFacility({ state: { facilities, levels }, stats }: GameSession, cell: Cell): string {
+  const kind = facilities.get(cellIndex(cell));
+  if (!kind) return '';
+  const name = FACILITY_NAME[kind];
+  const range = effectRange(kind, stats);
+  if (isTower(kind)) {
+    const level = levels.get(cellIndex(cell)) ?? 1;
+    return `${name} Lv${level}：${describePower(kind, level, stats)}・射程${range}`;
+  }
+  if (kind === 'thorn') return `${name}：${THORN.interval / TICKS_PER_SECOND}秒ごとに${THORN.damage}ダメージ・範囲${range}`;
+  if (kind === 'ice') return `${name}：敵の速さを1/${ICE.slowdown}にする・範囲${range}`;
+  return name;
+}
+
 /** 強化した塔の段階と、1発の強さ。 */
 function describeUpgrade({ state: { facilities, levels }, stats }: GameSession, cell: Cell): string {
   const kind = facilities.get(cellIndex(cell));
   if (!kind || !isTower(kind)) return '';
   const level = levels.get(cellIndex(cell)) ?? 1;
-  const { damage, duration } = towerPower(kind, level, stats);
-  return `${FACILITY_NAME[kind]}をLv${level}に強化：攻撃力${damage}${duration ? `・効果${duration / TICKS_PER_SECOND}秒` : ''}`;
+  return `${FACILITY_NAME[kind]}をLv${level}に強化：${describePower(kind, level, stats)}`;
 }
 
 /** なぞった操作の結果。飛ばしたマスは、最初に見つかった直せる理由だけを添える。 */
