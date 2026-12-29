@@ -6,7 +6,7 @@ export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
 export type EnemyLook = (typeof ENEMY_LOOKS)[number];
 
 /** 盤面に出す大きさ。1なら、絵の1マス分が盤面の1マスになる。 */
-export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, boar: 1.4, mole: 1.4 };
+export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, shaman: 0.95, boar: 1.4, mole: 1.4 };
 /** 盤面に出す絵の範囲。中心をマスの中心に合わせるので、どの敵も同じにする。 */
 const BOARD_BOX: Box = { x: 0, y: 0, size: 164 };
 /** 盤面の絵の一辺。単位はマス。 */
@@ -18,12 +18,13 @@ const ICON_BOX: Readonly<Record<EnemyKind, Box>> = {
   wolf: { x: 2, y: -5, size: 134 },
   slime: { x: 3, y: 6, size: 104 },
   orc: { x: 2, y: -6, size: 122 },
+  shaman: { x: 1, y: -2, size: 116 },
   boar: { x: 4, y: -2, size: 146 },
   mole: { x: 2, y: -4, size: 124 },
 };
 
 const ART: Readonly<Record<EnemyKind, (pen: Pen, changed: boolean) => void>> = {
-  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, boar: drawBoar, mole: drawMole,
+  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, shaman: drawFrog, boar: drawBoar, mole: drawMole,
 };
 
 /** 遅い敵は水色にし、止まった敵は足元も凍らせる。changed は、突進中や潜っている間のボスの姿。 */
@@ -135,6 +136,33 @@ function drawBear(pen: Pen): void {
   eye(pen, -4, -25, 4.8);
   eye(pen, 25, -25, 4.8);
   pen.line('M-13 -37 L1 -33 M33 -37 L22 -33', '#241f2c', 4);
+}
+
+/** ハートの付いた白い薬箱を提げたカエル。頭の上に飛び出した目と、横に長い口で見分ける。 */
+function drawFrog(pen: Pen): void {
+  pen.ellipse(-30, 24, 17, 15, '#3f8a34');
+  pen.ellipse(-29, 39, 18, 6, '#2f6d2a');
+  pen.ellipse(28, 39, 17, 6, '#3f8a34');
+  pen.ellipse(-3, 17, 32, 23, '#58ab3f');
+  pen.ellipse(6, 23, 21, 16, '#e6f2b4');
+  pen.ellipse(-12, -29, 14, 14, '#58ab3f');
+  pen.ellipse(27, -29, 14, 14, '#6dc04c');
+  pen.ellipse(8, -9, 39, 21, '#6dc04c');
+  pen.path('M-24 -4 C-8 12 26 12 42 -4 C38 14 -18 16 -24 -4Z', '#e6f2b4');
+  pen.line('M-22 -5 C-6 9 24 9 40 -5', '#2f5a24', 3.6);
+  for (const x of [-11, 29]) {
+    pen.ellipse(x, -30, 9.5, 9.5, '#fffdf0');
+    pen.ellipse(x + 2, -29, 5, 6, DARK);
+    pen.ellipse(x + 4, -32, 1.8, 1.8, '#fff');
+  }
+  pen.ellipse(-19, -5, 5, 3.4, '#ee8f8a', 0.8);
+  pen.ellipse(38, -7, 4, 3.2, '#ee8f8a', 0.8);
+  // 薬箱。
+  pen.path('M-26 8 C-12 18 2 20 14 18', '#58ab3f');
+  pen.line('M-27 7 C-14 15 0 18 12 18', '#8a4a2a', 4);
+  pen.rect(-3, 15, 35, 26, 4, '#b8455c');
+  pen.rect(0, 18, 29, 20, 3, '#fffaf0');
+  pen.path('M14.5 35 C2 27 5 19 10 20 C13 20.5 14.5 23 14.5 24 C14.5 23 16 20.5 19 20 C24 19 27 27 14.5 35Z', '#e2476a');
 }
 
 /** 鍋をかぶり、赤いマントを着けたイノシシ。突進中は鍋が脱げ、赤くなって鼻息を出す。 */

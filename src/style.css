@@ -775,6 +775,31 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 5種類が並んでも、数がボタンからはみ出さないようにする。 */
+#enemies > span:has(> :nth-child(5)) {
+  gap: 1px;
+}
+
+#enemies > span:has(> :nth-child(5)) .enemy-count {
+  font-size: 10px;
+}
+
+#enemies > span:has(> :nth-child(5)) canvas {
+  width: 14px !important;
+  height: 14px !important;
+}
+
+@media (max-width: 360px) {
+  #enemies > span:has(> :nth-child(5)) .enemy-count {
+    font-size: 9px;
+  }
+
+  #enemies > span:has(> :nth-child(5)) canvas {
+    width: 12px !important;
+    height: 12px !important;
+  }
+}
+
 .controls #start,
 .controls #continue {
   flex: 1.4;

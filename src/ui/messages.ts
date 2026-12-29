@@ -186,11 +186,11 @@ function bossMessage(session: GameSession): string | null {
   return session.burrowed ? `${ENEMY_NAME.mole}が潜行中！` : null;
 }
 
-/** 種類ごとの数。4種類でも1行に収まる長さにする。 */
-function describeWave(wave: Wave, kinds: readonly EnemyKind[] = ENEMY_ORDER): string {
-  return describeEnemies(wave)
-    .filter(({ kind }) => kinds.includes(kind))
-    .map(({ name, boss, count }) => (boss ? `ボス ${name}` : `${name}${count}`))
+/** 種類ごとの数。1行に収まるように、種類が limit より多いときは名前だけにする。数は次の敵のボタンと説明で分かる。 */
+function describeWave(wave: Wave, limit: number, kinds: readonly EnemyKind[] = ENEMY_ORDER): string {
+  const enemies = describeEnemies(wave).filter(({ kind }) => kinds.includes(kind));
+  return enemies
+    .map(({ name, boss, count }) => (boss ? `ボス ${name}` : enemies.length > limit ? name : `${name}${count}`))
     .join('・');
 }
 
@@ -198,7 +198,7 @@ function describeWave(wave: Wave, kinds: readonly EnemyKind[] = ENEMY_ORDER): st
 function nextWave({ stage: { waves }, waveNumber }: GameSession): string {
   const wave = waves[waveNumber - 1]!;
   const seen = new Set(waves.slice(0, waveNumber - 1).flatMap(({ spawns }) => spawns.map(({ kind }) => kind)));
-  const fresh = describeWave(wave, ENEMY_ORDER.filter((kind) => !seen.has(kind)));
+  const fresh = describeWave(wave, 2, ENEMY_ORDER.filter((kind) => !seen.has(kind)));
   return `${wave.spawns.length}体${fresh ? `（${fresh}）` : ''}`;
 }
 
@@ -241,7 +241,7 @@ function sceneMessage(session: GameSession, event: Extract<SessionEvent, { type:
   const { waveNumber, wave } = session;
   switch (event.change) {
     case 'start':
-      return `Wave ${waveNumber}：${describeWave(wave)}`;
+      return `Wave ${waveNumber}：${describeWave(wave, 4)}`;
     case 'next':
       return `${rewardLabel(event.reward)}！ 次は${nextWave(session)}`;
     case 'stage':

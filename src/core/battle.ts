@@ -12,7 +12,7 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'boar' | 'mole';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'shaman' | 'boar' | 'mole';
 
 /** 敵を1体倒すと得られる資金。 */
 export const KILL_GOLD = 5;
@@ -25,6 +25,14 @@ export interface EnemyTraits {
   readonly damage: number;
   /** 倒すと得られる資金。 */
   readonly gold: number;
+  /** 決まった刻みごとに、周りの敵のHPを回復する。同じ種類の敵とボスは回復しない。 */
+  readonly heal?: {
+    /** 自分の中心から、回復する敵の中心までの距離。単位はマス。 */
+    readonly radius: number;
+    readonly amount: number;
+    /** 出てきてから、この刻みごとに回復する。 */
+    readonly interval: number;
+  };
   /** ボスだけが持つ。魔法の足止めは効きにくい。 */
   readonly boss?: {
     /** HPが半分以下になると、この速さで突進する。 */
@@ -39,6 +47,8 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   wolf: { speed: 32, damage: 2, gold: KILL_GOLD },
   slime: { speed: 16, damage: 1, gold: KILL_GOLD },
   orc: { speed: 14, damage: 4, gold: KILL_GOLD },
+  // 3秒ごと。
+  shaman: { speed: 20, damage: 2, gold: KILL_GOLD, heal: { radius: 1.5, amount: 10, interval: 180 } },
   boar: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { chargeSpeed: 20 } },
   // 3秒歩き、2秒潜る。
   mole: { speed: 12, damage: 10, gold: BOSS_GOLD, boss: { burrow: { walk: 180, dig: 120 } } },
@@ -205,6 +215,15 @@ export interface Defeat {
   readonly crushed: boolean;
 }
 
+/** 1体の敵による回復。表示にだけ使う。 */
+export interface Heal {
+  /** 回復した敵の位置。 */
+  readonly from: Cell;
+  readonly radius: number;
+  /** HPが増えた敵の位置。1体以上ある。 */
+  readonly to: readonly Cell[];
+}
+
 export interface BattleState extends BattleSetup {
   readonly path: readonly Cell[];
   readonly towers: readonly Tower[];
@@ -228,6 +247,8 @@ export interface BattleState extends BattleSetup {
   readonly blasts: readonly Cast[];
   /** この刻みで倒した敵。城に着いた敵は含めない。 */
   readonly fallen: readonly Defeat[];
+  /** この刻みの回復。HPが増えた敵がいなければ含めない。 */
+  readonly heals: readonly Heal[];
 }
 
 export function createBattle(
@@ -260,6 +281,7 @@ export function createBattle(
     pendingSpells: [],
     blasts: [],
     fallen: [],
+    heals: [],
   };
 }
 
@@ -287,7 +309,7 @@ export function castSpell(state: BattleState, kind: SpellKind, cell: Cell): Cast
 }
 
 /**
- * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → 魔法 → 棘 → 塔の攻撃 → 勝敗。
+ * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → 魔法 → 棘 → 塔の攻撃 → 回復 → 勝敗。
  * 到達した敵は攻撃の前に取り除くので、撃破と到達の両方に数えられることはない。
  */
 export function stepBattle(state: BattleState): BattleState {
@@ -321,8 +343,10 @@ export function stepBattle(state: BattleState): BattleState {
     (targets, cell) => strike(state, targets, cell, THORN.radius, THORN.damage),
     survivors,
   );
-  const { towers, enemies, shots } = fire(state, pricked);
-  const killed = [...crushed, ...missing(survivors, enemies)];
+  const { towers, enemies: standing, shots } = fire(state, pricked);
+  const killed = [...crushed, ...missing(survivors, standing)];
+  // 攻撃の後なので、この刻みで倒れた敵は回復せず、回復もしない。
+  const { enemies, heals } = heal(state, standing);
 
   return {
     field: state.field,
@@ -346,6 +370,7 @@ export function stepBattle(state: BattleState): BattleState {
     pendingSpells: [],
     blasts: state.pendingSpells,
     fallen: killed.map(({ id, progress }, index) => ({ id, progress, crushed: index < crushed.length })),
+    heals,
   };
 }
 
@@ -403,6 +428,31 @@ export function isChilled({ ices, path, tick }: BattleState, { progress, chilled
 
 function traitsOf(wave: Wave, { id }: Enemy): EnemyTraits {
   return ENEMIES[wave.spawns[id]!.kind];
+}
+
+/** 周りの敵を回復する。止められている間は回復せず、その間も回復する時刻は変わらない。最初のHPより多くはならない。 */
+function heal(state: BattleState, standing: readonly Enemy[]): Pick<BattleState, 'enemies' | 'heals'> {
+  const { wave, path, tick } = state;
+  let enemies = standing;
+  const heals: Heal[] = [];
+  for (const healer of standing) {
+    const power = traitsOf(wave, healer).heal;
+    const age = tick - wave.spawns[healer.id]!.tick;
+    // この刻みの霜おろしで止まった敵も、回復しない。
+    if (!power || age === 0 || age % power.interval !== 0 || isFrozen(state, healer)) continue;
+    const from = positionOnPath(path, healer.progress);
+    const to: Cell[] = [];
+    enemies = enemies.map((enemy) => {
+      const { boss, heal: healing } = traitsOf(wave, enemy);
+      const { hp: maxHp } = wave.spawns[enemy.id]!;
+      const position = positionOnPath(path, enemy.progress);
+      if (boss || healing || enemy.hp >= maxHp || !isWithin(position, from, power.radius)) return enemy;
+      to.push(position);
+      return { ...enemy, hp: Math.min(maxHp, enemy.hp + power.amount) };
+    });
+    if (to.length > 0) heals.push({ from, radius: power.radius, to });
+  }
+  return { enemies, heals };
 }
 
 /** 唱えた順に1つずつ処理する。押し戻した敵は、次の魔法には戻った先の位置で当たる。 */

@@ -570,6 +570,80 @@ describe('足止めの上限', () => {
   });
 });
 
+describe('回復する敵（カエル）', () => {
+  const { radius, amount, interval } = ENEMIES.shaman.heal!;
+  const SPAWN = 40;
+  const wave = { spawns: [
+    { kind: 'goblin', hp: 100, tick: 0 }, { kind: 'shaman', hp: 100, tick: SPAWN }, { kind: 'boar', hp: 100, tick: SPAWN + 1 },
+    { kind: 'shaman', hp: 100, tick: SPAWN + 2 },
+  ] } as const satisfies Wave;
+  const enemy = (id: number, cells: number, hp: number, more: Partial<Enemy> = {}): Enemy => ({ id, hp, progress: cells * UNITS_PER_CELL, ...more });
+  /** 2体目のカエルは回復の刻みが違うので、同時には働かない。 */
+  const ready = (enemies: readonly Enemy[], age: number, facilities: Facilities = new Map()): BattleState => ({
+    ...createBattle(facilities, createGame().path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA }),
+    spawned: wave.spawns.length, enemies, tick: SPAWN + age,
+  });
+  const hps = ({ enemies }: BattleState) => enemies.map(({ hp }) => hp);
+
+  it('出てきてから3秒ごとの刻みだけ、傷ついた敵を回復する', () => {
+    expect(interval).toBe(3 * TICKS_PER_SECOND);
+    const healed = [0, 1, interval - 1, interval, interval + 1, 2 * interval]
+      .map((age) => hps(stepBattle(ready([enemy(0, 5, 50), enemy(1, 5, 50)], age)))[0]);
+    expect(healed).toEqual([50, 50, 50, 50 + amount, 50, 50 + amount]);
+  });
+
+  it('範囲の境目までの敵を、最初のHPまで回復する。離れた敵には届かない', () => {
+    // ウサギとカエルは同じ速さなので、間隔は変わらない。
+    const after = (cells: number, hp: number) => stepBattle(ready([enemy(0, cells, hp), enemy(1, 5, 100)], interval));
+    expect([5 + radius, 5 - radius, 5 + radius + 0.01].map((cells) => hps(after(cells, 50))[0])).toEqual([50 + amount, 50 + amount, 50]);
+    expect([100 - amount + 1, 100].map((hp) => hps(after(5, hp))[0])).toEqual([100, 100]);
+  });
+
+  it('自分、ほかのカエル、ボスは回復しない', () => {
+    expect(hps(stepBattle(ready([enemy(1, 5, 50), enemy(2, 5, 50), enemy(3, 5, 50)], interval)))).toEqual([50, 50, 50]);
+  });
+
+  it('霜おろしで止まっている間は回復せず、溶けた後も同じ時刻に回復する', () => {
+    const frozen = (frozenUntil: number) => hps(stepBattle(ready([enemy(0, 5, 50), enemy(1, 5, 50, { frozenUntil })], interval)))[0];
+    expect([frozen(SPAWN + interval + 1), frozen(SPAWN + interval)]).toEqual([50, 50 + amount]);
+    // 同じ刻みに唱えた霜おろしでも止められる。
+    const cast = castSpell(ready([enemy(0, 5, 50), enemy(1, 5, 50)], interval), 'blizzard', at(4, 5));
+    if (!cast.ok) throw new Error(cast.reason);
+    expect(hps(stepBattle(cast.state))).toEqual([50, 50]);
+  });
+
+  it('塔の攻撃の後に回復する。その刻みに倒れた敵は生き返らず、倒れたカエルは回復しない', () => {
+    const facilities: Facilities = new Map([[cellIndex(at(3, 5)), 'archer']]);
+    const dead = stepBattle(ready([enemy(0, 5, 1), enemy(1, 4.5, 50)], interval, facilities));
+    expect([dead.kills, dead.enemies.map(({ id }) => id), dead.heals]).toEqual([1, [1], []]);
+    const silenced = stepBattle(ready([enemy(0, 4.5, 50), enemy(1, 5, 1)], interval, facilities));
+    expect([silenced.kills, hps(silenced)]).toEqual([1, [50]]);
+  });
+
+  it('回復した敵がいるときだけ、カエルと回復した敵の位置を表示へ渡す', () => {
+    const heals = (hp: number) => stepBattle(ready([enemy(0, 6, hp), enemy(1, 5, 50)], interval)).heals;
+    const moved = ENEMIES.shaman.speed / UNITS_PER_CELL;
+    expect(heals(50)).toEqual([{ from: { x: 4, y: expect.closeTo(5 + moved) }, radius, to: [{ x: 4, y: expect.closeTo(6 + moved) }] }]);
+    expect(heals(100)).toEqual([]);
+  });
+
+  it('説明のとおり、同じ資金なら、どんぐり小屋の方がかぼちゃ砲より回復に強い', () => {
+    const mob = createWave(
+      { kind: 'goblin', count: 6, hp: 150, interval: 18 }, { kind: 'shaman', count: 1, hp: 120, interval: 18 },
+    );
+    // 直線の道の両側に、240Gずつ並べる。
+    const leaks = (kind: 'archer' | 'cannon', healing: boolean) => {
+      const sides = [6, 7, 8, 9].flatMap((y) => [at(3, y), at(5, y)]).slice(0, kind === 'archer' ? 8 : 4);
+      const spawns = healing ? mob.spawns : mob.spawns.filter((spawn) => spawn.kind !== 'shaman');
+      return run(createBattle(new Map(sides.map((cell) => [cellIndex(cell), kind])), createGame().path, {
+        stats: BASE_STATS, field: OPEN_FIELD, wave: { spawns }, castleHp: CASTLE_MAX_HP, mana: 0,
+      })).leaks;
+    };
+    const table = { archer: [leaks('archer', false), leaks('archer', true)], cannon: [leaks('cannon', false), leaks('cannon', true)] };
+    expect(table.archer[1]! - table.archer[0]!, JSON.stringify(table)).toBeLessThan(table.cannon[1]! - table.cannon[0]!);
+  });
+});
+
 describe('棘の壁', () => {
   const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
   /** 直線の道の左隣 (3,6) と右隣 (5,6) に棘を置く。 */

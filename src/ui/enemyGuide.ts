@@ -1,7 +1,7 @@
 import { ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, type EnemyKind, type Wave } from '../core/battle';
 
 export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
-  boar: '鍋イノシシ', mole: 'モグラ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ',
+  boar: '鍋イノシシ', mole: 'モグラ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル',
 };
 
 /** 並べる順。ボスを先頭にする。 */
@@ -14,6 +14,10 @@ const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
   wolf: { feature: '前の敵を追い抜いて、先に温室へ向かう', tip: '霧吹きの塔やミントの垣で遅くする' },
   slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: 'かぼちゃ砲やスイカ落としで、まとめて攻撃する' },
   orc: { feature: 'HPが高く、温室へのダメージも大きい', tip: '道を長くして、塔の攻撃を長く当てる' },
+  shaman: {
+    feature: '3秒ごとに、周り1.5マスの敵のHPを10回復する。カエルとボスは回復しない',
+    tip: 'どんぐり小屋で、1体ずつ素早く倒す。霜おろしで止めた間は回復しない',
+  },
 };
 
 export interface EnemyInfo {

@@ -114,9 +114,11 @@ function restoreWin({ castleHp, mana, kills, leaks, bounty }: WonBattle, wave: W
   checkHealth(castleHp, mana);
   check([kills, leaks, bounty].every((count) => isCount(count)));
   // 守り切ったなら、出てきた敵はすべて倒したか、温室に着いている。
-  check(kills + leaks === wave.spawns.length);
+  // v0.6.0までは回復する敵がいなかった。そのときの記録も、更新した後に続けられるようにする。
+  const spawns = [wave.spawns, wave.spawns.filter(({ kind }) => kind !== 'shaman')].find(({ length }) => length === kills + leaks);
+  if (!spawns) throw new Error('敵の数が合いません');
   // どの敵を倒したかは残していないので、額の低い順と高い順に倒したときの間に収まるかを見る。
-  const gold = wave.spawns.map(({ kind }) => ENEMIES[kind].gold).sort((a, b) => a - b);
+  const gold = spawns.map(({ kind }) => ENEMIES[kind].gold).sort((a, b) => a - b);
   const sum = (list: readonly number[]) => list.reduce((total, value) => total + value, 0);
   check(bounty >= sum(gold.slice(0, kills)) && bounty <= sum(gold.slice(leaks)));
   return { castleHp, mana, kills, leaks, bounty };

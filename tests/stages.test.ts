@@ -218,22 +218,22 @@ const WINNING: Readonly<Record<'small' | 'rocks' | 'beds' | 'uturn' | 'center', 
   beds: [
     [[11, '.....A....'], [14, '####AAAAA.']],
     [[12, '.AAAAA####'], [14, '#####AAAA.']],
-    [[10, '####AAAA#.'], [12, '.#AAAAAAA#'], [14, '######AA#.']],
-    [[9, '...A......'], [10, '##AAAAAAA.'], [12, '.AAAAAAAAA'], [14, '####AAAAA.']],
+    [[1, '.....#....'], [3, '.........#'], [5, '.....#....'], [9, '..#......#'], [10, '##.####...'], [11, '........A.'], [12, '..#AAAAAAA'], [13, '.#........'], [14, '....AAAAA.'], [15, '...#......']],
+    [[0, '.......#..'], [2, '.....#....'], [4, '#.........'], [9, '#A.A......'], [10, '..A.AAA#A.'], [12, '..AAAAAAAA'], [13, '.#........'], [14, '...AAAAAA.'], [15, '...A......']],
     [[5, '.AAA######'], [9, 'AAAAAAAAA.'], [11, '.AAAAAAAAA'], [13, '##AAAAAAA.'], [14, '......AA..']],
   ],
   uturn: [
     [[9, '#A#...#A##'], [11, '.#AA.##A#.']],
     [[9, '#AA...AAA#'], [11, '.#AA.AAA#.']],
-    [[8, '#AA...AAA#'], [10, '.AAA.A#AA.'], [11, '.AA....AA.']],
-    [[5, '#AA...AAA#'], [7, '.AAA.AAAA.'], [9, '#AA...AAA#'], [11, '.#AA.AAA#.']],
+    [[4, '..#.......'], [6, '.....#....'], [8, 'AAA...AAA#'], [10, '.A.A.AAAA.'], [11, '..A..A.A..']],
+    [[5, '#AA...AAA#'], [7, '.AAA.AAAA.'], [9, '#AA...AAAA'], [11, '.#AA.A#A#.']],
     [[1, '.###..AA##'], [3, '#AA..AAAA.'], [5, '.AAA..AAA#'], [7, '#AA..AAAA.'], [9, '.AAA..AAA#'], [11, '###..AAA#.']],
   ],
   center: [
     [[6, '####AAAAA.'], [8, '.##...####']],
     [[4, '####AAAAA.'], [6, '.AAA######'], [8, '###...###.']],
-    [[2, '####AAAA#.'], [4, '.#AAAAAAA#'], [6, '#######A#.'], [7, '.......A..']],
-    [[2, '###AAAAAA.'], [4, '.AAAAAAAAA'], [6, '###AAAAAA.'], [8, '.##...####']],
+    [[0, '.#.......#'], [1, '.#...#....'], [2, '..##A.#AA.'], [4, '.##AAAAAAA'], [6, '##.##AAA..'], [7, '..#.....#.'], [13, '.....#....']],
+    [[0, '...A......'], [1, '...#......'], [2, '.#..AAAAA.'], [3, '.#A.......'], [4, '...AAAAAAA'], [6, '..AA#AAA#.'], [7, '.A........'], [8, '#.....A.A.'], [14, '........#.'], [15, '.....#....']],
     [[0, '.....AAAA.'], [1, '...A......'], [2, '##AAAAAAA.'], [4, '.AAAAAAAAA'], [6, '###AAAAAA.'], [7, '......AAA.']],
   ],
 };
@@ -323,10 +323,13 @@ describe('後のステージの敵', () => {
   const summary = (id: StageId) => stageOf(id).waves.map(({ spawns }) => spawns.map(({ kind, hp, tick }) => ({ kind, hp, tick })));
   const isBoss = ({ kind }: { kind: keyof typeof ENEMIES }) => ENEMIES[kind].boss !== undefined;
 
-  it.each([['open', 100, 'boar', 5000], ['rocks', 110, 'boar', 6000], ['beds', 115, 'boar', 6000], ['uturn', 125, 'boar', 8000], ['center', 110, 'mole', 5000]] as const)(
-    '%s：数と順番は広い庭と同じで、ボス以外のHPは約%i%%、ボスは %s（HP %i）', (id, percent, boss, hp) => {
-      const waves = summary(id);
-      expect(waves.map((wave) => wave.map(({ tick }) => tick))).toEqual(WAVES.map(({ spawns }) => spawns.map(({ tick }) => tick)));
+  it.each([['open', 100, 'boar', 5000, 0], ['rocks', 110, 'boar', 6000, 0], ['beds', 115, 'boar', 6000, 2], ['uturn', 125, 'boar', 8000, 2], ['center', 110, 'mole', 5000, 2]] as const)(
+    '%s：カエルを除くと数と順番は広い庭と同じで、ボス以外のHPは約%i%%、ボスは %s（HP %i）。Wave 3と4のカエルは%i体', (id, percent, boss, hp, frogs) => {
+      const all = summary(id);
+      expect(all.map((wave) => wave.filter(({ kind }) => kind === 'shaman').length)).toEqual([0, 0, frogs, frogs, 0]);
+      const waves = all.map((wave) => wave.filter(({ kind }) => kind !== 'shaman'));
+      expect(waves.map((wave) => wave.length)).toEqual(WAVES.map(({ spawns }) => spawns.length));
+      if (frogs === 0) expect(waves.map((wave) => wave.map(({ tick }) => tick))).toEqual(WAVES.map(({ spawns }) => spawns.map(({ tick }) => tick)));
       waves.forEach((wave, w) => wave.forEach((spawn, n) => {
         const base = WAVES[w]!.spawns[n]!;
         if (isBoss(spawn)) return expect([spawn.kind, spawn.hp, w]).toEqual([boss, hp, 4]);
@@ -335,6 +338,16 @@ describe('後のステージの敵', () => {
         expect(Math.abs(spawn.hp - (base.hp * percent) / 100)).toBeLessThanOrEqual(2.5);
       }));
     });
+});
+
+describe('カエルの並び', () => {
+  it('Wave 3と4で、ウサギの列の真ん中と最後に付く。HPは庭の割合に合わせる', () => {
+    const wave = (id: StageId, w: number) => stageOf(id).waves[w]!.spawns.filter(({ kind }) => kind === 'goblin' || kind === 'shaman');
+    expect(wave('beds', 2).map(({ kind }) => (kind === 'shaman' ? 'F' : '-')).join('')).toBe('-----F-----F');
+    expect(wave('beds', 3).map(({ kind }) => (kind === 'shaman' ? 'F' : '-')).join('')).toBe('------F------F');
+    const hp = (id: StageId, w: number) => wave(id, w).find(({ kind }) => kind === 'shaman')!.hp;
+    expect((['beds', 'uturn', 'center'] as const).map((id) => [hp(id, 2), hp(id, 3)])).toEqual([[105, 160], [115, 175], [100, 155]]);
+  });
 });
 
 describe('新しい庭の地形', () => {

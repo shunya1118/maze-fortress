@@ -167,6 +167,25 @@ describe('報酬選びの記録の検証', () => {
     ]) expect(change(next), JSON.stringify(next)).toBeNull();
   });
 
+  it('回復する敵がいなかったv0.6.0の、報酬選びの間の記録も続けられる', () => {
+    for (const id of ['beds', 'uturn', 'center']) {
+      const stage = STAGES.find((s) => s.id === id)!;
+      for (const waveIndex of [2, 3]) {
+        const session = open(stage);
+        while (session.waveNumber <= waveIndex) { defend(session); session.chooseReward(session.offers[0]!); }
+        defend(session);
+        const saved = structuredClone(session.savedRun!);
+        const count = stage.waves[waveIndex]!.spawns.length;
+        const resume = (kills: number, leaks: number, bounty: number) => restoreRun({ ...saved, won: { ...saved.won!, kills, leaks, bounty } });
+        const old = resume(count - 2 - 3, 3, (count - 5) * 5);
+        expect(old, `${id} ${waveIndex}`).not.toBeNull();
+        expect(GameSession.resume(old!).phase).toBe('reward');
+        // 数か資金が合わない記録は、これまでどおり使わない。
+        expect([resume(count - 4, 3, (count - 4) * 5), resume(count - 5, 3, (count - 4) * 5)]).toEqual([null, null]);
+      }
+    }
+  });
+
   it('どの庭のどのWaveでも、全撃破、一部到達、全到達の記録を同じ資金で復元できる', () => {
     for (const stage of STAGES) {
       for (const towers of [0, 2, 8]) {

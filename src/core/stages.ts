@@ -85,7 +85,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(6).fill('..........'),
       '....C.....',
     ]),
-    waves: strongerWaves(115, { kind: 'boar', hp: 6000 }),
+    waves: strongerWaves(115, { kind: 'boar', hp: 6000 }, true),
   },
   {
     id: 'uturn', name: '折り返しの庭', hint: '行きも帰りも撃てる場所を探す', gold: INITIAL_GOLD,
@@ -94,7 +94,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(11).fill('....#.....'),
       ...Array<string>(4).fill('..........'),
     ]),
-    waves: strongerWaves(125, { kind: 'boar', hp: 8000 }),
+    waves: strongerWaves(125, { kind: 'boar', hp: 8000 }, true),
   },
   {
     id: 'center', name: '真ん中の温室', hint: '短い道を回り込ませる', gold: INITIAL_GOLD,
@@ -107,7 +107,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(6).fill('..........'),
     ]),
     // 道が短いので、HPの上げ幅は前の庭より小さくする。
-    waves: strongerWaves(110, { kind: 'mole', hp: 5000 }),
+    waves: strongerWaves(110, { kind: 'mole', hp: 5000 }, true),
   },
 ];
 

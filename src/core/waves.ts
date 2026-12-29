@@ -22,39 +22,57 @@ export function createWave(...groups: readonly Group[]): Wave {
  * 短編で戦う5Wave。最後にボスが来る。数値は仮の値。オークは先頭で出て、後ろの敵に追い抜かれながら塔の攻撃を引き受ける。
  * スライムは短い間隔でまとまって出る。ウルフは最後に出て、前の敵を追い抜く。
  */
-export const WAVES: readonly Wave[] = [
-  createWave({ kind: 'goblin', count: 12, hp: 50, interval: 24 }),
-  createWave(
+const GROUPS: readonly (readonly Group[])[] = [
+  [{ kind: 'goblin', count: 12, hp: 50, interval: 24 }],
+  [
     { kind: 'goblin', count: 12, hp: 100, interval: 20 },
     { kind: 'wolf', count: 6, hp: 80, interval: 20 },
-  ),
-  createWave(
+  ],
+  [
     { kind: 'orc', count: 2, hp: 600, interval: 30 },
     { kind: 'goblin', count: 10, hp: 180, interval: 18 },
     { kind: 'slime', count: 12, hp: 60, interval: 14 },
     { kind: 'wolf', count: 8, hp: 140, interval: 18 },
-  ),
-  createWave(
+  ],
+  [
     { kind: 'orc', count: 3, hp: 800, interval: 30 },
     { kind: 'goblin', count: 12, hp: 240, interval: 18 },
     { kind: 'slime', count: 14, hp: 80, interval: 14 },
     { kind: 'wolf', count: 10, hp: 190, interval: 18 },
-  ),
-  createWave(
+  ],
+  [
     { kind: 'boar', count: 1, hp: 5000, interval: 120 },
     { kind: 'goblin', count: 8, hp: 280, interval: 18 },
     { kind: 'slime', count: 10, hp: 90, interval: 14 },
-  ),
+  ],
 ];
 
-/** 後のステージの敵。数と順番はそのままに、ボス以外のHPを percent %にして、ボスを差し替える。 */
-export function strongerWaves(percent: number, boss: Pick<Spawn, 'kind' | 'hp'>): readonly Wave[] {
-  return WAVES.map(({ spawns }) => ({
-    spawns: spawns.map((spawn) => (ENEMIES[spawn.kind].boss
-      ? { ...spawn, ...boss }
+export const WAVES: readonly Wave[] = GROUPS.map((groups) => createWave(...groups));
+
+/**
+ * 後のステージの敵。数と順番はそのままに、ボス以外のHPを percent %にして、ボスを差し替える。
+ * shamans が true なら、Wave 3と4に回復する敵を2体ずつ加える。
+ */
+export function strongerWaves(percent: number, boss: Pick<Spawn, 'kind' | 'hp'>, shamans = false): readonly Wave[] {
+  return GROUPS.map((groups, index) => createWave(...(shamans ? withShamans(groups, SHAMAN_HP[index]) : groups).map((group) => (
+    ENEMIES[group.kind].boss
+      ? { ...group, ...boss }
       // 画面に出す数字なので、5の倍数にそろえる。
-      : { ...spawn, hp: Math.round((spawn.hp * percent) / 500) * 5 })),
-  }));
+      : { ...group, hp: Math.round((group.hp * percent) / 500) * 5 }))));
+}
+
+/** 回復する敵の、割合を掛ける前のHP。ないWaveには出ない。 */
+const SHAMAN_HP: readonly (number | undefined)[] = [undefined, undefined, 90, 140];
+
+/** ゴブリンの列を半分に分け、それぞれの後ろに回復する敵を1体ずつ付ける。同じ速さなので、列に付いたまま進む。 */
+function withShamans(groups: readonly Group[], hp: number | undefined): readonly Group[] {
+  if (hp === undefined) return groups;
+  return groups.flatMap((group) => {
+    if (group.kind !== 'goblin') return [group];
+    const half = { ...group, count: group.count / 2 };
+    const shaman: Group = { kind: 'shaman', count: 1, hp, interval: group.interval };
+    return [half, shaman, half, shaman];
+  });
 }
 
 /** Waveをしのぐと得られる資金。 */
