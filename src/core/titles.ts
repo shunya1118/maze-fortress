@@ -26,48 +26,28 @@ export interface Title {
   readonly goal?: { readonly of: keyof Achievements; readonly count: number; readonly unit: string };
 }
 
-export interface TitleGroup {
-  readonly name: string;
-  readonly titles: readonly Title[];
-}
-
 const counted = (of: keyof Achievements, unit: string, condition: (count: string) => string) =>
   (id: TitleId, count: number, name: string): Title => ({ id, name, condition: condition(count.toLocaleString('ja-JP')), goal: { of, count, unit } });
 const kills = counted('kills', '体', (count) => `敵を合計${count}体倒す`);
 const bosses = counted('bosses', '体', (count) => `ボスを合計${count}体倒す`);
-const long = counted('long', 'Wave', (count) => `長い守りで${count}Waveを守り切る`);
+const long = counted('long', 'Wave', (count) => `長い守りで${count}Waveを守る`);
 
 /** 一覧に出す順。庭の称号の目標は、庭の数で決まる。名前と数値は仮。 */
-export const titleGroups = (gardens: number): readonly TitleGroup[] => [
-  {
-    name: '倒した敵',
-    titles: [
-      kills('kills-100', 100, '見習い庭師'), kills('kills-500', 500, '畑の番人'), kills('kills-2000', 2000, '迷路づくりの名人'),
-      kills('kills-5000', 5000, '庭園の守り手'), kills('kills-10000', 10000, '伝説の庭師'),
-    ],
-  },
-  { name: 'ボス', titles: [bosses('bosses-10', 10, '大物キラー'), bosses('bosses-30', 30, 'ボスの天敵')] },
-  {
-    name: '庭',
-    titles: [
-      { id: 'gardens', name: '庭めぐりの達人', condition: 'すべての庭をクリアする', goal: { of: 'gardens', count: gardens, unit: 'つ' } },
-      { id: 'stars', name: '満開の庭', condition: 'すべての庭を★★★でクリアする', goal: { of: 'stars', count: gardens, unit: 'つ' } },
-    ],
-  },
-  { name: '長い守り', titles: [long('long-10', 10, '夜の見張り番'), long('long-20', 20, '灯台守'), long('long-30', 30, '夜明けの守護者')] },
-  {
-    name: '腕前（どの庭でもよい）',
-    titles: [
-      { id: 'no-spell', name: '魔法いらず', condition: '魔法を一度も使わずにクリアする' },
-      { id: 'no-upgrade', name: '飾らない名工', condition: '塔を強化せずにクリアする（報酬の強化は使ってよい）' },
-      { id: 'no-leak', name: 'すきま知らず', condition: '敵を1体も温室に着かせずにクリアする' },
-    ],
-  },
+export const titlesFor = (gardens: number): readonly Title[] => [
+  kills('kills-100', 100, '見習い庭師'), kills('kills-500', 500, '畑の番人'), kills('kills-2000', 2000, '迷路づくりの名人'),
+  kills('kills-5000', 5000, '庭園の守り手'), kills('kills-10000', 10000, '伝説の庭師'),
+  bosses('bosses-10', 10, '大物キラー'), bosses('bosses-30', 30, 'ボスの天敵'),
+  { id: 'gardens', name: '庭めぐりの達人', condition: 'すべての庭をクリア', goal: { of: 'gardens', count: gardens, unit: 'つ' } },
+  { id: 'stars', name: '満開の庭', condition: 'すべての庭で★★★', goal: { of: 'stars', count: gardens, unit: 'つ' } },
+  long('long-10', 10, '夜の見張り番'), long('long-20', 20, '灯台守'), long('long-30', 30, '夜明けの守護者'),
+  { id: 'no-spell', name: '魔法いらず', condition: 'どれかの庭を、魔法を使わずにクリア' },
+  { id: 'no-upgrade', name: '飾らない名工', condition: 'どれかの庭を、塔を強化せずにクリア（報酬の強化はよい）' },
+  { id: 'no-leak', name: 'すきま知らず', condition: 'どれかの庭を、1体も温室に着かせずにクリア' },
 ];
 
 /** 数で決まる称号のうち、条件を満たしているもの。 */
-export const reachedTitles = (groups: readonly TitleGroup[], achievements: Achievements): readonly TitleId[] =>
-  groups.flatMap(({ titles }) => titles).filter(({ goal }) => goal && achievements[goal.of] >= goal.count).map(({ id }) => id);
+export const reachedTitles = (titles: readonly Title[], achievements: Achievements): readonly TitleId[] =>
+  titles.filter(({ goal }) => goal && achievements[goal.of] >= goal.count).map(({ id }) => id);
 
 /** 庭をクリアしたときの戦い方で決まる称号。 */
 export const skillTitles = ({ cast, upgraded, leaked }: Deeds): readonly TitleId[] =>

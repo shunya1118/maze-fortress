@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
 import { GameSession, type Tool } from '../src/core/session';
-import { currentMessage, describeEvent, describeReward, formatDelta, isPassing, toolMessage } from '../src/ui/messages';
+import { currentMessage, describeEvent, describeReward, formatDelta, isPassing, rewardTag, toolMessage } from '../src/ui/messages';
 import { BOSS_GOLD, KILL_GOLD, MANA_UNITS, MAX_MANA, METEOR, positionOnPath } from '../src/core/battle';
 import type { Action } from '../src/core/game';
 import { NO_FACILITIES, type FacilityKind } from '../src/core/facility';
@@ -386,6 +386,9 @@ describe('報酬3択（M4）', () => {
     expect(describeReward('cannon-damage', now)).toEqual({ name: 'かぼちゃ砲の攻撃力アップ', effect: '10 → 13（最大19）' });
     expect(describeReward('frost-duration', now)).toEqual({ name: '霧吹きの効果時間アップ', effect: '2秒 → 3秒（最大4秒）' });
     expect(describeReward('archer-range', now).effect).toBe('2.5 → 3（最大3.5）');
+    expect(rewardTag('archer-range', now)).toEqual({ name: 'どんぐり小屋の射程', value: '2.5 → 3', note: '最大3.5' });
+    expect(rewardTag('wall', now)).toEqual({ name: '生け垣', value: '×15', note: '資金を使わずに置ける' });
+    expect(rewardTag('castle-repair', { stats: now.stats, castleHp: 12 })).toEqual({ name: '温室の修理', value: '12 → 17', note: '温室のHP' });
   });
 
   it('候補にない報酬と、報酬選び以外での受け取りは無視する', () => {

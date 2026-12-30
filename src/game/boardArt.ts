@@ -278,7 +278,7 @@ function drawGate(pen: Pen): void {
 }
 
 /** 守る場所の、野菜が実る温室。 */
-function drawGreenhouse(pen: Pen): void {
+export function drawGreenhouse(pen: Pen): void {
   pen.at(0, 8, () => {
     pen.rect(-64, 26, 128, 22, 4, '#b8785a');
     pen.line('M-63 37 H63 M-40 27 V36 M-8 27 V36 M26 27 V36 M-24 38 V47 M10 38 V47 M44 38 V47', '#94593f', 3);

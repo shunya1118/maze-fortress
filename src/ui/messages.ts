@@ -177,6 +177,18 @@ export function describeReward(
   };
 }
 
+/** 値札に出す、報酬の名前と数値。内容は describeReward と同じ。 */
+export function rewardTag(
+  id: RewardId, session: Pick<GameSession, 'stats' | 'castleHp'>,
+): { readonly name: string; readonly value: string; readonly note: string } {
+  const reward = REWARDS[id];
+  const { effect } = describeReward(id, session);
+  if (reward.type === 'supply') return { name: FACILITY_NAME[reward.facility], value: `×${reward.amount}`, note: effect };
+  if (reward.type === 'repair') return { name: '温室の修理', value: effect.replace('HP ', ''), note: '温室のHP' };
+  const [value, limit] = effect.split('（');
+  return { name: STAT_NAME[reward.stat], value: value!, note: limit!.replace('）', '') };
+}
+
 export const SPELL_NAME: Readonly<Record<SpellKind, string>> = { meteor: 'スイカ落とし', blizzard: '霜おろし', tornado: 'つむじ風' };
 
 export const spellCost = (kind: SpellKind): number => SPELLS[kind].cost / MANA_UNITS;

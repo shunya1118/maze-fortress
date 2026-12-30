@@ -1,7 +1,12 @@
 import type { EnemyKind, SpellKind } from '../core/battle';
 import type { FacilityKind } from '../core/facility';
+import { REWARDS, type RewardId } from '../core/rewards';
+import type { TitleId } from '../core/titles';
+import { drawGreenhouse } from '../game/boardArt';
 import { drawEnemyIcon } from '../game/enemyArt';
 import { drawFacility } from '../game/facilityArt';
+import { cutOut } from '../game/paper';
+import { drawPot, type Growth } from '../game/plantArt';
 import { drawSpellIcon } from '../game/spellArt';
 
 /** 盤面と同じ絵を、ボタンや説明に出す。size は画面上の大きさ。 */
@@ -56,3 +61,17 @@ export const enemyIcon = (kind: EnemyKind, size: number) =>
 
 export const spellIcon = (kind: SpellKind, size: number) =>
   icon(size, (ctx, pixels) => drawSpellIcon(ctx, pixels, kind));
+
+export const potIcon = (id: TitleId, growth: Growth, size: number) =>
+  icon(size, (ctx, pixels) => drawPot(ctx, pixels, id, growth));
+
+export const greenhouseIcon = (size: number) => icon(size, (ctx, pixels) =>
+  ctx.drawImage(cutOut(pixels, { x: 0, y: -5, size: 148 }, drawGreenhouse, { edge: 4, shadow: false }), 0, 0));
+
+/** 報酬の棚に置く絵。強化は、強くなるものの絵にする。 */
+export function rewardIcon(id: RewardId, size = 88): HTMLCanvasElement {
+  const reward = REWARDS[id];
+  if (reward.type === 'repair') return greenhouseIcon(size);
+  if (reward.type === 'supply') return facilityIcon(reward.facility, size);
+  return reward.tower ? facilityIcon(reward.tower, size) : spellIcon('meteor', size);
+}
