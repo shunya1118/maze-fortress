@@ -506,6 +506,9 @@ describe('水鳥の池とお花畑', () => {
         });
         const [lastRabbit, firstDuck] = [spawns.map(({ kind }) => kind).lastIndexOf('goblin'), spawns.findIndex(({ kind }) => kind === 'duck')];
         if (ducks.length > 0) expect(firstDuck).toBe(lastRabbit + 1);
+        // カモの後だけ45刻み空け、ほかの間隔は広い庭と同じ。
+        const gaps = (list: typeof spawns) => list.slice(1).map(({ tick }, n) => tick - list[n]!.tick);
+        expect(gaps(spawns)).toEqual(gaps(base).map((gap, n) => (spawns[n]!.kind === 'duck' ? 45 : gap)));
       });
     });
 });
