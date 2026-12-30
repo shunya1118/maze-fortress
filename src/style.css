@@ -262,12 +262,16 @@ body {
   bottom: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
   padding: 0;
-  overflow: hidden;
+  overflow: hidden auto;
   background: rgb(20 40 36 / 50%);
   border: 0;
   transform: none;
+}
+
+/* 上下の中央に置く。収まらないときは、上の端からスクロールできる。 */
+#app[data-phase='reward'] #seed {
+  margin-bottom: auto;
 }
 
 #app[data-phase='reward'] #result-title {
@@ -275,7 +279,7 @@ body {
   width: fit-content;
   max-width: calc(100% - 48px);
   padding: 9px 22px 11px;
-  margin: 0 auto 18px;
+  margin: auto auto 18px;
   color: var(--wood-ink);
   font-size: 21px;
   line-height: 1.35;
@@ -412,6 +416,32 @@ body {
 
 #app[data-phase='reward'] .title-news {
   padding: 14px 10px 4px;
+}
+
+/* 低い画面で、称号を2つ以上もらっても、看板から知らせまでが収まるようにする。 */
+@media (max-height: 640px) {
+  #app[data-phase='reward'] #result-title {
+    padding-block: 5px 7px;
+    margin-bottom: 12px;
+  }
+
+  #app[data-phase='reward'] .title-news {
+    padding-top: 9px;
+    font-size: 13px;
+  }
+
+  #app[data-phase='reward'] .title-news canvas {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .rewards button {
+    padding-bottom: 6px;
+  }
+
+  .price {
+    margin-top: 11px;
+  }
 }
 
 .stars {
@@ -729,7 +759,7 @@ body {
   box-shadow: 0 4px 0 var(--wood-side);
 }
 
-.titles-list {
+.settings-body.titles-list {
   display: block;
   max-width: none;
   margin-top: 12px;
@@ -865,7 +895,7 @@ body {
 }
 
 /* 起動したときだけ出す、途中の状態に戻るボタン。矢印の形の道しるべ。 */
-.map-resume {
+.map-shelf .map-resume {
   flex: 0 1 auto;
   max-width: 60%;
   height: 54px;
@@ -1567,7 +1597,7 @@ button:disabled {
     font-size: 13px;
   }
 
-  .map-resume {
+  .map-shelf .map-resume {
     max-width: 56%;
     padding-inline: 10px 24px;
     font-size: 15px;
