@@ -63,7 +63,7 @@ export function mountStageMap(
   session: GameSession,
   progress: () => readonly StageProgress[],
   long: LongMode,
-  { opener, map, close, guide, resume, list, body, longBox, confirm, onClose, onStay, onGuide }: {
+  { opener, map, close, guide, resume, list, body, longBox, confirm, onOpen, onClose, onStay, onGuide }: {
     readonly opener: HTMLButtonElement;
     readonly map: HTMLElement;
     readonly close: HTMLElement;
@@ -77,6 +77,8 @@ export function mountStageMap(
     /** 長く続けるモードの札を置く所。 */
     readonly longBox: HTMLElement;
     readonly confirm: HTMLElement;
+    /** 開いて、中身を作るとき。 */
+    readonly onOpen: () => void;
     /** launched は、起動したときに開いたマップか。 */
     readonly onClose: (launched: boolean) => void;
     /** 今の庭をそのまま始めるとき。 */
@@ -253,6 +255,7 @@ export function mountStageMap(
     }
     say(session.cleared && !session.isLong ? clearedNote(nextToPlay(progress(), session)?.stage) : NOTE, false);
     render();
+    onOpen();
     showNext();
     ask(null);
   });

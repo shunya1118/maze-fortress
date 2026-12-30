@@ -8,7 +8,7 @@ import { applyAction, createGame, startBuilding, type Action, type ActionResult,
 import { cellIndex, isInside, sameCell, type Cell } from './grid';
 import { nextSeed } from './random';
 import { BASE_STATS, REWARDS, repairedHp, rewardOffers, type RewardId } from './rewards';
-import { saveRun, type Progress, type Run, type SavedRun } from './savedRun';
+import { saveRun, type Deeds, type Progress, type Run, type SavedRun } from './savedRun';
 import { DEFAULT_STAGE, LONG_STAGE, STAGES, type Stage } from './stages';
 import { CLEAR_GOLD } from './waves';
 
@@ -53,7 +53,10 @@ export interface BattleUpdate {
   readonly elapsedMs: number;
 }
 
-const NEW_RUN: Progress = { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA, stats: BASE_STATS };
+const NEW_DEEDS: Deeds = { cast: false, upgraded: false, leaked: false };
+/** 戦い方が分からない、古い記録の続き。していないとは言えないので、すべてしたとみなす。 */
+const UNKNOWN_DEEDS: Deeds = { cast: true, upgraded: true, leaked: true };
+const NEW_RUN: Progress = { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA, stats: BASE_STATS, deeds: NEW_DEEDS };
 
 /** 全Waveの進行と操作を持ち、盤面表示と操作パネルの両方に変化を知らせる。 */
 export class GameSession {
@@ -63,6 +66,8 @@ export class GameSession {
   /** 今の挑戦の乱数シード。報酬の候補を決める。 */
   #seed: number;
   #battle: BattleState | null = null;
+  /** #battle で魔法を使ったか。 */
+  #cast = false;
   /** Wave 1に出撃したときの盤面。やり直すとここに戻る。 */
   #firstSortie: GameState | null = null;
   #paused = false;
@@ -104,7 +109,12 @@ export class GameSession {
     this.#progress = progress;
     this.#state = state;
     this.#firstSortie = firstSortie;
-    this.#battle = won && { ...this.#createBattle(), ...won, outcome: 'victory' };
+    this.#battle = null;
+    this.#cast = false;
+    if (!won) return;
+    const { cast = true, ...result } = won;
+    this.#battle = { ...this.#createBattle(), ...result, outcome: 'victory' };
+    this.#cast = cast;
   }
 
   /** 端末に残す、途中の状態。続きのない決着後は null。防衛中は、出撃する前の状態になる。 */
@@ -113,7 +123,7 @@ export class GameSession {
     let won: Run['won'] = null;
     if (this.#battle && this.phase === 'reward') {
       const { castleHp, mana, kills, leaks, bounty } = this.#battle;
-      won = { castleHp, mana, kills, leaks, bounty };
+      won = { castleHp, mana, kills, leaks, bounty, cast: this.#cast };
     }
     return saveRun({
       stage: this.#stage, seed: this.#seed, progress: this.#progress, state: this.#state, firstSortie: this.#firstSortie, won,
@@ -182,6 +192,17 @@ export class GameSession {
 
   get stats(): BattleStats {
     return this.#progress.stats;
+  }
+
+  /** 今の挑戦での戦い方。戦闘中と決着後は、今のWaveの分も含む。 */
+  get deeds(): Deeds {
+    const { waveIndex, deeds = waveIndex === 0 ? NEW_DEEDS : UNKNOWN_DEEDS } = this.#progress;
+    if (!this.#battle) return deeds;
+    return {
+      cast: deeds.cast || this.#cast,
+      upgraded: deeds.upgraded || this.#state.levels.size > 0,
+      leaked: deeds.leaked || this.#battle.leaks > 0,
+    };
   }
 
   /** 報酬の候補。報酬選びの間だけ中身がある。 */
@@ -296,6 +317,7 @@ export class GameSession {
   startBattle(): void {
     if (this.#battle) return;
     if (this.#progress.waveIndex === 0) this.#firstSortie = this.#state;
+    this.#cast = false;
     this.#enter({ type: 'scene', change: 'start' }, this.#progress, this.#state, this.#createBattle());
   }
 
@@ -324,7 +346,7 @@ export class GameSession {
 
     // 置き切った特殊壁を選んだままにせず、もらった方をすぐ置けるようにする。
     if (isSpecialWall(id) && isSpecialWall(this.#tool)) this.#tool = id;
-    const progress = { waveIndex: this.#progress.waveIndex + 1, castleHp, mana, stats };
+    const progress = { waveIndex: this.#progress.waveIndex + 1, castleHp, mana, stats, deeds: this.deeds };
     this.#enter({ type: 'scene', change: 'next', reward: id }, progress, startBuilding({ ...this.#state, gold, stock }), null);
   }
 
@@ -478,6 +500,7 @@ export class GameSession {
     const result = castSpell(this.#battle, kind, cell);
     if (result.ok) {
       this.#battle = result.state;
+      this.#cast = true;
       this.#aiming = null;
     }
     this.#emit({ type: 'cast', kind, cell, result });

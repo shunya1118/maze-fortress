@@ -4,7 +4,8 @@ import { SoundPlayer } from './audio/player';
 import { createGame } from './core/game';
 import { SEED_LIMIT } from './core/random';
 import { GameSession } from './core/session';
-import { LONG_STAGE } from './core/stages';
+import { LONG_STAGE, STAGES } from './core/stages';
+import { starsOf } from './core/stars';
 import { createBoard } from './game/createBoard';
 import { BoardCover } from './ui/boardCover';
 import { eraseProgress } from './ui/eraseProgress';
@@ -17,6 +18,7 @@ import { SavedRecords } from './ui/savedRecords';
 import { SavedRuns } from './ui/savedRuns';
 import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
+import { SavedTitles } from './ui/savedTitles';
 import { SavedTutorial } from './ui/savedTutorial';
 import { SavedWaves } from './ui/savedWaves';
 import { mountSettings } from './ui/settings';
@@ -65,6 +67,16 @@ async function start(): Promise<void> {
   const opening = unreadable ? RUN_UNREADABLE : resumed ? resumeMessage(session) : stageMessage(session);
   const kept = (): KeptRun | null => (loaded?.ok ? runs!.kept(session) : null);
   const progress = () => stageProgress(saved.reached, (id) => records.best(id), session, kept()?.stage);
+  const titles = new SavedTitles(() => window.localStorage, () => {
+    const rows = progress();
+    return {
+      gardens: rows.filter(({ cleared }) => cleared).length,
+      stars: rows.filter(({ best }) => best !== null && starsOf(best) === 3).length,
+      long: waves.best() ?? 0,
+    };
+  }, STAGES.length);
+  // 番号か庭をURLで指定したときは、数えない。パネルより先に数え、決着の画面に出す。
+  if (options.keepsRun) titles.follow(session);
   const guided = new SavedTutorial(() => window.localStorage);
   // 確認用のURLで開いたときは、案内を見たことも残さない。
   const tutorial = new Tutorial(session, options.keepsRun ? guided : null);
@@ -89,7 +101,7 @@ async function start(): Promise<void> {
     },
   };
   const { show, map } = mountPanel(
-    session, cover, records, waves, progress, long, { text: opening, rejected: unreadable }, () => tutorial.start(),
+    session, cover, records, waves, titles, progress, long, { text: opening, rejected: unreadable }, () => tutorial.start(),
   );
   mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
   if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));

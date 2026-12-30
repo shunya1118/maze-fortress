@@ -17,8 +17,10 @@ import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
 import type { SavedRecords } from './savedRecords';
 import type { SavedWaves } from './savedWaves';
+import type { SavedTitles } from './savedTitles';
 import { mountStageMap, type LongMode, type StageMap } from './stageMap';
 import type { StageProgress } from './stageProgress';
+import { mountTitles, titleNews } from './titleSheet';
 
 /** 開いた直後に、ステージの説明を出しておく時間。 */
 const STAGE_MESSAGE_MS = 4000;
@@ -44,9 +46,9 @@ export interface Panel {
   readonly map: StageMap;
 }
 
-/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。waves は長く続けるモードの記録、long はマップでの選び方。onGuide は、マップで遊び方の案内を選び、その庭を始めた後に呼ぶ。 */
+/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。waves は長く続けるモードの記録、titles は称号、long はマップでの選び方。onGuide は、マップで遊び方の案内を選び、その庭を始めた後に呼ぶ。 */
 export function mountPanel(
-  session: GameSession, cover: BoardCover, records: SavedRecords, waves: SavedWaves, progress: () => readonly StageProgress[], long: LongMode,
+  session: GameSession, cover: BoardCover, records: SavedRecords, waves: SavedWaves, titles: SavedTitles, progress: () => readonly StageProgress[], long: LongMode,
   opening: Message,
   onGuide: () => void,
 ): Panel {
@@ -167,6 +169,7 @@ export function mountPanel(
     }
     text('record').textContent = phase !== 'result' ? '' : session.isLong
       ? wavesMessage(session.waveNumber - (won ? 0 : 1), waves.latest) : cleared ? recordMessage(session.castleHp, records.latest) : '';
+    text('title-news').textContent = titleNews(titles.latest);
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };
 
@@ -260,9 +263,11 @@ export function mountPanel(
     close: button('enemy-close'), title: text('enemy-title'),
   }, cover);
   const announce = (message: Message) => line.showFor(message, STAGE_MESSAGE_MS);
+  const renderTitles = mountTitles(titles);
   const map = mountStageMap(session, progress, long, {
     opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), resume: button('map-resume'), list: text('map-list'), body: text('map-body'), longBox: text('map-long'),
     confirm: text('map-confirm'),
+    onOpen: renderTitles,
     onClose: (launched) => {
       guard.phaseChanged(performance.now());
       // 開いた直後の案内は、マップに隠れている間に消えているので、もう一度出す。
