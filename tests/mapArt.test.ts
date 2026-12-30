@@ -19,6 +19,7 @@ function fakeCanvas() {
   return { canvas: { width: 0, height: 0, getContext: () => context } as unknown as HTMLCanvasElement, images, dashes };
 }
 
+const ALL = STAGES.length;
 const hills = (opened: number): readonly MapHill[] =>
   STAGES.map(({ id }, i) => ({ id, open: i < opened, next: i === opened - 1 }));
 
@@ -50,7 +51,7 @@ describe('庭のマップの絵', () => {
   });
 
   /** 押す範囲の切り抜きを、地図の上の点に戻したもの。 */
-  const area = (index: number, width: number, count = 8) =>
+  const area = (index: number, width: number, count = STAGES.length) =>
     [...hillClip(index, count).matchAll(/(-?[\d.]+)% (-?[\d.]+)px/g)].map(([, x, y]) =>
       [(Number(x) / 100) * width, Number(y) - MAP_REACH + (index < 0 ? 0 : MAP_TOP + MAP_STEP * index)] as const);
   const contains = (points: readonly (readonly [number, number])[], x: number, y: number) =>
@@ -89,22 +90,22 @@ describe('庭のマップの絵', () => {
   });
 
   it('画面の細かさに合わせた画素で描く', () => {
-    const { canvas } = draw(8);
-    expect([canvas.width, canvas.height]).toEqual([780, mapHeight(8) * 2]);
+    const { canvas } = draw(ALL);
+    expect([canvas.width, canvas.height]).toEqual([780, mapHeight(ALL) * 2]);
   });
 
   it('まだ選べない庭と長い守りは、目印の代わりに雲と鍵の3枚で隠す', () => {
-    const all = draw(8).images.length;
-    expect(draw(7).images.length).toBe(all + 2);
-    expect(draw(1).images.length).toBe(all + 14);
-    expect(draw(8, false).images.length).toBe(all + 2);
+    const all = draw(ALL).images.length;
+    expect(draw(ALL - 1).images.length).toBe(all + 2);
+    expect(draw(1).images.length).toBe(all + 2 * (ALL - 1));
+    expect(draw(ALL, false).images.length).toBe(all + 2);
   });
 
   it('開いた庭までは道、その先は点線でつなぐ。端の庭でも崩れない', () => {
     const dotted = (opened: number) => draw(opened).dashes.some(([dash]) => dash === 1);
     const paved = (opened: number) => draw(opened).dashes.some(([dash]) => dash === 5);
-    expect([1, 4, 8].map(dotted)).toEqual([true, true, false]);
-    expect([1, 4, 8].map(paved)).toEqual([false, true, true]);
+    expect([1, 4, ALL].map(dotted)).toEqual([true, true, false]);
+    expect([1, 4, ALL].map(paved)).toEqual([false, true, true]);
   });
 
   it('道は、すべての点を順に通る', () => {

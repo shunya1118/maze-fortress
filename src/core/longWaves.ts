@@ -1,12 +1,12 @@
 import type { Wave } from './battle';
-import { WAVES, createWave, type Group } from './waves';
+import { DUCK_INTERVAL, WAVES, createWave, type Group } from './waves';
 
 /** 割合が100のときの、1体のHP。広い庭のWave 4と同じ強さ。 */
 const BASE_HP = { goblin: 240, wolf: 190, slime: 80, orc: 800, shaman: 140, duck: 140 } as const;
 type Minion = keyof typeof BASE_HP;
 type Boss = 'boar' | 'mole';
 
-const INTERVAL: Readonly<Record<Minion | Boss, number>> = { goblin: 18, wolf: 18, slime: 14, orc: 30, shaman: 18, duck: 45, boar: 120, mole: 120 };
+const INTERVAL: Readonly<Record<Minion | Boss, number>> = { goblin: 18, wolf: 18, slime: 14, orc: 30, shaman: 18, duck: DUCK_INTERVAL, boar: 120, mole: 120 };
 
 /** 種類と数を、出てくる順に並べる。 */
 type Line = readonly (readonly [Minion, number])[];

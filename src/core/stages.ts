@@ -4,7 +4,7 @@ import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellIndex, type Cell, type Field } from
 import { LONG_WAVES } from './longWaves';
 import { WAVES, createWave, strongerWaves } from './waves';
 
-export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center' | 'lane' | 'sprout' | 'long';
+export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center' | 'lane' | 'sprout' | 'pond' | 'meadow' | 'long';
 
 export interface Stage {
   readonly id: StageId;
@@ -17,7 +17,7 @@ export interface Stage {
   readonly waves: readonly Wave[];
 }
 
-/** 図から地形を作る。E：入口、C：城、#：岩、*：花壇、.：何もないマス。 */
+/** 図から地形を作る。E：入口、C：城、#：岩、~：池、*：花壇、.：何もないマス。 */
 export function parseField(rows: readonly string[]): Field {
   const cols = rows[0]?.length ?? 0;
   if (cols > MAX_COLS || rows.length > MAX_ROWS || rows.some((row) => row.length !== cols)) {
@@ -29,7 +29,7 @@ export function parseField(rows: readonly string[]): Field {
   if (entrance.length !== 1 || castle.length !== 1) throw new Error('入口と城は1つずつ必要です');
   return {
     cols, rows: rows.length, entrance: entrance[0]!, castle: castle[0]!,
-    rocks: new Set(find('#').map(cellIndex)), beds: new Set(find('*').map(cellIndex)),
+    rocks: new Set([...find('#'), ...find('~')].map(cellIndex)), ponds: new Set(find('~').map(cellIndex)), beds: new Set(find('*').map(cellIndex)),
   };
 }
 
@@ -86,7 +86,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(6).fill('..........'),
       '....C.....',
     ]),
-    waves: strongerWaves(115, { kind: 'boar', hp: 6000 }, true),
+    waves: strongerWaves(115, { kind: 'boar', hp: 6000 }, 'shaman'),
   },
   {
     id: 'uturn', name: '折り返しの庭', hint: '行きも帰りも撃てる場所を探す', gold: INITIAL_GOLD,
@@ -95,7 +95,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(11).fill('....#.....'),
       ...Array<string>(4).fill('..........'),
     ]),
-    waves: strongerWaves(125, { kind: 'boar', hp: 8000 }, true),
+    waves: strongerWaves(125, { kind: 'boar', hp: 8000 }, 'shaman'),
   },
   {
     id: 'center', name: '真ん中の温室', hint: '短い道を回り込ませる', gold: INITIAL_GOLD,
@@ -108,7 +108,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(6).fill('..........'),
     ]),
     // 道が短いので、HPの上げ幅は前の庭より小さくする。
-    waves: strongerWaves(110, { kind: 'mole', hp: 5000 }, true),
+    waves: strongerWaves(110, { kind: 'mole', hp: 5000 }, 'shaman'),
   },
   {
     id: 'lane', name: '細道の庭', hint: '2マス幅の道の、片側だけに置ける', gold: INITIAL_GOLD,
@@ -130,7 +130,7 @@ export const STAGES: readonly Stage[] = [
       '..........',
       '........C.',
     ]),
-    waves: strongerWaves(110, { kind: 'boar', hp: 8000 }, true),
+    waves: strongerWaves(110, { kind: 'boar', hp: 8000 }, 'shaman'),
   },
   {
     id: 'sprout', name: '芽吹きの庭', hint: '少ない資金で、最初の守りを決める', gold: 120,
@@ -140,7 +140,29 @@ export const STAGES: readonly Stage[] = [
       '........C.',
     ]),
     // 資金の差は最後まで残るので、初めは弱くし、増えた資金に合わせて強くする。
-    waves: strongerWaves([80, 85, 90, 100, 110], { kind: 'mole', hp: 6000 }, true),
+    waves: strongerWaves([80, 85, 90, 100, 110], { kind: 'mole', hp: 6000 }, 'shaman'),
+  },
+  {
+    id: 'pond', name: '水鳥の池', hint: '池の左右、どちらを通らせるか選ぶ', gold: INITIAL_GOLD,
+    field: parseField([
+      '....E.....',
+      ...Array<string>(2).fill('..........'),
+      ...Array<string>(9).fill('..~~~~~...'),
+      ...Array<string>(3).fill('..........'),
+      '....C.....',
+    ]),
+    waves: strongerWaves([130, 130, 120, 115, 110], { kind: 'boar', hp: 7500 }, 'duck'),
+  },
+  {
+    id: 'meadow', name: 'お花畑', hint: '花畑に入る前に、敵を止める', gold: INITIAL_GOLD,
+    field: parseField([
+      '.E........',
+      ...Array<string>(9).fill('..........'),
+      ...Array<string>(5).fill('**********'),
+      // 温室の隣も花壇にする。塔を置けると、花畑の手前で止める庭にならない。
+      '********C*',
+    ]),
+    waves: strongerWaves([110, 120, 125, 125, 125], { kind: 'mole', hp: 7500 }, 'duck'),
   },
 ];
 

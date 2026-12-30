@@ -1,5 +1,5 @@
 import type { StageId } from '../core/stages';
-import type { Art, Pen } from './paper';
+import { PAPER, type Art, type Pen } from './paper';
 
 /** 目印を描く範囲の一辺。中心を (0, 0)、地面を y=50 あたりとする。 */
 export const LANDMARK_SIZE = 200;
@@ -123,6 +123,37 @@ export const LANDMARK: Readonly<Record<StageId, Art>> = {
     pen.line('M-44 -44 Q-18 -34 -2 -12 M44 -44 Q18 -34 2 -12', '#d6e59a', 3);
     pen.ellipse(-48, 44, 9, 7, '#ffffff');
     pen.ellipse(50, 46, 8, 6, '#ff9f6b');
+  },
+  // 葦の茂る池と、水鳥。
+  pond: (pen) => {
+    ground(pen, '#a3b274');
+    pen.ellipse(2, 40, 62, 19, PAPER);
+    pen.ellipse(2, 40, 57, 15, '#5fa9cf');
+    pen.line('M-34 44 q8 -5 16 0 t16 0 M14 49 q7 -4 14 0 t14 0', '#b5dfee', 2.5);
+    pen.line('M-54 44 Q-56 6 -62 -22 M-46 46 Q-46 0 -44 -38 M-38 44 Q-34 12 -26 -10', '#5f7a48', 4);
+    pen.line('M-62 -24 L-65 -42 M-44 -38 V-58 M-26 -10 L-20 -28', '#9a6038', 9);
+    pen.path('M-24 18 C-16 24 -8 22 0 20 C8 16 24 18 30 26 C30 42 -14 44 -24 18Z', '#fff6e6');
+    pen.path('M-10 24 C0 20 12 24 16 30 C6 38 -6 36 -10 24Z', '#d9c4a3');
+    pen.path('M14 24 C16 8 14 0 18 -8 L34 -6 C32 6 34 16 32 28Z', '#2f529c');
+    pen.ellipse(27, -10, 14, 13, '#2f529c');
+    pen.path('M38 -14 q12 1 17 6 q-8 5 -18 3Z', '#ffc62e');
+    pen.ellipse(31, -13, 2.6, 3.2, '#2a1d18');
+    pen.ellipse(48, 44, 10, 4.5, '#6fa862');
+    pen.flower(48, 40, 4.5, '#f7a8c4', '#ffd86b');
+  },
+  // 大きなひまわりの咲く花畑。
+  meadow: (pen) => {
+    ground(pen, '#e59a72');
+    for (const [x, y, height, size] of [[-40, 48, 52, 0.72], [42, 48, 58, 0.78], [0, 52, 78, 1]] as const) {
+      pen.line(`M${x} ${y} V${y - height}`, '#5f8f46', 5);
+      pen.path(`M${x} ${y - 14} q-20 -2 -22 -17 q18 0 22 17Z M${x} ${y - 20} q18 -2 21 -16 q-18 0 -21 16Z`, '#6fa862');
+      pen.at(x, y - height, () => {
+        for (let i = 0; i < 12; i++) pen.at(0, 0, () => pen.path('M-6 -12 Q-8 -28 0 -34 Q8 -28 6 -12Z', i % 2 ? '#ffcb35' : '#f7b21f'), { turn: (i * Math.PI) / 6 });
+        pen.ellipse(0, 0, 15, 15, '#8a5230');
+        pen.ellipse(-3, -3, 8, 8, '#a96b40');
+      }, { scale: size });
+    }
+    for (const [x, color] of [[-60, '#e2466a'], [-20, '#ffffff'], [22, '#e2466a'], [62, '#ffffff']] as const) pen.flower(x, 48, 6, color, '#ffd447');
   },
   // 夜通し見張る灯台。
   long: (pen) => {

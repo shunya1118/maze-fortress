@@ -122,8 +122,9 @@ export function mountPanel(
 
     const count = (kind: FacilityKind) => [...state.facilities.values()].filter((k) => k === kind).length;
     const specials = owned.map((kind) => `、${FACILITY_NAME[kind]}${count(kind)}個`).join('');
-    const { rocks, beds } = state.field;
-    const terrain = `${rocks.size ? `岩${rocks.size}個、` : ''}${beds.size ? `花壇${beds.size}マス、` : ''}`;
+    const { rocks, ponds, beds } = state.field;
+    const water = ponds?.size ?? 0;
+    const terrain = `${rocks.size > water ? `岩${rocks.size - water}個、` : ''}${water ? `池${water}マス、` : ''}${beds.size ? `花壇${beds.size}マス、` : ''}`;
     const raised = state.levels.size ? `（うち${state.levels.size}基を強化済み）` : '';
     text('board').setAttribute(
       'aria-label',

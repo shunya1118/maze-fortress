@@ -243,9 +243,9 @@ describe('称号をもらう', () => {
 
   it('前の版の記録で条件を満たしていれば、開いたときにもらえる。庭が増えても取り消さない', () => {
     const box = storage();
-    titlesOf(box, () => ({ gardens: 8, stars: 3, long: 12 })).follow(building(stageOf('open'), 0));
+    titlesOf(box, () => ({ gardens: STAGES.length, stars: 3, long: 12 })).follow(building(stageOf('open'), 0));
     expect(box.saved()).toMatchObject({ earned: ['gardens', 'long-10'], fresh: ['gardens', 'long-10'] });
-    const later = new SavedTitles(box.store, () => ({ gardens: 8, stars: 3, long: 12 }), 9);
+    const later = new SavedTitles(box.store, () => ({ gardens: STAGES.length, stars: 3, long: 12 }), STAGES.length + 1);
     expect(later.book().earned.has('gardens')).toBe(true);
   });
 

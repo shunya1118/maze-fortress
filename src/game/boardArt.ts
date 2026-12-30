@@ -58,6 +58,8 @@ export class BoardPainter {
     for (const index of [...facilities.keys(), ...field.rocks].sort((a, b) => a - b)) {
       const cell = cellAt(index);
       const kind = facilities.get(index);
+      // 池は地面と一緒に描いてある。
+      if (field.ponds?.has(index)) continue;
       if (!kind) {
         const variant = (cell.x + cell.y * 2) % 3;
         this.#place(ctx, `rock-${variant}`, cell, FACILITY_BOX, (pen) => drawRock(pen, variant));
@@ -124,6 +126,7 @@ export class BoardPainter {
       });
     }
     this.#drawBeds(pen, unit);
+    this.#drawPonds(pen, unit);
     ctx.restore();
     ctx.restore();
     if (!this.#grain) return;
@@ -171,6 +174,39 @@ export class BoardPainter {
       }
     }
     ctx.restore();
+  }
+
+  /** 池。隣り合うマスをつなげて、1つの水面にする。 */
+  #drawPonds(pen: Pen, unit: number): void {
+    const { ctx } = pen;
+    const { field } = this.#layout;
+    const cells = [...(field.ponds ?? [])].map(cellAt);
+    if (cells.length === 0) return;
+    // 1マスずつと、つながる2マスと4マスを重ねて塗る。境目が埋まり、外側の角だけが丸くなる。
+    const blocks = cells.flatMap(({ x, y }) => ([[0, 0], [1, 0], [0, 1], [1, 1]] as const)
+      .filter(([dx, dy]) => ([[dx, 0], [0, dy], [dx, dy]] as const).every(([ax, ay]) => field.ponds!.has(cellIndex({ x: x + ax, y: y + ay }))))
+      .map(([dx, dy]) => ({ left: x * UNIT, top: y * UNIT, width: (dx + 1) * UNIT, height: (dy + 1) * UNIT })));
+    const water = (inset: number, color: string) => {
+      for (const { left, top, width, height } of blocks) pen.rect(left + inset, top + inset, width - 2 * inset, height - 2 * inset, 30 - inset, color);
+    };
+    ctx.save();
+    castShadow(ctx, unit, 0.7);
+    // 影が重なって縁に筋が出ないように、全体を1つの形にして落とす。
+    pen.path(blocks.map(({ left, top, width, height }) => `M${left + 10} ${top + 10} h${width - 20} v${height - 20} h${20 - width}Z`).join(''), PAPER);
+    ctx.restore();
+    water(1, PAPER);
+    water(8, '#4f9cc4');
+    water(14, '#6db4d6');
+    for (const [i, { x, y }] of cells.entries()) {
+      const [cx, cy] = [x * UNIT + UNIT / 2, y * UNIT + UNIT / 2];
+      if (i % 3 === 0) pen.line(`M${cx - 26} ${cy} q13 -9 26 0 t26 0`, '#a9d8ea', 4);
+      // 蓮の葉と花。敵が通れる花壇と間違えないように、まばらに置く。
+      if (i % 7 === 2) {
+        pen.ellipse(cx - 6, cy + 10, 27, 17, '#5f9f66');
+        pen.path(`M${cx - 6} ${cy + 10} l30 -9 v15Z`, '#6db4d6');
+        if (i % 2 === 0) pen.flower(cx - 14, cy + 4, 8, '#f7a8c4', '#ffd86b');
+      }
+    }
   }
 
   #drawRoad(ctx: Context, path: readonly Cell[], stitched: boolean): void {
@@ -248,6 +284,10 @@ function drawScrap(pen: Pen, shape: Scrap, color: string): void {
       return pen.path('M0 11 C-14 1 -11 -10 -5 -10 C-2 -10 0 -8 0 -5 C0 -8 2 -10 5 -10 C11 -10 14 1 0 11Z', color);
     case 'snow':
       return pen.line('M0 -11 V11 M-9.5 -5.5 L9.5 5.5 M-9.5 5.5 L9.5 -5.5', color, 3);
+    case 'reed':
+      return pen.path('M-1.5 13 C-2 2 -5 -6 -10 -11 C-3 -8 0 -2 0 4 C0 -4 2 -10 7 -14 C4 -6 2 2 1.5 13Z', color);
+    case 'daisy':
+      return pen.flower(0, 0, 5.5, color, '#f0b890');
     case 'sprout':
       return pen.path('M-1.5 11 V1 C-12 2 -13 -8 -12 -10 C-4 -10 0 -6 0 -2 C0 -6 4 -10 12 -10 C13 -8 12 2 1.5 1 V11Z', color);
   }
