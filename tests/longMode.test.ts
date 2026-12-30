@@ -103,11 +103,11 @@ describe('30Waveの難しさと再現', () => {
   });
 
   it('限界のHPに対する割合が、ボスごとに上がり、直後のWaveだけ少し下がる。最後がいちばん手ごわい', () => {
-    // 報酬の並びによる差がほとんどなくなる、Wave 15から後を確かめる。値は%で、前後3ポイントまでのずれを認める。
-    const targets: Record<number, number> = { 15: 72, 16: 64, 20: 78, 21: 70, 25: 84, 26: 76, 30: 90 };
+    // 報酬の並びによる差がほとんどなくなる、Wave 15から後を確かめる。値は%で、前後2ポイントまでのずれを認める。
+    const targets = [72, 64, 68, 70, 74, 78, 70, 73, 76, 81, 84, 76, 79, 83, 85, 91];
     const measured: number[] = [];
     play(1, true, (s) => {
-      const target = targets[s.waveNumber];
+      const target = targets[s.waveNumber - 15];
       if (target === undefined) return s;
       measured.push(s.waveNumber);
       const holds = (percent: number) => {
@@ -118,10 +118,10 @@ describe('30Waveの難しさと再現', () => {
         while (battle.outcome === 'fighting' && battle.leaks === 0) battle = stepBattle(battle);
         return battle.leaks === 0;
       };
-      expect([holds(target + 3), holds(target - 3)], `Wave ${s.waveNumber}`).toEqual([true, false]);
+      expect([holds(target + 2), holds(target - 2)], `Wave ${s.waveNumber}`).toEqual([true, false]);
       return s;
     });
-    expect(measured).toEqual(Object.keys(targets).map(Number));
+    expect(measured).toEqual(targets.map((_, i) => 15 + i));
   });
 
   it('強化しないと資金が余り、終わりのWaveで負ける', () => {
