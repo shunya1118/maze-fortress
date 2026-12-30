@@ -45,6 +45,7 @@ export type RejectReason =
   | 'entrance'
   | 'castle'
   | 'rock'
+  | 'pond'
   | 'bed'
   | 'occupied'
   | 'empty'
@@ -255,7 +256,7 @@ function rejectFixedCell(field: Field, cell: Cell): RejectReason | null {
   if (!isInside(field, cell)) return 'outside';
   if (sameCell(cell, field.entrance)) return 'entrance';
   if (sameCell(cell, field.castle)) return 'castle';
-  if (field.rocks.has(cellIndex(cell))) return 'rock';
+  if (field.rocks.has(cellIndex(cell))) return field.ponds?.has(cellIndex(cell)) ? 'pond' : 'rock';
   return null;
 }
 

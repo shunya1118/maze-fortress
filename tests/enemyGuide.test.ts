@@ -44,7 +44,7 @@ describe('敵の情報', () => {
   });
 
   it('カエルの説明の秒数、範囲、回復量は、計算に使う値と同じ', () => {
-    const frog = describeEnemies(strongerWaves(100, { kind: 'boar', hp: 5000 }, true)[2]!).find(({ kind }) => kind === 'shaman')!;
+    const frog = describeEnemies(strongerWaves(100, { kind: 'boar', hp: 5000 }, 'shaman')[2]!).find(({ kind }) => kind === 'shaman')!;
     const { radius, amount, interval } = ENEMIES.shaman.heal!;
     expect([frog.name, frog.boss, frog.count, frog.damage, describePace(frog)]).toEqual(['カエル', false, 2, 2, '普通（毎秒1マス）']);
     expect(frog.feature).toContain(`${interval / TICKS_PER_SECOND}秒ごとに、周り${radius}マスの敵のHPを${amount}回復`);

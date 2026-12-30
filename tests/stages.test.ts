@@ -258,6 +258,20 @@ const WINNING: Readonly<Record<Exclude<StageId, 'open' | 'long'>, readonly (read
     [[8, '#######.##'], [10, '.##AAA####'], [12, 'AAAAAAA##.'], [14, '.AAAAAAA##']],
     [[6, '.AAAAAAAA#'], [8, 'AAAAAAAAA.'], [10, '.AAAAAAA##'], [12, '##AAAA###.']],
   ],
+  pond: [
+    [[3, '##.....##.'], [5, '.........#'], [6, '.......#..'], [7, '........#.'], [9, '........#.'], [10, '.........#'], [12, '.......A..'], [13, '..#A.#.AA.'], [14, '....#..#..'], [15, '.#...#...#']],
+    [[3, '.#........'], [4, '#.........'], [12, '......A...'], [13, '..AA..AA..'], [14, '..AAA..A#.'], [15, '.....#....']],
+    [[0, '...A...#..'], [1, '.#..A#.#..'], [2, '..A....#..'], [3, '#.........'], [11, '........#.'], [12, '.AA.....A.'], [13, '.AA....AA.'], [14, '.A..#AA...'], [15, '...A.....#']],
+    [[0, '...A.....A'], [1, '.A..#AAA..'], [2, '..A.....A.'], [3, '........A.'], [4, '#.......#.'], [6, '.......#..'], [7, '.#......#A'], [9, '........A.'], [10, '#.......A.'], [11, '........A.'], [12, '...A....A.'], [13, '.A#..AAA..'], [14, '....#A...#'], [15, '...A...#..']],
+    [[0, '..#...A...'], [1, '..AA#.A.#.'], [2, '......A.A.'], [3, '........A.'], [4, 'A.......A.'], [5, '........#.'], [6, '........A.'], [7, 'A.......A.'], [8, '........A.'], [9, '........A.'], [10, '.A......A.'], [11, '.A......A.'], [12, '.A....A.A.'], [13, '.#.AA...A.'], [14, '.A.A.AAA..'], [15, '...A......']],
+  ],
+  meadow: [
+    [[0, '..#.......'], [1, '...#......'], [2, '..#....#..'], [3, '..#...A.A.'], [4, '....#A.A..'], [5, '.#.#.....#'], [6, '#.#...###.']],
+    [[0, '#.........'], [1, '.#A#......'], [2, '....#.....'], [3, '..#..A....'], [4, '...A..AAA.'], [5, '.#..A..A..'], [6, '..#..#...#'], [7, '......###.'], [8, '...#......']],
+    [[0, '#.........'], [1, '.#A.......'], [2, '...AA.....'], [3, '.A...AA...'], [4, '..AA...A..'], [5, '#...AA..#.'], [6, '..#...#...'], [7, '....#..A..'], [8, '.###.A..##'], [9, '......#...']],
+    [[0, '...A......'], [1, '......A#..'], [2, '..#AAA....'], [3, 'AA...A.A##'], [4, '...A.A....'], [5, '..AA..AA..'], [6, '.#AAA..A#.'], [7, '.....A..#.'], [8, '.###..#...'], [9, '#...#..###']],
+    [[0, '...#......'], [1, '....A.AAA.'], [2, 'AAA...A...'], [3, '...AAAA.A#'], [4, '.A...AA...'], [5, '..AA..AAA.'], [6, '#.AAA..AA.'], [7, '.....A..A.'], [8, '..##.A#...'], [9, '.#.....###']],
+  ],
 };
 
 /** 広い庭で各Waveに使う行。どの行も1マスだけ空け、下から右端、左端と交互に空ける。 */
@@ -279,7 +293,7 @@ function openMap(gold: number, rows: readonly number[]): (readonly [number, stri
 }
 
 describe('難しさ', () => {
-  it.each(['small', 'rocks', 'beds', 'uturn', 'center', 'lane', 'sprout'] as const)('%s：魔法を使わずに守り切れる配置がある', (id) => {
+  it.each(['small', 'rocks', 'beds', 'uturn', 'center', 'lane', 'sprout', 'pond', 'meadow'] as const)('%s：魔法を使わずに守り切れる配置がある', (id) => {
     const session = start(stageOf(id));
     WINNING[id].forEach((map, wave) => {
       rebuild(session, map);
@@ -411,7 +425,7 @@ describe('細道の庭と芽吹きの庭', () => {
   });
 
   it('芽吹きの庭：120Gで始まり、ほかの庭は200Gのまま', () => {
-    expect(STAGES.map(({ gold }) => gold)).toEqual([200, 200, 200, 200, 200, 200, 200, 120]);
+    expect(STAGES.map(({ gold }) => gold)).toEqual([200, 200, 200, 200, 200, 200, 200, 120, 200, 200]);
     const session = start(stageOf('sprout'));
     session.dispatch({ type: 'build', facility: 'cannon', cell: at(0, 5) });
     session.dispatch({ type: 'build', facility: 'cannon', cell: at(0, 6) });
@@ -420,7 +434,7 @@ describe('細道の庭と芽吹きの庭', () => {
     expect(session.state.gold).toBe(120);
   });
 
-  it.each(['lane', 'sprout'] as const)('%s：同じ番号と同じ操作なら、等速でも2倍速でも同じ結果になる', (id) => {
+  it.each(['lane', 'sprout', 'pond', 'meadow'] as const)('%s：同じ番号と同じ操作なら、等速でも2倍速でも同じ結果になる', (id) => {
     const play = (fast: boolean) => {
       const session = start(stageOf(id));
       if (fast) session.toggleSpeed();
@@ -440,10 +454,69 @@ describe('細道の庭と芽吹きの庭', () => {
   });
 });
 
+describe('水鳥の池とお花畑', () => {
+  it('水鳥の池：左の道をふさぐと右へ回り、両方はふさげない', () => {
+    const { field, gold } = stageOf('pond');
+    const game = createGame(gold, field);
+    expect(stepCount(game.path)).toBe(21);
+    const sideOf = (state: typeof game) => (state.path.some(({ x, y }) => y === 6 && x < 2) ? 'left' : 'right');
+    const left = [at(0, 6), at(1, 6)].reduce((state, cell) => mustApply(state, { type: 'build', facility: 'wall', cell }), game);
+    const right = [at(7, 6), at(8, 6), at(9, 6)].reduce((state, cell) => mustApply(state, { type: 'build', facility: 'wall', cell }), game);
+    expect([sideOf(left), sideOf(right)]).toEqual(['right', 'left']);
+    const almost = [at(7, 6), at(8, 6)].reduce((state, cell) => mustApply(state, { type: 'build', facility: 'wall', cell }), left);
+    expect(applyAction(almost, { type: 'build', facility: 'wall', cell: at(9, 6) })).toEqual({ ok: false, reason: 'blocked' });
+  });
+
+  it('池には置けず、撤去も魔法以外の操作もできない。理由は岩と区別する', () => {
+    const { field, gold } = stageOf('pond');
+    const game = createGame(gold, field);
+    expect([field.ponds!.size, field.rocks]).toEqual([45, field.ponds]);
+    expect(applyAction(game, { type: 'build', facility: 'archer', cell: at(4, 6) })).toEqual({ ok: false, reason: 'pond' });
+    expect(applyAction(game, { type: 'remove', cell: at(4, 6) })).toEqual({ ok: false, reason: 'pond' });
+    expect([rejectMessage('pond'), rejectMessage('pond', { type: 'remove', cell: at(4, 6) })]).toEqual(['池には何も置けません', '池は動かせません']);
+    expect([previewReason('pond'), previewReason('pond', true)]).toEqual(['池には置けない', '池は動かせない']);
+    // なぞったときは、池を飛ばして残りに置く。
+    const line = mustApply(game, { type: 'build-line', facility: 'wall', cells: row(6, 0, 8) });
+    expect([...line.facilities.keys()]).toEqual([at(0, 6), at(1, 6), at(7, 6), at(8, 6)].map(cellIndex));
+  });
+
+  it('お花畑：上の10行より先には何も置けず、敵は通れる', () => {
+    const { field, gold } = stageOf('meadow');
+    const game = createGame(gold, field);
+    expect([stepCount(game.path), field.beds.size]).toEqual([22, 59]);
+    for (const cell of cellsOf(field).filter(({ x, y }) => y >= 10 && !(y === 15 && x === 8))) {
+      expect(applyAction(game, { type: 'build', facility: 'wall', cell })).toEqual({ ok: false, reason: 'bed' });
+    }
+  });
+
+  it.each([['pond', [130, 130, 120, 115, 110], 'boar', 7500], ['meadow', [110, 120, 125, 125, 125], 'mole', 7500]] as const)(
+    '%s：Wave 3〜5のウサギの後ろ4体がカモに替わる。数、HPの割合、ボスは決めたとおりで、カエルは出ない', (id, percents, boss, bossHp) => {
+      stageOf(id).waves.forEach(({ spawns }, w) => {
+        const base = WAVES[w]!.spawns;
+        expect(spawns).toHaveLength(base.length);
+        const ducks = spawns.filter(({ kind }) => kind === 'duck');
+        expect(ducks).toHaveLength(w >= 2 ? 4 : 0);
+        expect(new Set(spawns.map(({ kind }) => kind)).size).toBeLessThanOrEqual(5);
+        spawns.forEach(({ kind, hp }, n) => {
+          const original = base[n]!;
+          if (ENEMIES[kind].boss) return expect([kind, hp]).toEqual([boss, bossHp]);
+          expect(kind === 'duck' ? 'goblin' : kind).toBe(original.kind);
+          expect(hp % 5).toBe(0);
+          expect(Math.abs(hp - (original.hp * (kind === 'duck' ? 0.6 : 1) * percents[w]!) / 100)).toBeLessThanOrEqual(2.5);
+        });
+        const [lastRabbit, firstDuck] = [spawns.map(({ kind }) => kind).lastIndexOf('goblin'), spawns.findIndex(({ kind }) => kind === 'duck')];
+        if (ducks.length > 0) expect(firstDuck).toBe(lastRabbit + 1);
+        // カモの後だけ45刻み空け、ほかの間隔は広い庭と同じ。
+        const gaps = (list: typeof spawns) => list.slice(1).map(({ tick }, n) => tick - list[n]!.tick);
+        expect(gaps(spawns)).toEqual(gaps(base).map((gap, n) => (spawns[n]!.kind === 'duck' ? 45 : gap)));
+      });
+    });
+});
+
 describe('ステージの進み方', () => {
-  it('小さな庭、広い庭、岩の庭、花壇の庭、折り返しの庭、真ん中の温室、細道の庭、芽吹きの庭の順に進む', () => {
-    expect(STAGES.map(({ id }) => id)).toEqual(['small', 'open', 'rocks', 'beds', 'uturn', 'center', 'lane', 'sprout']);
-    expect(STAGES.map((stage) => start(stage).nextStage?.id)).toEqual(['open', 'rocks', 'beds', 'uturn', 'center', 'lane', 'sprout', undefined]);
+  it('小さな庭、広い庭、岩の庭、花壇の庭、折り返しの庭、真ん中の温室、細道の庭、芽吹きの庭、水鳥の池、お花畑の順に進む', () => {
+    expect(STAGES.map(({ id }) => id)).toEqual(['small', 'open', 'rocks', 'beds', 'uturn', 'center', 'lane', 'sprout', 'pond', 'meadow']);
+    expect(STAGES.map((stage) => start(stage).nextStage?.id)).toEqual(['open', 'rocks', 'beds', 'uturn', 'center', 'lane', 'sprout', 'pond', 'meadow', undefined]);
   });
 
   it('クリアすると、配置、資金、報酬、HP、MPを持ち越さず、次のステージのWave 1から始まる', () => {
@@ -465,7 +538,7 @@ describe('ステージの進み方', () => {
   });
 
   it('最後のステージには、次のステージがない', () => {
-    const session = start(stageOf('sprout'));
+    const session = start(stageOf('meadow'));
     clear(session);
     expect(session.nextStage).toBeNull();
   });
@@ -525,6 +598,11 @@ function win(session: GameSession, hp?: number): void {
         session.dispatch({ type: 'build', facility: 'archer', cell });
       }
     }
+    // 池の横のように、道をあまり延ばせない庭でも守れるように、塔を最大まで強化する。
+    for (let level = 1; level < 3; level++) {
+      Object.assign(session.state, { gold: 100_000 });
+      session.dispatch({ type: 'upgrade-line', cells });
+    }
     if (hp === undefined) fight(session);
     else {
       session.startBattle();
@@ -563,7 +641,7 @@ describe('進んだステージの保存', () => {
     const shared = memory();
     const session = open(shared);
     for (const _ of STAGES) winAndGo(session);
-    expect(shared.writes).toEqual(['1:open', '1:rocks', '1:beds', '1:uturn', '1:center', '1:lane', '1:sprout', '2:small']);
+    expect(shared.writes).toEqual(['1:open', '1:rocks', '1:beds', '1:uturn', '1:center', '1:lane', '1:sprout', '1:pond', '1:meadow', '2:small']);
     winAndGo(session);
     expect(shared.value()).toBe('2:open');
   });
@@ -607,7 +685,7 @@ describe('進んだステージの保存', () => {
     expect(reopened()).toBe('beds');
     winAndGo(b);
     expect(reopened()).toBe('beds');
-    for (const id of ['uturn', 'center', 'lane', 'sprout', 'small', 'open', 'rocks']) {
+    for (const id of ['uturn', 'center', 'lane', 'sprout', 'pond', 'meadow', 'small', 'open', 'rocks']) {
       winAndGo(b);
       expect(reopened()).toBe(id);
     }
@@ -640,7 +718,7 @@ describe('進んだステージの保存', () => {
     winAndGo(first);
     winAndGo(first);
     const [a, b] = [open(shared), open(shared)];
-    for (let i = 0; i < 7; i++) winAndGo(b);
+    for (let i = 0; i < STAGES.length - 1; i++) winAndGo(b);
     const reopened = () => new SavedStage(shared.store).load().id;
     expect(reopened()).toBe('open');
     winAndGo(a);
@@ -656,7 +734,7 @@ describe('進んだステージの保存', () => {
   it('P2-5: 保存の前に記録を読めなかったら、その回は書かずに今の記録を残す', () => {
     const shared = memory('1:rocks');
     const [a, b] = [open(shared), open(shared)];
-    for (let i = 0; i < 7; i++) winAndGo(b);
+    for (let i = 0; i < STAGES.length - 1; i++) winAndGo(b);
     expect(shared.value()).toBe('2:open');
     const store = shared.store();
     const { getItem, setItem } = store;
@@ -687,7 +765,7 @@ describe('進んだステージの保存', () => {
       winAndGo(session);
       expect(shared.value(), broken).toBe('1:open');
     }
-    const shared = memory('999999:sprout');
+    const shared = memory('999999:meadow');
     const session = open(shared);
     winAndGo(session);
     winAndGo(session);

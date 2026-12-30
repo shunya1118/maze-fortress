@@ -135,12 +135,12 @@ function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, w
   check([kills, leaks, bounty].every((count) => isCount(count)));
   // 守り切ったなら、出てきた敵はすべて倒したか、温室に着いている。
   // v0.6.0までは回復する敵がいなかった。長い守りはその後に加えたので、当てはまらない。
-  // v0.19.0までは、分かれる敵の代わりにウサギが出た。
+  // v0.19.0までの長い守りでは、分かれる敵の代わりにウサギが出た。
   // それらの記録も、更新した後に続けられるようにする。
   const kinds = wave.spawns.map(({ kind }) => kind);
   const versions = [
-    kinds, kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind)),
-    ...(stage.id === 'long' ? [] : [kinds.filter((kind) => kind !== 'shaman')]),
+    kinds,
+    stage.id === 'long' ? kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind)) : kinds.filter((kind) => kind !== 'shaman'),
   ];
   check(versions.some((version) => isPossible(version, kills, leaks, bounty)));
   return { castleHp, mana, kills, leaks, bounty, ...(cast !== undefined && { cast }) };

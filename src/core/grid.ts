@@ -15,6 +15,8 @@ export interface Field {
   readonly castle: Cell;
   /** 最初からある岩のマス番号。敵は通れず、撤去も建て替えもできない。 */
   readonly rocks: ReadonlySet<number>;
+  /** rocks のうち、絵と名前が池になるマス番号。ルールは岩と同じ。 */
+  readonly ponds?: ReadonlySet<number>;
   /** 花壇のマス番号。敵は通れるが、何も置けない。 */
   readonly beds: ReadonlySet<number>;
 }

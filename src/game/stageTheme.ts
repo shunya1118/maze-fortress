@@ -1,7 +1,7 @@
 import type { StageId } from '../core/stages';
 
 /** 庭に散らす、切り抜いた紙の形。 */
-export type Scrap = 'petal' | 'leaf' | 'maple' | 'star' | 'drop' | 'heart' | 'snow' | 'sprout';
+export type Scrap = 'petal' | 'leaf' | 'maple' | 'star' | 'drop' | 'heart' | 'snow' | 'sprout' | 'reed' | 'daisy';
 
 /** 背景の色と飾り。道、壁、敵の見分けやすさを保つため、変えるのは地面と飾りだけにする。 */
 export interface StageTheme {
@@ -64,5 +64,15 @@ export const STAGE_THEME: Readonly<Record<StageId, StageTheme>> = {
   sprout: {
     outside: '#b5aa45', sheets: ['#eeeaa0', '#e2dd84', '#d4ce69'], scrap: { shape: 'sprout', color: '#9db548' },
     bushes: ['#8a9a35', '#6d7d2a'], flowers: ['#ffffff', '#ff9f6b', '#fff3a8'], grid: 'rgba(100, 95, 25, 0.3)',
+  },
+  // 葦の茂る、こけ色の水辺。池の青が見分けられるように、青みを入れない。
+  pond: {
+    outside: '#7d8f5c', sheets: ['#d6dcb6', '#c6cea1', '#b5be8d'], scrap: { shape: 'reed', color: '#9fab74' },
+    bushes: ['#5f7a48', '#4b6339'], flowers: ['#f7a8c4', '#ffffff', '#c98a4b'], grid: 'rgba(70, 85, 40, 0.3)',
+  },
+  // 夕日に染まる、あんず色の花畑。
+  meadow: {
+    outside: '#d9805f', sheets: ['#fadcc6', '#f4cab0', '#ecb799'], scrap: { shape: 'daisy', color: '#fdeee2' },
+    bushes: ['#b85f48', '#984a38'], flowers: ['#ffd447', '#ffffff', '#e2466a'], grid: 'rgba(140, 70, 45, 0.3)',
   },
 };

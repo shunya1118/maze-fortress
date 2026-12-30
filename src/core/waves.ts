@@ -8,6 +8,9 @@ export interface Group {
   readonly interval: number;
 }
 
+/** 分かれる敵が出る間隔。背中の子が隠れないように、ほかの敵より空ける。 */
+export const DUCK_INTERVAL = 45;
+
 /** 群れを順につなげ、敵ごとの出てくる刻みを決める。 */
 export function createWave(...groups: readonly Group[]): Wave {
   const spawns: Spawn[] = [];
@@ -51,17 +54,35 @@ export const WAVES: readonly Wave[] = GROUPS.map((groups) => createWave(...group
 
 /**
  * 後のステージの敵。数と順番はそのままに、ボス以外のHPを percent %にして、ボスを差し替える。percent はWaveごとに分けてもよい。
- * shamans が true なら、Wave 3と4に回復する敵を2体ずつ加える。
+ * guest が shaman なら、Wave 3と4に回復する敵を2体ずつ加える。duck なら、Wave 3〜5のゴブリンのうち、後ろの4体を分かれる敵に替える。
+ * 両方を出すと1Waveが6種類になり、「次の敵」のボタンに収まりにくいので、片方だけにする。
  */
 export function strongerWaves(
-  percent: number | readonly number[], boss: Pick<Spawn, 'kind' | 'hp'>, shamans = false,
+  percent: number | readonly number[], boss: Pick<Spawn, 'kind' | 'hp'>, guest: 'shaman' | 'duck' | null = null,
 ): readonly Wave[] {
   const percentOf = (index: number) => (typeof percent === 'number' ? percent : percent[index]!);
-  return GROUPS.map((groups, index) => createWave(...(shamans ? withShamans(groups, SHAMAN_HP[index]) : groups).map((group) => (
+  return GROUPS.map((groups, index) => createWave(...withGuest(groups, guest, index).map((group) => (
     ENEMIES[group.kind].boss
       ? { ...group, ...boss }
       // 画面に出す数字なので、5の倍数にそろえる。
       : { ...group, hp: Math.round((group.hp * percentOf(index)) / 500) * 5 }))));
+}
+
+function withGuest(groups: readonly Group[], guest: 'shaman' | 'duck' | null, index: number): readonly Group[] {
+  if (guest === 'shaman') return withShamans(groups, SHAMAN_HP[index]);
+  return guest === 'duck' && index >= 2 ? withDucks(groups) : groups;
+}
+
+const DUCKS = 4;
+/** 子の分と合わせて、ゴブリン1体とほぼ同じHPになる割合（%）。 */
+const DUCK_PERCENT = 60;
+
+/** ゴブリンの列の、後ろの4体を分かれる敵に替える。 */
+function withDucks(groups: readonly Group[]): readonly Group[] {
+  return groups.flatMap((group) => (group.kind !== 'goblin' ? [group] : [
+    { ...group, count: group.count - DUCKS },
+    { kind: 'duck', count: DUCKS, hp: (group.hp * DUCK_PERCENT) / 100, interval: DUCK_INTERVAL } as const,
+  ]));
 }
 
 /** 回復する敵の、割合を掛ける前のHP。ないWaveには出ない。 */

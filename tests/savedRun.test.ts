@@ -637,13 +637,13 @@ describe('途中の状態の書き込み', () => {
     const { session, saved } = await start();
     expect([local.position, session.stage.id]).toEqual(['1:small', 'open']);
     session.selectStage(STAGES[0]!);
-    expect(stageProgress(saved.reached, () => null, session).map(({ open }) => open)).toEqual([true, true, false, false, false, false, false, false]);
+    expect(stageProgress(saved.reached, () => null, session).map(({ open }) => open)).toEqual([true, true, ...Array<boolean>(8).fill(false)]);
   });
 
   it('issue 7 レビューP2-1: 2周目に細道の庭を始めて再開しても、クリアするまでは次の庭のままで、クリアすると芽吹きの庭が開く', async () => {
     const { local, start } = device('2:small');
     const marks = ({ session, saved }: Awaited<ReturnType<typeof start>>) =>
-      stageProgress(saved.reached, () => null, session).slice(5).map(({ cleared, open }) => [cleared, open]);
+      stageProgress(saved.reached, () => null, session).slice(5, 8).map(({ cleared, open }) => [cleared, open]);
     const first = await start();
     expect(marks(first)).toEqual([[true, true], [false, true], [false, false]]);
     first.session.selectStage(STAGES[6]!);
@@ -683,14 +683,14 @@ describe('途中の状態の書き込み', () => {
   });
 
   it('次の周の記録が残った後に、前の周の最後の庭をやり直して再開しても、記録は飛ばない', async () => {
-    const { local, start } = device('1:sprout');
+    const { local, start } = device('1:meadow');
     const first = await start();
     finish(first.session);
     expect(local.position).toBe('2:small');
     first.session.retry();
     await first.runs.settled();
     const { session } = await start();
-    expect(session.stage.id).toBe('sprout');
+    expect(session.stage.id).toBe('meadow');
     finish(session);
     expect(local.position).toBe('2:small');
     goNext(session);

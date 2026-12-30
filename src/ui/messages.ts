@@ -30,9 +30,10 @@ export const SHORT_REASON: Partial<Record<RejectReason, string>> = {
   'max-level': '最大まで強化済み',
 };
 
-/** 盤面の予告に出す理由。なぞった結果の案内には、直せない岩と花壇は書かない。 */
+/** 盤面の予告に出す理由。なぞった結果の案内には、直せない岩、池、花壇は書かない。 */
 export function previewReason(reason: RejectReason, removing = false): string | undefined {
   if (reason === 'rock') return '岩は動かせない';
+  if (reason === 'pond') return removing ? '池は動かせない' : '池には置けない';
   if (reason === 'bed') return removing ? '花壇は撤去できない' : '花壇には置けない';
   return SHORT_REASON[reason];
 }
@@ -48,6 +49,8 @@ export function rejectMessage(reason: RejectReason, action?: Action, state?: Gam
       return '温室は変更できません';
     case 'rock':
       return '岩は動かせません';
+    case 'pond':
+      return action?.type.startsWith('remove') ? '池は動かせません' : '池には何も置けません';
     case 'bed':
       return action?.type.startsWith('remove') ? '花壇は撤去できません' : '花壇には何も置けません';
     case 'occupied':
