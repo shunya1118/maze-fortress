@@ -266,13 +266,20 @@ function nextWave({ stage: { waves }, waveNumber }: GameSession): string {
   return `${wave.spawns.length}体${fresh ? `（${fresh}）` : ''}`;
 }
 
+const UNRECORDED = '確認用なので記録しません';
+const UNSAVED_RECORD = '記録を保存できませんでした';
+
 /** 決着の画面に出す、残りHPと記録。record は、記録しない確認用のときは null。 */
 export function recordMessage(hp: number, record: ClearRecord | null): string {
-  const result = `温室のHP ${hp}`;
-  if (!record) return `${result}（確認用なので記録しません）`;
-  if (!record.saved) return `${result}（記録を保存できませんでした）`;
-  if (record.previous === null) return `${result}（初めての記録）`;
-  return hp > record.previous ? `${result} 記録更新！（前は${record.previous}）` : `${result}（最高は${record.previous}）`;
+  if (!record) return UNRECORDED;
+  if (!record.saved) return UNSAVED_RECORD;
+  if (record.previous === null) return '初めての記録';
+  return hp > record.previous ? `記録更新！（前は${record.previous}）` : `最高は${record.previous}`;
+}
+
+/** 庭で負けたときに、紙に出す文。負けた理由は、下の案内に出る。 */
+export function defeatMessage(wave: number, best: number | null): string {
+  return `Wave ${wave}を守り切れませんでした${best === null ? '' : `（最高記録はHP ${best}）`}`;
 }
 
 /** 塗った星と、輪郭だけの星。色が見分けられなくても数が分かるようにする。 */
@@ -291,8 +298,8 @@ export function stageLabel({ stage, isLong }: Pick<GameSession, 'stage' | 'isLon
 /** 決着の画面に出す、長く続けるモードの結果。record は、記録しない確認用のときは null。 */
 export function wavesMessage(waves: number, record: WavesRecord | null): string {
   const result = waves > 0 ? `Wave ${waves}まで防衛` : 'Wave 1を守り切れませんでした';
-  if (!record) return `${result}（確認用なので記録しません）`;
-  if (!record.saved) return `${result}（記録を保存できませんでした）`;
+  if (!record) return `${result}（${UNRECORDED}）`;
+  if (!record.saved) return `${result}（${UNSAVED_RECORD}）`;
   if (waves === 0) return record.best > 0 ? `${result}（最高はWave ${record.best}）` : result;
   return waves >= record.best ? `${result}（これまでの最高）` : `${result}（最高はWave ${record.best}）`;
 }

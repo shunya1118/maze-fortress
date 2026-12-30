@@ -13,7 +13,7 @@ import { WAVES } from '../src/core/waves';
 import { cellCenter, computeBoardLayout, pointToCell } from '../src/game/boardLayout';
 import { previewMarks } from '../src/game/previewMarks';
 import { TapGesture, type PointerInput } from '../src/game/tapGesture';
-import { previewReason, recordMessage, rejectMessage } from '../src/ui/messages';
+import { defeatMessage, previewReason, recordMessage, rejectMessage } from '../src/ui/messages';
 import { SavedRecords } from '../src/ui/savedRecords';
 import { SavedStage } from '../src/ui/savedStage';
 import { rewardOffers, type RewardId } from '../src/core/rewards';
@@ -812,7 +812,7 @@ describe('庭ごとの記録', () => {
   });
 
   it('レビューP2-1: 最初の1回だけ読めなくても、読み直した記録と比べる', () => {
-    for (const [hp, message, value] of [[5, '温室のHP 5（最高は18）', '18'], [20, '温室のHP 20 記録更新！（前は18）', '20']] as const) {
+    for (const [hp, message, value] of [[5, '最高は18', '18'], [20, '記録更新！（前は18）', '20']] as const) {
       const shared = memory({ [key('small')]: '18' });
       const { records, session } = follow(shared.open);
       const { getItem, setItem } = shared.store;
@@ -849,11 +849,16 @@ describe('庭ごとの記録', () => {
   });
 
   it('決着の画面で、初めて、更新、届かない、保存できない、記録しないを区別する', () => {
-    expect(recordMessage(12, { hp: 12, previous: null, saved: true })).toBe('温室のHP 12（初めての記録）');
-    expect(recordMessage(15, { hp: 15, previous: 12, saved: true })).toBe('温室のHP 15 記録更新！（前は12）');
-    expect(recordMessage(12, { hp: 12, previous: 12, saved: true })).toBe('温室のHP 12（最高は12）');
-    expect(recordMessage(9, { hp: 9, previous: 12, saved: true })).toBe('温室のHP 9（最高は12）');
-    expect(recordMessage(9, { hp: 9, previous: null, saved: false })).toBe('温室のHP 9（記録を保存できませんでした）');
-    expect(recordMessage(9, null)).toBe('温室のHP 9（確認用なので記録しません）');
+    expect(recordMessage(12, { hp: 12, previous: null, saved: true })).toBe('初めての記録');
+    expect(recordMessage(15, { hp: 15, previous: 12, saved: true })).toBe('記録更新！（前は12）');
+    expect(recordMessage(12, { hp: 12, previous: 12, saved: true })).toBe('最高は12');
+    expect(recordMessage(9, { hp: 9, previous: 12, saved: true })).toBe('最高は12');
+    expect(recordMessage(9, { hp: 9, previous: null, saved: false })).toBe('記録を保存できませんでした');
+    expect(recordMessage(9, null)).toBe('確認用なので記録しません');
+  });
+
+  it('負けたときは、守り切れなかったWaveと、あればその庭の最高記録を出す', () => {
+    expect(defeatMessage(4, null)).toBe('Wave 4を守り切れませんでした');
+    expect(defeatMessage(1, 12)).toBe('Wave 1を守り切れませんでした（最高記録はHP 12）');
   });
 });

@@ -6,10 +6,10 @@ import { mountSheet, node } from './sheet';
 
 function card(info: EnemyInfo): HTMLElement {
   const fact = (label: string, value: string) => node('span', 'fact', node('small', '', label), value);
-  return node('li', 'enemy-card',
-    enemyIcon(info.kind, 48),
+  return node('li', info.boss ? 'enemy-card boss' : 'enemy-card',
+    node('span', 'photo', enemyIcon(info.kind, info.boss ? 84 : 72)),
     node('div', 'enemy-text',
-      node('h3', '', `${info.boss ? 'ボス ' : ''}${info.name}`, node('small', '', `${info.count}体`)),
+      node('h3', '', ...(info.boss ? [node('b', '', 'ボス'), ' '] : []), info.name, node('small', '', `${info.count}体`)),
       node('p', 'facts', fact('HP', String(info.hp)), fact('温室へのダメージ', String(info.damage))),
       node('p', 'facts', fact('速さ', describePace(info))),
       node('p', '', info.feature),
