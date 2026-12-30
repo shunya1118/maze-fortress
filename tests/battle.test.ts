@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, TORNADO, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castSpell, createBattle, isBurrowed, isCharging, isChilled, positionOnPath, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
+  castSpell, createBattle, isBurrowed, isCharging, isChilled, positionOnPath, remainingEnemies, spawnOf, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -641,6 +641,91 @@ describe('回復する敵（カエル）', () => {
     };
     const table = { archer: [leaks('archer', false), leaks('archer', true)], cannon: [leaks('cannon', false), leaks('cannon', true)] };
     expect(table.archer[1]! - table.archer[0]!, JSON.stringify(table)).toBeLessThan(table.cannon[1]! - table.cannon[0]!);
+  });
+});
+
+describe('倒すと分かれる敵（カモの親子）', () => {
+  const { count, gap } = ENEMIES.duck.brood!;
+  const wave = createWave({ kind: 'duck', count: 2, hp: 200, interval: 30 });
+  const enemy = (id: number, cells: number, hp: number, more: Partial<Enemy> = {}): Enemy => ({ id, hp, progress: cells * UNITS_PER_CELL, ...more });
+  const ready = (enemies: readonly Enemy[], facilities: Facilities = new Map(), tick = 100): BattleState => ({
+    ...createBattle(facilities, createGame().path, { stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: MAX_MANA }),
+    spawned: 2, enemies, tick,
+  });
+  const tower: Facilities = new Map([[cellIndex(at(3, 5)), 'archer']]);
+
+  it('倒れた場所から後ろへ並んで3羽出る。番号は重ならず、HPは親の4分の1', () => {
+    const state = stepBattle(ready([enemy(0, 5, 1), enemy(1, 1, 200)], tower));
+    const spot = 5 * UNITS_PER_CELL + ENEMIES.duck.speed;
+    const young = state.enemies.slice(1);
+    expect(young.map(({ progress }) => progress)).toEqual([spot, spot - gap, spot - 2 * gap]);
+    expect(young.map(({ hp }) => hp)).toEqual([50, 50, 50]);
+    expect(young.map(({ id }) => spawnOf(wave, id))).toEqual(Array(count).fill({ kind: 'duckling', hp: 50 }));
+    expect(state).toMatchObject({ kills: 1, bounty: 2, outcome: 'fighting', fallen: [{ id: 0 }] });
+    expect(remainingEnemies(state)).toBe(4);
+    // 2羽とも倒しても、番号は重ならない。
+    const both = stepBattle(ready([enemy(0, 5, 1), enemy(1, 5, 1)], new Map([[cellIndex(at(3, 5)), 'cannon']])));
+    expect(new Set(both.enemies.map(({ id }) => id)).size).toBe(2 * count);
+  });
+
+  it('入口の近くで倒しても、子ガモは重ならない', () => {
+    const { enemies } = stepBattle(ready([enemy(0, 0, 1)], new Map([[cellIndex(at(3, 0)), 'archer']])));
+    expect(enemies.map(({ progress }) => progress)).toEqual([2 * gap, gap, 0]);
+  });
+
+  it('分かれた刻みの攻撃は子ガモに当たらず、次の刻みから進んで攻撃を受ける', () => {
+    const thorns: Facilities = new Map([[cellIndex(at(3, 5)), 'thorn'], [cellIndex(at(5, 5)), 'thorn']]);
+    const born = stepBattle(ready([enemy(0, 5, 1)], thorns, THORN.interval * 4));
+    expect(born.enemies.map(({ hp }) => hp)).toEqual([50, 50, 50]);
+    const next = stepBattle(born);
+    expect(next.enemies.map(({ progress }, n) => progress - born.enemies[n]!.progress)).toEqual(Array(count).fill(ENEMIES.duckling.speed));
+    const cast = castSpell(ready([enemy(0, 5, 1)]), 'meteor', at(4, 5));
+    if (!cast.ok) throw new Error(cast.reason);
+    expect(stepBattle(cast.state).enemies.map(({ hp }) => hp)).toEqual([50, 50, 50]);
+  });
+
+  it('凍結、減速、押し戻された回数を引き継ぐので、分けても魔法は長く効かない', () => {
+    const marks = { frozenUntil: 180, chilledUntil: 200, pushes: 3 };
+    const born = stepBattle(ready([enemy(0, 5, 1, marks)], tower));
+    for (const young of born.enemies) expect(young).toMatchObject(marks);
+    expect(stepBattle(born).enemies.map(({ progress }) => progress)).toEqual(born.enemies.map(({ progress }) => progress));
+    const cast = castSpell(born, 'tornado', at(4, 5));
+    if (!cast.ok) throw new Error(cast.reason);
+    expect(stepBattle(cast.state).enemies.map(({ progress }) => progress)).toEqual(born.enemies.map(({ progress }) => progress));
+  });
+
+  it('レビューP2: 倒れる刻みに先に受けた霧吹きの減速も、子ガモが引き継ぐ', () => {
+    // 塔はマスの順に撃つ。
+    const born = (first: 'frost' | 'archer', second: 'frost' | 'archer', hp: number) => stepBattle(ready(
+      [enemy(0, 5, hp)], new Map([[cellIndex(at(3, 5)), first], [cellIndex(at(5, 5)), second]])));
+    const slowed = born('frost', 'archer', 4);
+    expect(slowed.enemies.map(({ chilledUntil }) => chilledUntil)).toEqual(Array(count).fill(101 + FROST.duration));
+    expect(stepBattle(slowed).enemies[0]!.progress - slowed.enemies[0]!.progress).toBe(ENEMIES.duckling.speed / 2);
+    expect(born('archer', 'frost', 4).enemies.map(({ chilledUntil }) => chilledUntil)).toEqual(Array(count).fill(undefined));
+  });
+
+  it('温室に着いたカモは分かれず、ダメージは3。子ガモは1ずつ', () => {
+    const goal = 15 * UNITS_PER_CELL;
+    const arrived = stepBattle(ready([{ id: 0, hp: 1, progress: goal - 1 }], new Map([[cellIndex(at(3, 15)), 'archer']])));
+    expect(arrived).toMatchObject({ kills: 0, leaks: 1, castleHp: CASTLE_MAX_HP - 3, enemies: [], outcome: 'victory' });
+    const young = [0, 1, 2].map((n) => ({ id: wave.spawns.length + n, hp: 50, progress: goal - 1 }));
+    expect(stepBattle(ready(young))).toMatchObject({ leaks: 3, castleHp: CASTLE_MAX_HP - 3, outcome: 'victory' });
+  });
+
+  it('子ガモを含めて全部倒すと勝ち、1組の資金はほかの敵1体と同じ。残りの敵は0になる', () => {
+    const sides = [3, 4, 5, 6, 7, 8, 9, 10].flatMap((y) => [at(3, y), at(5, y)]);
+    const last = run(createBattle(new Map(sides.map((cell) => [cellIndex(cell), 'archer'])), createGame().path, {
+      stats: BASE_STATS, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: 0,
+    }));
+    expect(last).toMatchObject({ outcome: 'victory', kills: 2 * (1 + count), leaks: 0, bounty: 2 * GOBLIN.gold });
+    expect(remainingEnemies(last)).toBe(0);
+  });
+
+  it('カエルは子ガモも、子ガモの最初のHPまで回復する', () => {
+    const mixed = createWave({ kind: 'shaman', count: 1, hp: 100, interval: 1 }, { kind: 'duck', count: 1, hp: 200, interval: 1 });
+    const young = mixed.spawns.length + 10;
+    const state = { ...ready([enemy(0, 5, 100), enemy(young, 5, 45)], new Map(), ENEMIES.shaman.heal!.interval), wave: mixed };
+    expect(stepBattle(state).enemies.map(({ hp }) => hp)).toEqual([100, 50]);
   });
 });
 

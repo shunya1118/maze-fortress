@@ -1,4 +1,4 @@
-import type { SpellKind } from '../core/battle';
+import { remainingEnemies, type SpellKind } from '../core/battle';
 import {
   SPECIAL_WALLS, TOWERS, isSpecialWall, ownedSpecialWalls, type FacilityKind,
 } from '../core/facility';
@@ -137,7 +137,7 @@ export function mountPanel(
     renderRewards();
     renderWatched();
     if (!battle) return;
-    text('remaining').textContent = String(battle.wave.spawns.length - battle.kills - battle.leaks);
+    text('remaining').textContent = String(remainingEnemies(battle));
     button('pause').textContent = session.paused ? '再開' : '停止';
     button('pause').classList.toggle('primary', session.paused);
     restart.disabled = !session.paused;

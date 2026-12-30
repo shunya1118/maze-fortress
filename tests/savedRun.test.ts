@@ -3,7 +3,7 @@ import { createGame } from '../src/core/game';
 import { restoreRun } from '../src/core/savedRun';
 import { BASE_STATS, REWARDS, rewardOffers, type RewardId } from '../src/core/rewards';
 import { GameSession } from '../src/core/session';
-import { STAGES, type Stage } from '../src/core/stages';
+import { LONG_STAGE, STAGES, type Stage } from '../src/core/stages';
 import { currentMessage, resumeMessage } from '../src/ui/messages';
 import { SavedRuns, type RunStore, type StoredRun } from '../src/ui/savedRuns';
 import { createQueue, tabTurn, type Turn } from '../src/ui/saveTurn';
@@ -281,6 +281,23 @@ describe('報酬選びの記録の検証', () => {
         expect([resume(count - 4, 3, (count - 4) * 5), resume(count - 5, 3, (count - 4) * 5)]).toEqual([null, null]);
       }
     }
+  });
+
+  it('カモの出るWaveは、分かれた数を含む記録と、カモがいなかった版の記録のどちらも続けられる', () => {
+    const saved = structuredClone(open(LONG_STAGE).savedRun!);
+    const first = { board: saved.board, start: saved.start };
+    const resume = (kills: number, leaks: number, bounty: number, waveIndex = 6) => restoreRun({
+      ...saved, first, progress: { ...saved.progress, waveIndex }, won: { castleHp: 9, mana: 0, kills, leaks, bounty },
+    } as never);
+    // Wave 7は、ウサギ6、カモ4、キツネ20。
+    const accepted = [[42, 0, 150], [30, 0, 150], [27, 3, 135], [0, 30, 0], [1, 32, 2], [38, 4, 146], [38, 4, 130]] as const;
+    for (const [kills, leaks, bounty] of accepted) expect(resume(kills, leaks, bounty), `${kills} ${leaks} ${bounty}`).not.toBeNull();
+    const refused = [[42, 0, 149], [41, 0, 150], [31, 0, 150], [45, 0, 153], [0, 33, 0], [38, 4, 147], [38, 4, 129], [30, 0, 149]] as const;
+    // レビューP2: 上限と下限の間でも、ありえない額は使わない。
+    expect([145, 146, 147, 148, 149].map((bounty) => resume(41, 1, bounty) !== null)).toEqual([true, false, false, false, true]);
+    // レビューP2: Wave 6にカモがいてカエルがいない版はない。
+    expect([[46, 170], [34, 170], [44, 160]].map(([kills, bounty]) => resume(kills!, 0, bounty!, 5) !== null)).toEqual([true, true, false]);
+    for (const [kills, leaks, bounty] of refused) expect(resume(kills, leaks, bounty), `${kills} ${leaks} ${bounty}`).toBeNull();
   });
 
   it('どの庭のどのWaveでも、全撃破、一部到達、全到達の記録を同じ資金で復元できる', () => {

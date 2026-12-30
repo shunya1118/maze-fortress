@@ -1,9 +1,9 @@
 import {
-  ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, enemySpeed, enemyStatuses, type BattleState, type Enemy, type EnemyKind, type EnemyStatus, type Wave,
+  ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, broodHp, enemySpeed, enemyStatuses, spawnOf, type BattleState, type Enemy, type EnemyKind, type EnemyStatus, type Wave,
 } from '../core/battle';
 
 export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
-  boar: '鍋イノシシ', mole: 'モグラ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル',
+  boar: '鍋イノシシ', mole: 'モグラ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル', duck: 'カモ', duckling: '子ガモ',
 };
 
 /** 並べる順。ボスを先頭にする。 */
@@ -20,6 +20,8 @@ const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
     feature: '3秒ごとに、周り1.5マスの敵のHPを10回復する。カエルとボスは回復しない',
     tip: 'どんぐり小屋で、1体ずつ素早く倒す。霜おろしで止めた間は回復しない',
   },
+  duck: { feature: '倒すと、その場で足の速い子ガモ3羽に分かれる', tip: '温室の手前にも塔を残し、分かれた子ガモを受け止める' },
+  duckling: { feature: 'カモを倒すと出てくる。HPは低いが、足が速い', tip: 'かぼちゃ砲やバラの垣で、まとめて攻撃する' },
 };
 
 export interface EnemyInfo {
@@ -37,26 +39,32 @@ export interface EnemyInfo {
   readonly damage: number;
   readonly feature: string;
   readonly tip: string;
+  /** 倒すと分かれる子。count は1体から出る数。 */
+  readonly brood?: EnemyInfo;
 }
 
 const cellsPerSecond = (speed: number) => (speed * TICKS_PER_SECOND) / UNITS_PER_CELL;
 
-/** Waveに出る敵を、種類ごとにまとめる。数値は戦闘の計算に使う値から求める。 */
+/** Waveに出る敵を、種類ごとにまとめる。倒すと分かれる子は、親の brood に入れる。数値は戦闘の計算に使う値から求める。 */
 export function describeEnemies({ spawns }: Wave): readonly EnemyInfo[] {
   return ENEMY_ORDER.flatMap((kind) => {
     const group = spawns.filter((spawn) => spawn.kind === kind);
     if (group.length === 0) return [];
-    const { speed, damage, boss } = ENEMIES[kind];
-    const base = ENEMIES.goblin.speed;
-    return [{
-      kind, name: ENEMY_NAME[kind], boss: boss !== undefined, count: group.length,
-      hp: Math.max(...group.map(({ hp }) => hp)),
-      pace: speed < base ? '遅い' : speed > base ? '速い' : '普通',
-      speed: cellsPerSecond(speed),
-      ...(boss?.chargeSpeed && { chargeSpeed: cellsPerSecond(boss.chargeSpeed) }),
-      damage, ...NOTES[kind],
-    } satisfies EnemyInfo];
+    return [describeEnemy(kind, group.length, Math.max(...group.map(({ hp }) => hp)))];
   });
+}
+
+function describeEnemy(kind: EnemyKind, count: number, hp: number): EnemyInfo {
+  const { speed, damage, boss, brood } = ENEMIES[kind];
+  const base = ENEMIES.goblin.speed;
+  return {
+    kind, name: ENEMY_NAME[kind], boss: boss !== undefined, count, hp,
+    pace: speed < base ? '遅い' : speed > base ? '速い' : '普通',
+    speed: cellsPerSecond(speed),
+    ...(boss?.chargeSpeed && { chargeSpeed: cellsPerSecond(boss.chargeSpeed) }),
+    damage, ...NOTES[kind],
+    ...(brood && { brood: describeEnemy(brood.kind, brood.count, broodHp({ kind, hp })) }),
+  };
 }
 
 /** 速さの文。例：速い（毎秒1.6マス）。 */
@@ -80,7 +88,7 @@ export interface WatchedEnemy {
 }
 
 export function describeWatched(battle: BattleState, enemy: Enemy): WatchedEnemy {
-  const { kind, hp: maxHp } = battle.wave.spawns[enemy.id]!;
+  const { kind, hp: maxHp } = spawnOf(battle.wave, enemy.id);
   return {
     kind, name: ENEMY_NAME[kind], hp: enemy.hp, maxHp, speed: cellsPerSecond(enemySpeed(battle, enemy)), damage: ENEMIES[kind].damage,
     statuses: enemyStatuses(battle, enemy).map((status) => STATUS_NAME[status]), feature: NOTES[kind].feature,

@@ -1,4 +1,4 @@
-import { CASTLE_MAX_HP, ENEMIES, MAX_MANA, type BattleStats, type Wave } from './battle';
+import { CASTLE_MAX_HP, ENEMIES, MAX_MANA, type BattleStats, type EnemyKind, type Wave } from './battle';
 import {
   FACILITY_COST, MAX_LEVEL, NO_FACILITIES, isTower, upgradeSpent, type FacilityCounts, type FacilityKind, type TowerLevel,
 } from './facility';
@@ -100,7 +100,7 @@ export function restoreRun(value: unknown): Run | null {
     check(isCount(saved.seed, SEED_LIMIT - 1));
     check(isCount(waveIndex, stage.waves.length - 1));
     checkHealth(castleHp, mana);
-    const won = saved.won && restoreWin(saved.won, stage.waves[waveIndex]!);
+    const won = saved.won && restoreWin(saved.won, stage.waves[waveIndex]!, stage);
     // 最後のWaveの後に報酬はなく、2つ目のWaveからは必ず出撃した記録がある。
     check(!won || waveIndex < stage.waves.length - 1);
     check(saved.first ? true : saved.first === null && waveIndex === 0 && !won);
@@ -129,19 +129,43 @@ function checkHealth(castleHp: number, mana: number): void {
 }
 
 /** 撃破金はそのまま資金に加わるので、そのWaveの敵を倒して得られる額かを確かめる。 */
-function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, wave: Wave): WonBattle {
+function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, wave: Wave, stage: Stage): WonBattle {
   checkHealth(castleHp, mana);
   check(cast === undefined || typeof cast === 'boolean');
   check([kills, leaks, bounty].every((count) => isCount(count)));
   // 守り切ったなら、出てきた敵はすべて倒したか、温室に着いている。
-  // v0.6.0までは回復する敵がいなかった。そのときの記録も、更新した後に続けられるようにする。
-  const spawns = [wave.spawns, wave.spawns.filter(({ kind }) => kind !== 'shaman')].find(({ length }) => length === kills + leaks);
-  if (!spawns) throw new Error('敵の数が合いません');
-  // どの敵を倒したかは残していないので、額の低い順と高い順に倒したときの間に収まるかを見る。
-  const gold = spawns.map(({ kind }) => ENEMIES[kind].gold).sort((a, b) => a - b);
-  const sum = (list: readonly number[]) => list.reduce((total, value) => total + value, 0);
-  check(bounty >= sum(gold.slice(0, kills)) && bounty <= sum(gold.slice(leaks)));
+  // v0.6.0までは回復する敵がいなかった。長い守りはその後に加えたので、当てはまらない。
+  // v0.19.0までは、分かれる敵の代わりにウサギが出た。
+  // それらの記録も、更新した後に続けられるようにする。
+  const kinds = wave.spawns.map(({ kind }) => kind);
+  const versions = [
+    kinds, kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind)),
+    ...(stage.id === 'long' ? [] : [kinds.filter((kind) => kind !== 'shaman')]),
+  ];
+  check(versions.some((version) => isPossible(version, kills, leaks, bounty)));
   return { castleHp, mana, kills, leaks, bounty, ...(cast !== undefined && { cast }) };
+}
+
+/** kinds の敵が出るWaveで、倒した数、温室に着いた数、撃破金の組み合わせがありうるか。 */
+function isPossible(kinds: readonly EnemyKind[], kills: number, leaks: number, bounty: number): boolean {
+  const goldOf = (list: readonly EnemyKind[]) => list.map((kind) => ENEMIES[kind].gold);
+  const parents = kinds.filter((kind) => ENEMIES[kind].brood);
+  const others = kinds.filter((kind) => !ENEMIES[kind].brood);
+  // 分かれる敵は、倒した分だけ子が出て、残りは温室に着いている。今は1種類なので、倒した数だけを変えて試す。
+  return Array.from({ length: parents.length + 1 }, (_, split) => split).some((split) => {
+    const slain = parents.slice(0, split);
+    const young = slain.flatMap((kind) => Array<EnemyKind>(ENEMIES[kind].brood!.count).fill(ENEMIES[kind].brood!.kind));
+    const [killed, leaked] = [kills - split, leaks - (parents.length - split)];
+    const gold = goldOf([...others, ...young]);
+    if (killed < 0 || leaked < 0 || killed + leaked !== gold.length) return false;
+    // どの敵を倒したかは残していないので、killed 体の選び方で、その額になるものがあるかを見る。
+    const totals: Set<number>[] = Array.from({ length: killed + 1 }, () => new Set());
+    totals[0]!.add(0);
+    for (const value of gold) {
+      for (let n = killed; n > 0; n--) for (const total of totals[n - 1]!) totals[n]!.add(total + value);
+    }
+    return totals[killed]!.has(bounty - goldOf(slain).reduce((total, value) => total + value, 0));
+  });
 }
 
 function restoreDeeds({ cast, upgraded, leaked }: Deeds): Deeds {

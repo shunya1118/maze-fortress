@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMIES, TICKS_PER_SECOND } from '../src/core/battle';
-import { WAVES, strongerWaves } from '../src/core/waves';
+import { ENEMIES, TICKS_PER_SECOND, spawnOf } from '../src/core/battle';
+import { WAVES, createWave, strongerWaves } from '../src/core/waves';
 import { ENEMY_ORDER, describeEnemies, describePace } from '../src/ui/enemyGuide';
 
 const find = (wave: number, kind: string) => describeEnemies(WAVES[wave - 1]!).find((info) => info.kind === kind)!;
@@ -48,6 +48,17 @@ describe('敵の情報', () => {
     const { radius, amount, interval } = ENEMIES.shaman.heal!;
     expect([frog.name, frog.boss, frog.count, frog.damage, describePace(frog)]).toEqual(['カエル', false, 2, 2, '普通（毎秒1マス）']);
     expect(frog.feature).toContain(`${interval / TICKS_PER_SECOND}秒ごとに、周り${radius}マスの敵のHPを${amount}回復`);
+  });
+
+  it('カモの説明には、分かれた子ガモのHPと速さも入れる。数と値は計算と同じ', () => {
+    const wave = createWave({ kind: 'duck', count: 4, hp: 250, interval: 30 });
+    const [duck, ...rest] = describeEnemies(wave);
+    expect(rest).toEqual([]);
+    expect([duck!.name, duck!.count, duck!.damage, describePace(duck!)]).toEqual(['カモ', 4, 3, '遅い（毎秒0.8マス）']);
+    const young = duck!.brood!;
+    expect([young.name, young.count, young.hp, young.damage, describePace(young)]).toEqual(['子ガモ', 3, 65, 1, '速い（毎秒1.4マス）']);
+    expect(duck!.feature).toContain(`子ガモ${ENEMIES.duck.brood!.count}羽`);
+    expect(spawnOf(wave, wave.spawns.length)).toEqual({ kind: 'duckling', hp: young.hp });
   });
 
   it('城へのダメージは仕様の値と同じ', () => {
