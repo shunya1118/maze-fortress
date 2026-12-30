@@ -34,13 +34,14 @@ function wave(line: Line, percent: number, bosses: readonly (readonly [Boss, num
 /**
  * 長く続けるモードの全30Wave。最初の5つは広い庭と同じで、その後は目立つ敵を変えた4つとボスを、強くしながらくり返す。
  * 列で出る数は増やさず、HPだけを上げる。戦闘の長さと描画の重さを、終わりのWaveでも変えないため。
- * 割合は仮の値。魔法なしの自動の建設が1体も通さないHPの、約5割から始めて約8割まで上げた。決め方は docs/game.md にある。
+ * 割合は仮の値。魔法なしの自動の建設が1体も通さない限界のHPと比べて、ボスを66、72、78、84、90%と上げ、
+ * ボスの直後だけ約8ポイント下げて、次のボスまでまた上げていく。決め方は docs/game.md にある。
  */
 export const LONG_WAVES: readonly Wave[] = [
   ...WAVES,
-  wave(SWARM, 220), wave(RUSH, 180), wave(COLUMN, 210), wave(PARADE, 260), wave(ESCORT, 200, [['mole', 12_000]]),
-  wave(SWARM, 620), wave(RUSH, 400), wave(COLUMN, 400), wave(PARADE, 420), wave(ESCORT, 260, [['boar', 20_000]]),
-  wave(SWARM, 850), wave(RUSH, 540), wave(COLUMN, 530), wave(PARADE, 540), wave(ESCORT, 320, [['mole', 20_000]]),
-  wave(SWARM, 1100), wave(RUSH, 690), wave(COLUMN, 670), wave(PARADE, 670), wave(ESCORT, 400, [['boar', 30_000]]),
-  wave(SWARM, 1350), wave(RUSH, 840), wave(COLUMN, 820), wave(PARADE, 800), wave(ESCORT, 300, [['boar', 24_000], ['mole', 24_000]]),
+  wave(SWARM, 300), wave(RUSH, 200), wave(COLUMN, 240), wave(PARADE, 330), wave(ESCORT, 260, [['mole', 15_500]]),
+  wave(SWARM, 890), wave(RUSH, 460), wave(COLUMN, 500), wave(PARADE, 520), wave(ESCORT, 330, [['boar', 25_500]]),
+  wave(SWARM, 1160), wave(RUSH, 590), wave(COLUMN, 610), wave(PARADE, 640), wave(ESCORT, 390, [['mole', 24_500]]),
+  wave(SWARM, 1410), wave(RUSH, 710), wave(COLUMN, 730), wave(PARADE, 770), wave(ESCORT, 470, [['boar', 35_500]]),
+  wave(SWARM, 1640), wave(RUSH, 830), wave(COLUMN, 850), wave(PARADE, 880), wave(ESCORT, 360, [['boar', 29_000], ['mole', 29_000]]),
 ];

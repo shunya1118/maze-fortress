@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMIES } from '../src/core/battle';
+import { ENEMIES, createBattle, stepBattle } from '../src/core/battle';
 import { cheapestUpgrade, createGame } from '../src/core/game';
 import { restoreRun, type SavedRun } from '../src/core/savedRun';
 import { GameSession } from '../src/core/session';
@@ -100,6 +100,28 @@ describe('30Waveの難しさと再現', () => {
     expect([session.cleared, session.waveNumber]).toEqual([true, LAST]);
     // 残りは、いちばん安い強化か建設の1回分に届かない。
     expect(Math.max(...left)).toBeLessThan(120);
+  });
+
+  it('限界のHPに対する割合が、ボスごとに上がり、直後のWaveだけ少し下がる。最後がいちばん手ごわい', () => {
+    // 報酬の並びによる差がほとんどなくなる、Wave 15から後を確かめる。値は%で、前後2ポイントまでのずれを認める。
+    const targets = [72, 64, 68, 70, 74, 78, 70, 73, 76, 81, 84, 76, 79, 83, 85, 91];
+    const measured: number[] = [];
+    play(1, true, (s) => {
+      const target = targets[s.waveNumber - 15];
+      if (target === undefined) return s;
+      measured.push(s.waveNumber);
+      const holds = (percent: number) => {
+        const spawns = LONG_STAGE.waves[s.waveNumber - 1]!.spawns.map((spawn) => ({ ...spawn, hp: Math.round((spawn.hp * 100) / percent) }));
+        let battle = createBattle(s.state.facilities, s.state.path, {
+          stats: s.stats, field: s.state.field, castleHp: s.castleHp, mana: s.mana, wave: { spawns },
+        }, s.state.levels);
+        while (battle.outcome === 'fighting' && battle.leaks === 0) battle = stepBattle(battle);
+        return battle.leaks === 0;
+      };
+      expect([holds(target + 2), holds(target - 2)], `Wave ${s.waveNumber}`).toEqual([true, false]);
+      return s;
+    });
+    expect(measured).toEqual(targets.map((_, i) => 15 + i));
   });
 
   it('強化しないと資金が余り、終わりのWaveで負ける', () => {
