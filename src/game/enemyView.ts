@@ -37,6 +37,8 @@ const GAIT: Readonly<Record<EnemyKind, { lift: number; tilt: number; pace: numbe
   slime: { lift: 0.02, tilt: 0.12, pace: 2 },
   orc: { lift: 0.03, tilt: 0.09, pace: 1 },
   shaman: { lift: 0.22, tilt: 0.05, pace: 0.5 },
+  duck: { lift: 0.03, tilt: 0.15, pace: 1.5 },
+  duckling: { lift: 0.09, tilt: 0.12, pace: 2 },
   boar: { lift: 0.05, tilt: 0.04, pace: 1 },
   mole: { lift: 0.04, tilt: 0.08, pace: 0.5 },
 };

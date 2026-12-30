@@ -1,7 +1,7 @@
 import type * as Phaser from 'phaser';
 import {
   CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isBurrowed, isCharging, isChilled,
-  isFrozen, positionOnPath, ticksToBurrow,
+  isFrozen, positionOnPath, spawnOf, ticksToBurrow,
   type BattleState, type Cast, type Defeat, type Enemy, type EnemyKind, type Heal, type Shot, type SpellKind,
 } from '../core/battle';
 import type { Cell } from '../core/grid';
@@ -231,7 +231,7 @@ export class BattleView {
       if (this.#last.get(enemy.id)?.frozen && !isFrozen(battle, enemy)) this.#blasts.push({ kind: 'thaw', cell: places.get(enemy.id)!, age: 0 });
     }
     const bars = shownBars(order.filter((enemy) => !isBoss(battle.wave, enemy)).map((enemy) => {
-      const { kind, hp } = battle.wave.spawns[enemy.id]!;
+      const { kind, hp } = spawnOf(battle.wave, enemy.id);
       return { ...places.get(enemy.id)!, id: enemy.id, kind, hurt: enemy.hp < hp };
     }));
     for (let rank = order.length - 1; rank >= 0; rank--) {
@@ -282,7 +282,7 @@ export class BattleView {
     const look = this.#last.get(id);
     if (!look) return;
     const s = layout.cellSize;
-    const { kind } = wave.spawns[id]!;
+    const { kind } = spawnOf(wave, id);
     const { x, y } = cellCenter(layout, positionOnPath(path, look.progress));
     // 歩くときの跳ねには合わせず、輪を揺らさない。
     const center = y - footRise(kind) * s;
@@ -306,7 +306,7 @@ export class BattleView {
     const { progress, crushed } = defeat;
     const pushed = look !== undefined && look.progress - progress >= PUSHED * UNITS_PER_CELL;
     const wait = !moving ? 0 : crushed ? fallMs(moving) : pushed ? ARROW_FLIGHT_MS : 0;
-    this.#fallen.push({ look: look ?? firstLook(wave.spawns[id]!.kind, path, progress), path, sprite, progress, wait, age: -wait });
+    this.#fallen.push({ look: look ?? firstLook(spawnOf(wave, id).kind, path, progress), path, sprite, progress, wait, age: -wait });
   }
 
   /** 魔法が当たるかを決める、ボスの中心。絵が滑っている間も、計算の位置に出す。 */
@@ -442,7 +442,7 @@ export class BattleView {
 
   #drawEnemy(layout: BoardLayout, battle: BattleState, enemy: Enemy, rank: number, place: Place, bar: boolean, blown: boolean): void {
     const { path } = battle;
-    const { kind, hp: maxHp } = battle.wave.spawns[enemy.id]!;
+    const { kind, hp: maxHp } = spawnOf(battle.wave, enemy.id);
     const s = layout.cellSize;
     const { progress } = place;
     const { x, y } = cellCenter(layout, place);

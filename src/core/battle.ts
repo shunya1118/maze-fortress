@@ -12,7 +12,7 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'shaman' | 'boar' | 'mole';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'shaman' | 'duck' | 'duckling' | 'boar' | 'mole';
 
 /** 敵を1体倒すと得られる資金。 */
 export const KILL_GOLD = 5;
@@ -33,6 +33,16 @@ export interface EnemyTraits {
     /** 出てきてから、この刻みごとに回復する。 */
     readonly interval: number;
   };
+  /** 倒されると、その場で子に分かれる。城に着いたときは分かれない。 */
+  readonly brood?: {
+    readonly kind: EnemyKind;
+    /** BROOD_LIMIT まで。 */
+    readonly count: number;
+    /** 親の最初のHPに対する、子1体のHPの割合（%）。 */
+    readonly hpPercent: number;
+    /** 縦に並んで出る、子と子の間隔。単位は UNITS_PER_CELL と同じ。 */
+    readonly gap: number;
+  };
   /** ボスだけが持つ。魔法の足止めは効きにくい。 */
   readonly boss?: {
     /** HPが半分以下になると、この速さで突進する。 */
@@ -49,6 +59,9 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   orc: { speed: 14, damage: 4, gold: KILL_GOLD },
   // 3秒ごと。
   shaman: { speed: 20, damage: 2, gold: KILL_GOLD, heal: { radius: 1.5, amount: 10, interval: 180 } },
+  // 子の分と合わせて、ほかの敵1体と同じ5Gになる。
+  duck: { speed: 16, damage: 3, gold: 2, brood: { kind: 'duckling', count: 3, hpPercent: 25, gap: 360 } },
+  duckling: { speed: 28, damage: 1, gold: 1 },
   boar: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { chargeSpeed: 20 } },
   // 3秒歩き、2秒潜る。
   mole: { speed: 12, damage: 10, gold: BOSS_GOLD, boss: { burrow: { walk: 180, dig: 120 } } },
@@ -115,6 +128,21 @@ export interface Spawn {
 export interface Wave {
   /** 出てくる順に並べた敵。 */
   readonly spawns: readonly Spawn[];
+}
+
+/** 1体から分かれる子の数の上限。子の番号を、親の番号から決めるのに使う。 */
+const BROOD_LIMIT = 10;
+
+/** 敵の番号から、種類と最初のHPを求める。列で出る敵は spawns の順、分かれた子はその後ろの番号を、親ごとに決まった場所で使う。 */
+export function spawnOf({ spawns }: Wave, id: number): Pick<Spawn, 'kind' | 'hp'> {
+  if (id < spawns.length) return spawns[id]!;
+  const parent = spawns[Math.floor((id - spawns.length) / BROOD_LIMIT)]!;
+  return { kind: ENEMIES[parent.kind].brood!.kind, hp: broodHp(parent) };
+}
+
+/** 子1体のHP。画面に出す数字なので、5の倍数にそろえる。 */
+export function broodHp({ kind, hp }: Pick<Spawn, 'kind' | 'hp'>): number {
+  return Math.max(5, Math.round((hp * ENEMIES[kind].brood!.hpPercent) / 500) * 5);
 }
 
 /** 1MPを60単位に分ける。1刻みに1単位の回復で、毎秒1MPになる。 */
@@ -354,7 +382,7 @@ export function castSpell(state: BattleState, kind: SpellKind, cell: Cell): Cast
 }
 
 /**
- * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → 魔法 → 棘 → 塔の攻撃 → 回復 → 勝敗。
+ * 戦闘を1刻み進める純粋関数。順番は、出現 → 移動 → 城への到達 → 魔法 → 棘 → 塔の攻撃 → 回復 → 子が出る → 勝敗。
  * 到達した敵は攻撃の前に取り除くので、撃破と到達の両方に数えられることはない。
  */
 export function stepBattle(state: BattleState): BattleState {
@@ -391,7 +419,9 @@ export function stepBattle(state: BattleState): BattleState {
   const { towers, enemies: standing, shots } = fire(state, pricked);
   const killed = [...crushed, ...missing(survivors, standing)];
   // 攻撃の後なので、この刻みで倒れた敵は回復せず、回復もしない。
-  const { enemies, heals } = heal(state, standing);
+  const { enemies: rested, heals } = heal(state, standing);
+  // 分かれた子は、次の刻みから進み、攻撃を受ける。
+  const enemies = [...rested, ...killed.flatMap((parent) => hatch(wave, parent))];
 
   return {
     field: state.field,
@@ -419,6 +449,23 @@ export function stepBattle(state: BattleState): BattleState {
   };
 }
 
+/** 倒れた敵から分かれる子。後ろへ間を空けて並び、凍結、減速、押し戻された回数は親から引き継ぐ。 */
+function hatch(wave: Wave, parent: Enemy): readonly Enemy[] {
+  const { brood } = traitsOf(wave, parent);
+  if (!brood) return [];
+  const { count, gap } = brood;
+  // 入口の近くでも、重ならないように並べる。
+  const front = Math.max(parent.progress, (count - 1) * gap);
+  const first = wave.spawns.length + parent.id * BROOD_LIMIT;
+  const { hp } = spawnOf(wave, first);
+  return Array.from({ length: count }, (_, n) => ({ ...parent, id: first + n, hp, progress: front - n * gap }));
+}
+
+/** 盤面にいる敵と、これから列で出る敵の数。まだ分かれていない子は含めない。 */
+export function remainingEnemies({ wave, spawned, enemies }: BattleState): number {
+  return wave.spawns.length - spawned + enemies.length;
+}
+
 /** before にいて、after にいない敵。 */
 function missing(before: readonly Enemy[], after: readonly Enemy[]): readonly Enemy[] {
   const alive = new Set(after.map(({ id }) => id));
@@ -435,7 +482,7 @@ export function enemySpeed(state: BattleState, enemy: Enemy): number {
 
 /** ボスが突進しているか。HPは増えないので、一度始まると最後まで続く。 */
 export function isCharging(wave: Wave, enemy: Enemy): boolean {
-  return traitsOf(wave, enemy).boss?.chargeSpeed !== undefined && enemy.hp * 2 <= wave.spawns[enemy.id]!.hp;
+  return traitsOf(wave, enemy).boss?.chargeSpeed !== undefined && enemy.hp * 2 <= spawnOf(wave, enemy.id).hp;
 }
 
 /** 潜っているか。塔、棘、魔法のどれも当たらない。凍っている間は潜れず、その間も潜る時刻は変わらない。 */
@@ -482,7 +529,7 @@ export function enemyStatuses(state: BattleState, enemy: Enemy): readonly EnemyS
 }
 
 function traitsOf(wave: Wave, { id }: Enemy): EnemyTraits {
-  return ENEMIES[wave.spawns[id]!.kind];
+  return ENEMIES[spawnOf(wave, id).kind];
 }
 
 /** 周りの敵を回復する。止められている間は回復せず、その間も回復する時刻は変わらない。最初のHPより多くはならない。 */
@@ -492,14 +539,15 @@ function heal(state: BattleState, standing: readonly Enemy[]): Pick<BattleState,
   const heals: Heal[] = [];
   for (const healer of standing) {
     const power = traitsOf(wave, healer).heal;
+    if (!power) continue;
     const age = tick - wave.spawns[healer.id]!.tick;
     // この刻みの霜おろしで止まった敵も、回復しない。
-    if (!power || age === 0 || age % power.interval !== 0 || isFrozen(state, healer)) continue;
+    if (age === 0 || age % power.interval !== 0 || isFrozen(state, healer)) continue;
     const from = positionOnPath(path, healer.progress);
     const to: Cell[] = [];
     enemies = enemies.map((enemy) => {
       const { boss, heal: healing } = traitsOf(wave, enemy);
-      const { hp: maxHp } = wave.spawns[enemy.id]!;
+      const { hp: maxHp } = spawnOf(wave, enemy.id);
       const position = positionOnPath(path, enemy.progress);
       if (boss || healing || enemy.hp >= maxHp || !isWithin(position, from, power.radius)) return enemy;
       to.push(position);

@@ -4,12 +4,16 @@ import { describeEnemies, describePace, type EnemyInfo } from './enemyGuide';
 import { enemyIcon } from './icons';
 import { mountSheet, node } from './sheet';
 
-function card(info: EnemyInfo): HTMLElement {
+/** 倒すと分かれる子は、親のすぐ下に、1体から出る数を添えて並べる。 */
+const cards = (info: EnemyInfo): readonly HTMLElement[] =>
+  [card(info, `${info.count}体`), ...(info.brood ? [card(info.brood, `${info.name}1体から${info.brood.count}体`)] : [])];
+
+function card(info: EnemyInfo, count: string): HTMLElement {
   const fact = (label: string, value: string) => node('span', 'fact', node('small', '', label), value);
   return node('li', info.boss ? 'enemy-card boss' : 'enemy-card',
     node('span', 'photo', enemyIcon(info.kind, info.boss ? 84 : 72)),
     node('div', 'enemy-text',
-      node('h3', '', ...(info.boss ? [node('b', '', 'ボス'), ' '] : []), info.name, node('small', '', `${info.count}体`)),
+      node('h3', '', ...(info.boss ? [node('b', '', 'ボス'), ' '] : []), info.name, node('small', '', count)),
       node('p', 'facts', fact('HP', String(info.hp)), fact('温室へのダメージ', String(info.damage))),
       node('p', 'facts', fact('速さ', describePace(info))),
       node('p', '', info.feature),
@@ -31,7 +35,7 @@ export function mountEnemySheet(
       `次の敵：${enemies.map(({ name, count }) => `${name}${count}体`).join('、')}。特徴を見る`);
     opener.querySelector('span')!.replaceChildren(
       ...enemies.map(({ kind, count }) => node('span', 'enemy-count', enemyIcon(kind, 16), String(count))));
-    list.replaceChildren(...enemies.map(card));
+    list.replaceChildren(...enemies.flatMap(cards));
   };
 
   // 敵の説明以外に操作はないので、どこを押しても閉じる。

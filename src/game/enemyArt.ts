@@ -6,7 +6,7 @@ export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
 export type EnemyLook = (typeof ENEMY_LOOKS)[number];
 
 /** 盤面に出す大きさ。1なら、絵の1マス分が盤面の1マスになる。 */
-export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, shaman: 0.95, boar: 1.4, mole: 1.4 };
+export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, shaman: 0.95, duck: 0.95, duckling: 0.62, boar: 1.4, mole: 1.4 };
 /** 盤面に出す絵の範囲。中心をマスの中心に合わせるので、どの敵も同じにする。 */
 const BOARD_BOX: Box = { x: 0, y: 0, size: 164 };
 /** 盤面の絵の一辺。単位はマス。 */
@@ -19,12 +19,14 @@ const ICON_BOX: Readonly<Record<EnemyKind, Box>> = {
   slime: { x: 3, y: 6, size: 104 },
   orc: { x: 2, y: -6, size: 122 },
   shaman: { x: 1, y: -2, size: 116 },
+  duck: { x: 0, y: -6, size: 128 },
+  duckling: { x: 3, y: 2, size: 104 },
   boar: { x: 4, y: -2, size: 146 },
   mole: { x: 2, y: -4, size: 124 },
 };
 
 const ART: Readonly<Record<EnemyKind, (pen: Pen, changed: boolean) => void>> = {
-  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, shaman: drawFrog, boar: drawBoar, mole: drawMole,
+  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, shaman: drawFrog, duck: drawDuck, duckling: drawDuckling, boar: drawBoar, mole: drawMole,
 };
 
 /** 遅い敵は水色にし、止まった敵は足元も凍らせる。changed は、突進中や潜っている間のボスの姿。 */
@@ -163,6 +165,42 @@ function drawFrog(pen: Pen): void {
   pen.rect(-3, 15, 35, 26, 4, '#b8455c');
   pen.rect(0, 18, 29, 20, 3, '#fffaf0');
   pen.path('M14.5 35 C2 27 5 19 10 20 C13 20.5 14.5 23 14.5 24 C14.5 23 16 20.5 19 20 C24 19 27 27 14.5 35Z', '#e2476a');
+}
+
+/** 背中に子を乗せたカモ。紺色の頭と黄色いくちばしで、ほかの敵と見分ける。 */
+function drawDuck(pen: Pen): void {
+  pen.ellipse(-8, 39, 13, 5.5, '#d9762b');
+  pen.ellipse(16, 39, 13, 5.5, '#ef8f35');
+  // 背中の子。倒すと分かれることを、絵でも伝える。
+  for (const x of [-31, -10]) {
+    pen.ellipse(x, -13, 12, 12, '#ffd83d');
+    pen.path(`M${x + 9} -14 L${x + 19} -10 L${x + 9} -7Z`, '#ef8f35');
+    eye(pen, x + 4, -15, 2.8);
+  }
+  pen.path('M-52 -8 C-44 -4 -34 -6 -22 -6 C0 -8 26 -8 34 6 C40 26 22 36 -4 36 C-34 36 -50 18 -52 -8Z', '#e9dcc3');
+  pen.path('M-52 -8 C-46 -4 -40 -4 -34 -4 C-36 6 -42 10 -46 10 C-50 4 -52 -2 -52 -8Z', '#3b3444');
+  pen.path('M-32 8 C-16 -4 8 0 16 12 C6 28 -20 30 -32 8Z', '#a78a6c');
+  pen.path('M-20 18 C-8 24 4 22 12 16 C6 28 -10 28 -20 18Z', '#2f7fd0');
+  pen.path('M14 12 C14 -4 14 -16 18 -26 L42 -22 C40 -8 40 4 36 16Z', '#25407c');
+  pen.path('M14 4 C20 10 32 10 38 5 L37 13 C30 18 18 17 13 12Z', '#fffdf4');
+  pen.ellipse(27, -30, 20, 18, '#2f529c');
+  pen.path('M42 -36 C52 -34 62 -30 66 -25 C60 -19 48 -18 41 -21Z', '#ffc62e');
+  pen.line('M44 -26 L60 -25', '#b87413', 2.6);
+  pen.ellipse(33, -34, 7.6, 8.8, '#fffdf4');
+  eye(pen, 34, -34, 4.8);
+}
+
+/** 群れで走る、黄色い子ガモ。小さく描くので、丸い頭と大きな目だけにする。 */
+function drawDuckling(pen: Pen): void {
+  pen.ellipse(-8, 38, 11, 5.5, '#ef8f35');
+  pen.ellipse(14, 38, 11, 5.5, '#ef8f35');
+  pen.path('M-42 4 C-34 8 -28 4 -18 4 C4 2 30 6 28 22 C24 38 -24 40 -34 24 C-38 18 -42 12 -42 4Z', '#f5bf1f');
+  pen.path('M-22 16 C-10 8 4 12 8 20 C-2 30 -16 28 -22 16Z', '#ffe27a');
+  pen.path('M8 -34 L4 -46 L14 -39 L18 -48 L20 -34Z', '#f5bf1f');
+  pen.ellipse(13, -11, 27, 25, '#ffd83d');
+  pen.path('M34 -14 C44 -14 52 -9 54 -5 C48 1 40 2 34 0Z', '#ef7f2a');
+  eye(pen, 21, -14, 6.4);
+  pen.ellipse(8, -2, 6, 4, '#f49a6a', 0.8);
 }
 
 /** 鍋をかぶり、赤いマントを着けたイノシシ。突進中は鍋が脱げ、赤くなって鼻息を出す。 */

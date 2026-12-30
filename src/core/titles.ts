@@ -1,4 +1,4 @@
-import { ENEMIES, type BattleState } from './battle';
+import { ENEMIES, spawnOf, type BattleState } from './battle';
 import type { Deeds } from './savedRun';
 
 export type TitleId =
@@ -55,4 +55,4 @@ export const skillTitles = ({ cast, upgraded, leaked }: Deeds): readonly TitleId
 
 /** この刻みに倒したボスの数。 */
 export const fallenBosses = ({ fallen, wave }: Pick<BattleState, 'fallen' | 'wave'>): number =>
-  fallen.filter(({ id }) => ENEMIES[wave.spawns[id]!.kind].boss).length;
+  fallen.filter(({ id }) => ENEMIES[spawnOf(wave, id).kind].boss).length;
