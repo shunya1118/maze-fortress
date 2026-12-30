@@ -7,17 +7,18 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, STAR_RULE, describeReward, watchedMessage, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, describeReward, rewardTag, watchedMessage, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
 } from './messages';
 import { describeWatched } from './enemyGuide';
 import { mountEnemySheet } from './enemySheet';
 import { MessageLine } from './messageLine';
-import { enemyIcon, facilityIcon, removeIcon, spellIcon, upgradeIcon } from './icons';
+import { enemyIcon, facilityIcon, potIcon, removeIcon, rewardIcon, spellIcon, upgradeIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
 import type { SavedRecords } from './savedRecords';
 import type { SavedWaves } from './savedWaves';
 import type { SavedTitles } from './savedTitles';
+import { node } from './sheet';
 import { mountStageMap, type LongMode, type StageMap } from './stageMap';
 import type { StageProgress } from './stageProgress';
 import { mountTitles, titleNews } from './titleSheet';
@@ -169,7 +170,7 @@ export function mountPanel(
     }
     text('record').textContent = phase !== 'result' ? '' : session.isLong
       ? wavesMessage(session.waveNumber - (won ? 0 : 1), waves.latest) : cleared ? recordMessage(session.castleHp, records.latest) : '';
-    text('title-news').textContent = titleNews(titles.latest);
+    renderNews();
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };
 
@@ -190,6 +191,15 @@ export function mountPanel(
     text('watch-ability').textContent = `毎秒${speed}マス　温室へ${damage}ダメージ`;
   };
 
+  const news = text('title-news');
+  const renderNews = () => {
+    const { latest } = titles;
+    const content = titleNews(latest);
+    // 同じ知らせを読み上げ直さない。
+    if (news.textContent === content) return;
+    news.replaceChildren(...latest.slice(0, 3).map(({ id }) => potIcon(id, 'flower', 52)), ...(content ? [node('span', '', content)] : []));
+  };
+
   /** 候補が変わったときだけ作り直す。押している途中のボタンを消さないため。 */
   let shown = '';
   const renderRewards = () => {
@@ -201,9 +211,9 @@ export function mountPanel(
       const card = document.createElement('button');
       card.type = 'button';
       card.dataset.reward = id;
-      const small = document.createElement('small');
-      small.textContent = effect;
-      card.append(name, small);
+      card.setAttribute('aria-label', `${name}。${effect}`);
+      const tag = rewardTag(id, session);
+      card.append(rewardIcon(id), node('span', 'price', node('b', '', tag.name), node('strong', '', tag.value), node('small', '', tag.note)));
       card.addEventListener('click', () => session.chooseReward(id));
       return card;
     }));

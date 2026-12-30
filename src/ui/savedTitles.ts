@@ -1,5 +1,5 @@
 import type { GameSession } from '../core/session';
-import { fallenBosses, reachedTitles, skillTitles, titleGroups, type Achievements, type Title, type TitleGroup, type TitleId } from '../core/titles';
+import { fallenBosses, reachedTitles, skillTitles, titlesFor, type Achievements, type Title, type TitleId } from '../core/titles';
 
 export const TITLES_KEY = 'maze-fortress.titles';
 
@@ -19,7 +19,7 @@ interface Saved {
 
 /** 一覧に出すもの。 */
 export interface TitleBook {
-  readonly groups: readonly TitleGroup[];
+  readonly titles: readonly Title[];
   readonly achievements: Achievements;
   readonly earned: ReadonlySet<string>;
   readonly fresh: ReadonlySet<string>;
@@ -34,7 +34,7 @@ const union = (...lists: readonly (readonly string[])[]): readonly string[] => [
 export class SavedTitles {
   readonly #store: () => Store;
   readonly #counts: () => RecordCounts;
-  readonly #groups: readonly TitleGroup[];
+  readonly #titles: readonly Title[];
   /** 最後に読めた、端末の中身。 */
   #seen = EMPTY;
   /** 端末にまだ書けていない分。次に書けたときに足す。 */
@@ -48,7 +48,7 @@ export class SavedTitles {
   constructor(store: () => Store, counts: () => RecordCounts, gardens: number) {
     this.#store = store;
     this.#counts = counts;
-    this.#groups = titleGroups(gardens);
+    this.#titles = titlesFor(gardens);
   }
 
   /** 今の決着でもらった称号。決着と報酬選びの画面に出す。 */
@@ -70,7 +70,7 @@ export class SavedTitles {
       // 読めないときは、最後に読めた分と、このタブの分を出す。
     }
     return {
-      groups: this.#groups, achievements: this.#achievements(this.#seen),
+      titles: this.#titles, achievements: this.#achievements(this.#seen),
       earned: new Set(union(this.#seen.earned, this.#earned)), fresh: new Set(union(this.#seen.fresh, this.#fresh)),
     };
   }
@@ -109,11 +109,11 @@ export class SavedTitles {
   #add(count: typeof NO_COUNT, skills: readonly TitleId[]): readonly Title[] {
     this.#pending = { kills: this.#pending.kills + count.kills, bosses: this.#pending.bosses + count.bosses };
     const { earned: before, achievements } = this.#look();
-    const added = union(reachedTitles(this.#groups, achievements), skills).filter((id) => !before.has(id));
+    const added = union(reachedTitles(this.#titles, achievements), skills).filter((id) => !before.has(id));
     this.#earned = union(this.#earned, added);
     this.#fresh = union(this.#fresh, added);
     if (added.length || this.#pending.kills || this.#pending.bosses) this.#write((saved) => saved);
-    return this.#groups.flatMap(({ titles }) => titles).filter(({ id }) => added.includes(id));
+    return this.#titles.filter(({ id }) => added.includes(id));
   }
 
   /** 読んだ中身に、このタブで書けていない分をまとめて足して書く。読めないときは、少ない値で上書きしないように書かない。 */

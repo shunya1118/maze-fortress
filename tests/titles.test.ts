@@ -4,9 +4,9 @@ import { createGame } from '../src/core/game';
 import { restoreRun, type SavedRun } from '../src/core/savedRun';
 import { GameSession } from '../src/core/session';
 import { LONG_STAGE, STAGES, type Stage, type StageId } from '../src/core/stages';
-import { reachedTitles, titleGroups } from '../src/core/titles';
+import { reachedTitles, titlesFor } from '../src/core/titles';
 import { SavedTitles, TITLES_KEY, type RecordCounts } from '../src/ui/savedTitles';
-import { titleNews, titleProgress, titleSummary } from '../src/ui/titleSheet';
+import { titleGrowth, titleNews, titleProgress, titleSummary } from '../src/ui/titleSheet';
 import { at } from './helpers';
 
 const stageOf = (id: StageId): Stage => STAGES.find((stage) => stage.id === id)!;
@@ -53,20 +53,32 @@ const titlesOf = (box: ReturnType<typeof storage>, counts: () => RecordCounts = 
 
 describe('称号の条件', () => {
   it('15個あり、目標のちょうどの数でもらえる', () => {
-    const groups = titleGroups(8);
-    expect(groups.flatMap(({ titles }) => titles)).toHaveLength(15);
+    const titles = titlesFor(8);
+    expect(titles).toHaveLength(15);
     const none = { kills: 99, bosses: 9, gardens: 7, stars: 7, long: 9 };
-    expect(reachedTitles(groups, none)).toEqual([]);
-    expect(reachedTitles(groups, { kills: 100, bosses: 10, gardens: 8, stars: 7, long: 20 }))
+    expect(reachedTitles(titles, none)).toEqual([]);
+    expect(reachedTitles(titles, { kills: 100, bosses: 10, gardens: 8, stars: 7, long: 20 }))
       .toEqual(['kills-100', 'bosses-10', 'gardens', 'long-10', 'long-20']);
   });
 
   it('まだの称号は進み具合を出し、目標を超えて見せない', () => {
-    const [kills, , , , skill] = titleGroups(8);
+    const titles = titlesFor(8);
     const achievements = { kills: 1240, bosses: 0, gardens: 0, stars: 0, long: 0 };
-    expect(titleProgress(kills!.titles[2]!, achievements)).toBe('1,240/2,000体');
-    expect(titleProgress(kills!.titles[0]!, achievements)).toBe('100/100体');
-    expect(titleProgress(skill!.titles[0]!, achievements)).toBe('');
+    expect(titleProgress(titles[2]!, achievements)).toBe('1,240/2,000体');
+    expect(titleProgress(titles[0]!, achievements)).toBe('100/100体');
+    expect(titleProgress(titles[12]!, achievements)).toBe('');
+  });
+});
+
+describe('鉢植えの育ち方', () => {
+  it('目標の1割で芽、半分でつぼみになり、もらうまでは咲かない', () => {
+    const [title] = titlesFor(8);
+    const at = (kills: number, earned = false) => titleGrowth(title!, { kills, bosses: 0, gardens: 0, stars: 0, long: 0 }, earned);
+    expect([0, 9, 10, 49, 50, 99].map((kills) => at(kills))).toEqual(['seed', 'seed', 'sprout', 'sprout', 'bud', 'bud']);
+    // 条件が変わっても、もらった称号は咲いたまま。
+    expect(at(0, true)).toBe('flower');
+    expect(at(100)).toBe('bud');
+    expect(titleGrowth(titlesFor(8)[12]!, { kills: 9999, bosses: 0, gardens: 0, stars: 0, long: 0 }, false)).toBe('seed');
   });
 });
 
@@ -250,7 +262,7 @@ describe('称号をもらう', () => {
     expect(titles.book().fresh.size).toBe(0);
     // 知らない版の称号は、数に入れずに残す。
     expect(box.saved()).toMatchObject({ kills: 100, earned: ['kills-100', 'future'] });
-    expect(titleSummary(titles.book())).toEqual({ count: '1/15', name: '見習い庭師' });
+    expect(titleSummary(titles.book())).toMatchObject({ count: '1/15', top: { name: '見習い庭師' } });
   });
 
   const clear = (stage: Stage, deeds = NONE) => {

@@ -33,8 +33,6 @@ const LONG_AFTER = 'open';
 const MAX_RATIO = 2;
 const RUN_GONE = '残っていた続きは、別の画面で終わったか、置き換えられました';
 
-const NOTE = `クリアしたときの最高を出します\n${STAR_RULE}`;
-
 /** クリアした後に開いたときに伝えること。next は次に遊ぶ庭。 */
 export function clearedNote(next: Stage | undefined): string {
   return `${next ? `次は「${next.name}」。押すと始まります` : 'すべての庭をクリアしました！'}\n${STAR_RULE}`;
@@ -253,7 +251,7 @@ export function mountStageMap(
       onClose(atStart);
       return;
     }
-    say(session.cleared && !session.isLong ? clearedNote(nextToPlay(progress(), session)?.stage) : NOTE, false);
+    say(session.cleared && !session.isLong ? clearedNote(nextToPlay(progress(), session)?.stage) : '', false);
     render();
     onOpen();
     showNext();
