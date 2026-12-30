@@ -416,8 +416,8 @@ export function stepBattle(state: BattleState): BattleState {
     (targets, cell) => strike(state, targets, cell, THORN.radius, THORN.damage),
     survivors,
   );
-  const { towers, enemies: standing, shots } = fire(state, pricked);
-  const killed = [...crushed, ...missing(survivors, standing)];
+  const { towers, enemies: standing, shots, slain } = fire(state, pricked);
+  const killed = [...crushed, ...missing(survivors, pricked), ...slain];
   // 攻撃の後なので、この刻みで倒れた敵は回復せず、回復もしない。
   const { enemies: rested, heals } = heal(state, standing);
   // 分かれた子は、次の刻みから進み、攻撃を受ける。
@@ -612,6 +612,12 @@ export function isWithin(a: Cell, b: Cell, radius: number): boolean {
 function fire(state: BattleState, marching: readonly Enemy[]) {
   let enemies = marching;
   const shots: Shot[] = [];
+  /** 倒れた敵の、倒れる直前の姿。同じ刻みに先に受けた減速も含む。 */
+  const slain: Enemy[] = [];
+  const settle = (next: readonly Enemy[]) => {
+    if (next.length < enemies.length) slain.push(...missing(enemies, next));
+    enemies = next;
+  };
   const towers = state.towers.map((tower) => {
     const cooldown = Math.max(0, tower.cooldown - 1);
     const { kind, level, cell } = tower;
@@ -622,22 +628,22 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
     shots.push({ kind, from: cell, to });
     const power = towerPower(kind, level, state.stats);
     if (kind === 'cannon') {
-      enemies = strike(state, enemies, to, CANNON.radius, power.damage);
+      settle(strike(state, enemies, to, CANNON.radius, power.damage));
       return { ...tower, cooldown: CANNON.interval };
     }
     if (kind === 'frost') {
       // 撃ち直すと残りが元に戻る。前の残りには足さず、段階の高い塔の残りの方が長ければ、そちらを保つ。
       const chilledUntil = state.tick + 1 + power.duration;
+      settle(strike(state, enemies, to, FROST.radius, power.damage));
       enemies = affect(
-        state, strike(state, enemies, to, FROST.radius, power.damage),
-        to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil: Math.max(chilledUntil, enemy.chilledUntil ?? 0) }),
+        state, enemies, to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil: Math.max(chilledUntil, enemy.chilledUntil ?? 0) }),
       );
       return { ...tower, cooldown: FROST.interval };
     }
-    enemies = enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, power.damage) : [enemy]));
+    settle(enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, power.damage) : [enemy])));
     return { ...tower, cooldown: ARCHER.interval };
   });
-  return { towers, enemies, shots };
+  return { towers, enemies, shots, slain };
 }
 
 /** 射程内で最も城に近い敵を狙う。並んでいるときは先に出現した敵を選ぶ。 */

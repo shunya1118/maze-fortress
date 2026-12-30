@@ -286,13 +286,17 @@ describe('報酬選びの記録の検証', () => {
   it('カモの出るWaveは、分かれた数を含む記録と、カモがいなかった版の記録のどちらも続けられる', () => {
     const saved = structuredClone(open(LONG_STAGE).savedRun!);
     const first = { board: saved.board, start: saved.start };
-    const resume = (kills: number, leaks: number, bounty: number) => restoreRun({
-      ...saved, first, progress: { ...saved.progress, waveIndex: 6 }, won: { castleHp: 9, mana: 0, kills, leaks, bounty },
+    const resume = (kills: number, leaks: number, bounty: number, waveIndex = 6) => restoreRun({
+      ...saved, first, progress: { ...saved.progress, waveIndex }, won: { castleHp: 9, mana: 0, kills, leaks, bounty },
     } as never);
     // Wave 7は、ウサギ6、カモ4、キツネ20。
     const accepted = [[42, 0, 150], [30, 0, 150], [27, 3, 135], [0, 30, 0], [1, 32, 2], [38, 4, 146], [38, 4, 130]] as const;
     for (const [kills, leaks, bounty] of accepted) expect(resume(kills, leaks, bounty), `${kills} ${leaks} ${bounty}`).not.toBeNull();
     const refused = [[42, 0, 149], [41, 0, 150], [31, 0, 150], [45, 0, 153], [0, 33, 0], [38, 4, 147], [38, 4, 129], [30, 0, 149]] as const;
+    // レビューP2: 上限と下限の間でも、ありえない額は使わない。
+    expect([145, 146, 147, 148, 149].map((bounty) => resume(41, 1, bounty) !== null)).toEqual([true, false, false, false, true]);
+    // レビューP2: Wave 6にカモがいてカエルがいない版はない。
+    expect([[46, 170], [34, 170], [44, 160]].map(([kills, bounty]) => resume(kills!, 0, bounty!, 5) !== null)).toEqual([true, true, false]);
     for (const [kills, leaks, bounty] of refused) expect(resume(kills, leaks, bounty), `${kills} ${leaks} ${bounty}`).toBeNull();
   });
 

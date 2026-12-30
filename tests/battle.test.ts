@@ -694,6 +694,16 @@ describe('倒すと分かれる敵（カモの親子）', () => {
     expect(stepBattle(cast.state).enemies.map(({ progress }) => progress)).toEqual(born.enemies.map(({ progress }) => progress));
   });
 
+  it('レビューP2: 倒れる刻みに先に受けた霧吹きの減速も、子ガモが引き継ぐ', () => {
+    // 塔はマスの順に撃つ。
+    const born = (first: 'frost' | 'archer', second: 'frost' | 'archer', hp: number) => stepBattle(ready(
+      [enemy(0, 5, hp)], new Map([[cellIndex(at(3, 5)), first], [cellIndex(at(5, 5)), second]])));
+    const slowed = born('frost', 'archer', 4);
+    expect(slowed.enemies.map(({ chilledUntil }) => chilledUntil)).toEqual(Array(count).fill(101 + FROST.duration));
+    expect(stepBattle(slowed).enemies[0]!.progress - slowed.enemies[0]!.progress).toBe(ENEMIES.duckling.speed / 2);
+    expect(born('archer', 'frost', 4).enemies.map(({ chilledUntil }) => chilledUntil)).toEqual(Array(count).fill(undefined));
+  });
+
   it('温室に着いたカモは分かれず、ダメージは3。子ガモは1ずつ', () => {
     const goal = 15 * UNITS_PER_CELL;
     const arrived = stepBattle(ready([{ id: 0, hp: 1, progress: goal - 1 }], new Map([[cellIndex(at(3, 15)), 'archer']])));

@@ -100,7 +100,7 @@ export function restoreRun(value: unknown): Run | null {
     check(isCount(saved.seed, SEED_LIMIT - 1));
     check(isCount(waveIndex, stage.waves.length - 1));
     checkHealth(castleHp, mana);
-    const won = saved.won && restoreWin(saved.won, stage.waves[waveIndex]!);
+    const won = saved.won && restoreWin(saved.won, stage.waves[waveIndex]!, stage);
     // 最後のWaveの後に報酬はなく、2つ目のWaveからは必ず出撃した記録がある。
     check(!won || waveIndex < stage.waves.length - 1);
     check(saved.first ? true : saved.first === null && waveIndex === 0 && !won);
@@ -129,22 +129,26 @@ function checkHealth(castleHp: number, mana: number): void {
 }
 
 /** 撃破金はそのまま資金に加わるので、そのWaveの敵を倒して得られる額かを確かめる。 */
-function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, wave: Wave): WonBattle {
+function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, wave: Wave, stage: Stage): WonBattle {
   checkHealth(castleHp, mana);
   check(cast === undefined || typeof cast === 'boolean');
   check([kills, leaks, bounty].every((count) => isCount(count)));
   // 守り切ったなら、出てきた敵はすべて倒したか、温室に着いている。
-  // v0.6.0までは回復する敵がいなかった。v0.19.0までは、分かれる敵の代わりにウサギが出た。
+  // v0.6.0までは回復する敵がいなかった。長い守りはその後に加えたので、当てはまらない。
+  // v0.19.0までは、分かれる敵の代わりにウサギが出た。
   // それらの記録も、更新した後に続けられるようにする。
   const kinds = wave.spawns.map(({ kind }) => kind);
-  const versions = [kinds, kinds.filter((kind) => kind !== 'shaman'), kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind))];
+  const versions = [
+    kinds, kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind)),
+    ...(stage.id === 'long' ? [] : [kinds.filter((kind) => kind !== 'shaman')]),
+  ];
   check(versions.some((version) => isPossible(version, kills, leaks, bounty)));
   return { castleHp, mana, kills, leaks, bounty, ...(cast !== undefined && { cast }) };
 }
 
 /** kinds の敵が出るWaveで、倒した数、温室に着いた数、撃破金の組み合わせがありうるか。 */
 function isPossible(kinds: readonly EnemyKind[], kills: number, leaks: number, bounty: number): boolean {
-  const sum = (list: readonly number[]) => list.reduce((total, value) => total + value, 0);
+  const goldOf = (list: readonly EnemyKind[]) => list.map((kind) => ENEMIES[kind].gold);
   const parents = kinds.filter((kind) => ENEMIES[kind].brood);
   const others = kinds.filter((kind) => !ENEMIES[kind].brood);
   // 分かれる敵は、倒した分だけ子が出て、残りは温室に着いている。今は1種類なので、倒した数だけを変えて試す。
@@ -152,11 +156,15 @@ function isPossible(kinds: readonly EnemyKind[], kills: number, leaks: number, b
     const slain = parents.slice(0, split);
     const young = slain.flatMap((kind) => Array<EnemyKind>(ENEMIES[kind].brood!.count).fill(ENEMIES[kind].brood!.kind));
     const [killed, leaked] = [kills - split, leaks - (parents.length - split)];
-    // どの敵を倒したかは残していないので、額の低い順と高い順に倒したときの間に収まるかを見る。
-    const gold = [...others, ...young].map((kind) => ENEMIES[kind].gold).sort((a, b) => a - b);
+    const gold = goldOf([...others, ...young]);
     if (killed < 0 || leaked < 0 || killed + leaked !== gold.length) return false;
-    const earned = bounty - sum(slain.map((kind) => ENEMIES[kind].gold));
-    return earned >= sum(gold.slice(0, killed)) && earned <= sum(gold.slice(leaked));
+    // どの敵を倒したかは残していないので、killed 体の選び方で、その額になるものがあるかを見る。
+    const totals: Set<number>[] = Array.from({ length: killed + 1 }, () => new Set());
+    totals[0]!.add(0);
+    for (const value of gold) {
+      for (let n = killed; n > 0; n--) for (const total of totals[n - 1]!) totals[n]!.add(total + value);
+    }
+    return totals[killed]!.has(bounty - goldOf(slain).reduce((total, value) => total + value, 0));
   });
 }
 
