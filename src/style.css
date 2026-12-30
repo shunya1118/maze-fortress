@@ -476,6 +476,15 @@ body {
   transform: rotate(2.4deg);
 }
 
+/* スクロールできる紙を選んだ印。盤面側の枠は紙に隠れるので、紙のまわりに出す。 */
+.result:focus-visible {
+  outline: none;
+}
+
+#app[data-phase='result'] .result:focus-visible .notice {
+  box-shadow: 0 0 0 3px var(--green), 0 0 0 6px #ffd76a;
+}
+
 #app[data-phase='result'] #result-title {
   font-size: 26px;
   font-weight: bold;
@@ -665,6 +674,11 @@ body {
   /* 看板の縄を、上部の数値に重ねない。 */
   overflow: hidden;
   background: var(--planks);
+}
+
+#enemy-list:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -3px;
 }
 
 #enemy-list {
@@ -1474,7 +1488,9 @@ body {
 }
 
 .setting summary {
-  padding: 10px 0;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 12px 0;
   cursor: pointer;
 }
 

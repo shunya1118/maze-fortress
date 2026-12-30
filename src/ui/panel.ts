@@ -131,6 +131,9 @@ export function mountPanel(
     );
 
     overlay.hidden = phase !== 'result' && phase !== 'reward';
+    // 低い画面で、決着の紙をキーボードでもスクロールできるようにする。報酬選びでは、札だけを順に選ぶ。
+    if (phase === 'result') overlay.tabIndex = 0;
+    else overlay.removeAttribute('tabindex');
     renderRewards();
     renderWatched();
     if (!battle) return;
