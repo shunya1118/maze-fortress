@@ -11,11 +11,8 @@ docs/*-plan.md
 # 画像は、READMEと仕様で使うものだけを入れる。
 docs/screenshots/*
 !docs/screenshots/m4-paper-boss-390x844.jpg
-!docs/screenshots/m4-paper-enemy-guide-390x844.jpg
 !docs/screenshots/m4-stage-rocks-390x844.jpg
 !docs/screenshots/m4-boss-mole-390x844.jpg
-!docs/screenshots/issue-5-settings-390x844.jpg
-!docs/screenshots/issue-4-result-390x844.jpg
 !docs/screenshots/issue-6-guide-390x844.jpg
 !docs/screenshots/issue-6-battle-390x844.jpg
 !docs/screenshots/issue-7-lane-390x844.jpg
@@ -28,5 +25,8 @@ docs/screenshots/*
 !docs/screenshots/issue-53-next-390x844.jpg
 !docs/screenshots/issue-53-reward-390x844.jpg
 !docs/screenshots/issue-53-titles-390x844.jpg
+!docs/screenshots/issue-55-result-390x844.jpg
+!docs/screenshots/issue-55-settings-390x844.jpg
+!docs/screenshots/issue-55-enemies-390x844.jpg
 docs/art-samples/*
 !docs/art-samples/ab-paper-garden.jpg

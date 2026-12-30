@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="docs/screenshots/m4-paper-boss-390x844.jpg" width="240" alt="ステージ1の防衛中の画面。紙を切り抜いたような生け垣の迷路に、リスのどんぐり小屋、かぼちゃ砲、霧吹きの塔が並び、突進中の赤いイノシシが進む">
-  <img src="docs/screenshots/m4-paper-enemy-guide-390x844.jpg" width="240" alt="次の敵の説明。Wave 5に出るボスの鍋イノシシとウサギの数、HP、速さ、特徴、対策が並ぶ">
+  <img src="docs/screenshots/issue-55-enemies-390x844.jpg" width="240" alt="次の敵の説明。納屋の板壁に、ボスの鍋イノシシ、ウサギ、ハリネズミの張り紙が並び、数、HP、速さ、特徴、対策が書かれている">
   <img src="docs/screenshots/m4-stage-rocks-390x844.jpg" width="240" alt="ステージ3の岩の庭。紅葉の色の庭に、動かせない岩の列が3本ある">
   <img src="docs/screenshots/m4-boss-mole-390x844.jpg" width="240" alt="ステージ6の真ん中の温室。桃色の庭で、ボスのモグラが土の山になって潜り、案内に攻撃は当たらないと出ている">
 </p>

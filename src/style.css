@@ -15,6 +15,10 @@
   --wood-side: #8d5a30;
   --wood-ink: #3f2614;
   --wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='60' fill='none' stroke='%23633a1c' stroke-opacity='.2'%3E%3Cpath d='M0 9q60 5 120 0t120 0M0 21q40-5 90 1t150-1M0 35q70 6 130 0t110 0M0 48q60-6 130 1t110-1'/%3E%3Cellipse cx='172' cy='28' rx='13' ry='4'/%3E%3Cellipse cx='172' cy='28' rx='6' ry='2'/%3E%3C/svg%3E");
+  /* 紙を留める画びょう。 */
+  --pin: radial-gradient(circle at 7px 6px, rgb(255 190 170 / 90%), transparent 4px) 50% 4px / 18px 18px no-repeat, radial-gradient(circle, #cf442c 4px, #a22c18 7px, transparent 8px) 50% 4px / 18px 18px no-repeat;
+  /* 納屋の板壁。 */
+  --planks: repeating-linear-gradient(90deg, transparent 0 76px, rgb(63 37 18 / 33%) 76px 78px), var(--wood-grain) #a87647;
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90' fill='none' stroke-linecap='round' stroke-width='3'%3E%3Cpath stroke='%235a4628' stroke-opacity='.04' d='M8 12l9 4M40 6l-5 8M70 20l10-3M22 40l3 9M55 38l9 3M84 50l-6 7M10 66l8-3M38 72l4 8M66 74l10 2M50 58l-6 2'/%3E%3Cpath stroke='%23fff' stroke-opacity='.16' d='M28 18l7 4M58 12l-3 8M82 34l-8 2M6 32l5 7M42 28l9-2M30 60l8 4M70 60l3-8M18 82l9-2M56 84l7-5M84 80l-3 7'/%3E%3C/svg%3E");
   color: var(--ink);
   font-family: 'Hiragino Maru Gothic ProN', 'BIZ UDPGothic', 'Noto Sans JP', system-ui, sans-serif;
@@ -227,19 +231,21 @@ body {
   min-height: 0;
 }
 
+/* 報酬選びと決着。後ろの盤面を暗くし、収まらないときはスクロールする。 */
 .result {
   position: absolute;
-  top: 50%;
-  right: 0;
-  left: 0;
-  padding: 12px;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   color: #fff;
-  font-size: 34px;
-  font-weight: bold;
   text-align: center;
-  background: rgb(31 90 80 / 92%);
-  border-block: 3px solid var(--edge);
-  transform: translateY(-50%);
+  background: rgb(20 40 36 / 50%);
+}
+
+.result[data-outcome='defeat'] {
+  background: rgb(44 38 58 / 66%);
 }
 
 /* display を指定した要素でも hidden を効かせる。 */
@@ -256,17 +262,10 @@ body {
   word-break: keep-all;
 }
 
-/* 報酬選びは、吊した看板と、品物を並べた棚にする。後ろの盤面は暗くする。 */
-#app[data-phase='reward'] .result {
-  top: 0;
-  bottom: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden auto;
-  background: rgb(20 40 36 / 50%);
-  border: 0;
-  transform: none;
+/* 報酬選びは、吊した看板と、品物を並べた棚にする。 */
+/* 看板と棚を、画面の幅いっぱいに並べる。 */
+#app[data-phase='reward'] .notice {
+  display: contents;
 }
 
 /* 上下の中央に置く。収まらないときは、上の端からスクロールできる。 */
@@ -445,14 +444,143 @@ body {
 }
 
 .stars {
-  color: #ffd76a;
   letter-spacing: 0.08em;
 }
 
 .star-rule {
   margin-top: 4px;
   font-size: 12px;
-  font-weight: normal;
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+
+/* 決着は、画びょうで留めた紙。勝てば縁取りのある賞状、負ければ傾いた紙にする。 */
+#app[data-phase='result'] .notice {
+  position: relative;
+  flex: none;
+  width: min(312px, 100% - 28px);
+  padding: 24px 20px 20px;
+  margin: auto;
+  color: var(--ink);
+  background: var(--pin), var(--grain) #fff8e6;
+  box-shadow: 2px 5px 9px rgb(0 0 0 / 45%);
+  transform: rotate(-1.2deg);
+}
+
+#app[data-phase='result'] [data-outcome='victory'] .notice {
+  outline: 2px solid #b98a37;
+  outline-offset: -9px;
+}
+
+#app[data-phase='result'] [data-outcome='defeat'] .notice {
+  transform: rotate(2.4deg);
+}
+
+#app[data-phase='result'] #result-title {
+  font-size: 26px;
+  font-weight: bold;
+  line-height: 1.3;
+}
+
+#app[data-phase='result'] .record {
+  margin-top: 6px;
+  font-weight: bold;
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+
+#app[data-phase='result'] .title-news {
+  margin-top: 8px;
+  color: #7a4a08;
+  font-weight: bold;
+}
+
+#app[data-phase='result'] .seed {
+  margin-top: 8px;
+}
+
+/* 品評会の勲章。 */
+.rosette {
+  position: relative;
+  display: grid;
+  place-content: center;
+  width: 154px;
+  height: 154px;
+  margin: 10px auto 34px;
+  line-height: 1.15;
+}
+
+/* 2本の垂れと、ひだのある花の部分。 */
+.rosette::before {
+  position: absolute;
+  top: 116px;
+  left: 34px;
+  width: 86px;
+  height: 70px;
+  content: '';
+  background: #a3371f;
+  clip-path: polygon(14px 0, 40px 0, 34px 100%, 17px 82%, 0 90%, 14px 0, 46px 0, 72px 0, 100% 90%, 69px 82%, 52px 100%, 46px 0);
+}
+
+.rosette::after {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  content: '';
+  background:
+    radial-gradient(circle, #fff3cf 53px, #d9a63f 54px 56px, transparent 57px),
+    repeating-conic-gradient(#c9503a 0 10deg, #e0715a 10deg 20deg);
+  border-radius: 50%;
+}
+
+.rosette p {
+  position: relative;
+  z-index: 1;
+}
+
+.rosette small {
+  display: block;
+  font-size: 11px;
+}
+
+.rosette b {
+  font-size: 34px;
+}
+
+.rosette .stars {
+  color: #8f5606;
+  font-size: 20px;
+}
+
+.ruin {
+  filter: grayscale(75%) brightness(88%);
+}
+
+.ruin canvas {
+  display: block;
+  margin: 8px auto 0;
+  transform: rotate(-5deg);
+}
+
+/* 低い画面で、称号を2つもらっても収まるようにする。 */
+@media (max-height: 640px) {
+  #app[data-phase='result'] .notice {
+    padding: 20px 16px 16px;
+  }
+
+  #app[data-phase='result'] #result-title {
+    font-size: 22px;
+  }
+
+  #app[data-phase='result'] .title-news canvas {
+    width: 40px !important;
+    height: 40px !important;
+  }
+
+  .rosette {
+    margin-block: -14px 8px;
+    transform: scale(0.76);
+  }
 }
 
 .hint {
@@ -462,10 +590,6 @@ body {
   justify-content: center;
   margin: 0;
   font-size: 13px;
-}
-
-.result[data-outcome='defeat'] {
-  background: rgb(110 34 26 / 88%);
 }
 
 #board {
@@ -536,22 +660,54 @@ body {
   list-style: none;
 }
 
+/* 板壁に留めた張り紙。敵の絵は写真のように貼る。 */
+#enemy-sheet {
+  /* 看板の縄を、上部の数値に重ねない。 */
+  overflow: hidden;
+  background: var(--planks);
+}
+
+#enemy-list {
+  gap: 12px;
+  padding: 4px 4px 14px;
+}
+
 .enemy-card {
   display: flex;
   flex: none;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
-  padding: 4px 8px;
-  font-size: 12px;
-  line-height: 1.4;
-  background: var(--grain) var(--card);
-  border: 2px solid var(--edge);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
+  padding: 22px 10px 9px;
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--pin), var(--grain) #fff8e6;
+  box-shadow: 1px 3px 6px rgb(0 0 0 / 40%);
+  transform: rotate(-0.6deg);
 }
 
-.enemy-card canvas {
+.enemy-card:nth-child(even) {
+  transform: rotate(0.6deg);
+}
+
+.enemy-card.boss {
+  outline: 4px solid #b9402b;
+  outline-offset: -4px;
+}
+
+.photo {
+  display: grid;
   flex: none;
+  place-items: center;
+  width: 88px;
+  height: 100px;
+  background: linear-gradient(#bfe0e4 60%, #9cc68a 60%);
+  border: 4px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
+}
+
+.enemy-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .enemy-card h3,
@@ -559,18 +715,33 @@ body {
   margin: 0;
 }
 
+.enemy-card p {
+  text-wrap: pretty;
+  word-break: auto-phrase;
+}
+
 .enemy-card h3 {
-  font-size: 15px;
+  font-size: 17px;
+}
+
+.enemy-card h3 b {
+  padding: 1px 7px;
+  font-size: 12px;
+  color: #fff;
+  vertical-align: 2px;
+  background: #a3371f;
+  border-radius: 3px;
 }
 
 .enemy-card h3 small {
   margin-left: 8px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .facts {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  column-gap: 12px;
   font-weight: bold;
 }
 
@@ -580,11 +751,11 @@ body {
   font-weight: normal;
 }
 
-.tip small {
-  padding: 0 4px;
+.enemy-card .tip small {
+  padding: 0 5px;
   color: #fff;
   background: #246b34;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .sheet-note {
@@ -621,7 +792,9 @@ body {
 
 /* 吊した木の看板。 */
 #map-title,
-#titles-title {
+#titles-title,
+#settings-title,
+#enemy-title {
   position: relative;
   padding: 6px 14px 8px;
   margin-top: 14px;
@@ -634,7 +807,9 @@ body {
 }
 
 #map-title::before,
-#titles-title::before {
+#titles-title::before,
+#settings-title::before,
+#enemy-title::before {
   position: absolute;
   right: 20px;
   bottom: 100%;
@@ -750,7 +925,9 @@ body {
   width: calc(100% - 20px);
 }
 
-#titles-close {
+#titles-close,
+#settings-close,
+#enemy-close {
   height: 44px;
   color: var(--wood-ink);
   background: var(--wood-grain) var(--wood);
@@ -1061,13 +1238,25 @@ body {
   overscroll-behavior: contain;
 }
 
+#settings-confirm {
+  background: rgb(46 28 14 / 92%);
+}
+
+/* 納屋の板壁に、つまみの箱、チェック欄の紙、釘に掛けた札を並べる。 */
+#settings {
+  background: var(--planks);
+}
+
+#settings-body {
+  gap: 16px;
+  padding: 4px 6px calc(18px + env(safe-area-inset-bottom));
+}
+
 .setting {
   flex: none;
-  padding: 8px 10px 10px;
-  background: var(--grain) var(--card);
-  border: 2px solid var(--edge);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
+  padding: 24px 14px 12px;
+  background: var(--pin), var(--grain) #fff8e6;
+  box-shadow: 1px 4px 7px rgb(0 0 0 / 40%);
 }
 
 .setting h3 {
@@ -1079,6 +1268,8 @@ body {
   margin: 6px 0 0;
   font-size: 12px;
   line-height: 1.5;
+  text-wrap: pretty;
+  word-break: auto-phrase;
 }
 
 .setting p:empty {
@@ -1090,47 +1281,185 @@ body {
   font-weight: bold;
 }
 
-.setting > button {
-  width: 100%;
-  height: 44px;
+.sound-box {
+  padding: 10px 12px 12px;
+  color: #fff3d6;
+  background: var(--wood-grain) #6d4427;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 3px rgb(0 0 0 / 22%), 0 6px 8px rgb(0 0 0 / 40%);
 }
 
-.choices {
-  display: flex;
-  gap: 6px;
-}
-
-.choices button {
-  height: 44px;
-  font-size: 13px;
-}
-
-.choices button:first-child {
-  flex: 1.4;
+.sound-box .warning {
+  color: #ffd2a8;
 }
 
 .volume {
   display: flex;
-  gap: 8px;
   align-items: center;
 }
 
 .volume + .volume {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .volume > span {
   flex: none;
-  width: 3.6em;
-  font-size: 13px;
+  width: 3.8em;
+  font-size: 14px;
 }
 
+/* 溝の上の、4か所で止まるつまみ。 */
 .volume .choices {
+  position: relative;
+  display: flex;
   flex: 1;
+}
+
+.volume .choices::before {
+  position: absolute;
+  top: 17px;
+  right: 12.5%;
+  left: 12.5%;
+  height: 7px;
+  content: '';
+  background: #38200f;
+  border-radius: 4px;
 }
 
 .volume .choices button {
+  position: relative;
   flex: 1;
+  height: 60px;
+  padding: 40px 0 0;
+  color: inherit;
+  font-size: 14px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.volume .choices button::before {
+  position: absolute;
+  top: 14px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  content: '';
+  background: #c9a679;
+  border-radius: 50%;
+}
+
+.volume .choices button[aria-pressed='true'] {
+  color: #ffe08a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.volume .choices button[aria-pressed='true']::before {
+  top: 2px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 36px;
+  background: radial-gradient(circle at 35% 30%, #f7d58f, #c98b2f 65%);
+  box-shadow: 0 3px 4px rgb(0 0 0 / 50%);
+}
+
+.motion-slip {
+  margin: 0 8px;
+  transform: rotate(-0.6deg);
+}
+
+.motion-slip .choices button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  height: 44px;
+  padding: 0 2px;
+  color: inherit;
+  font-size: 14px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-top: 1px dashed #bda673;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 四角い欄。選ぶとチェックが入る。 */
+.motion-slip .choices button::before {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: #a3371f;
+  font-size: 19px;
+  font-weight: bold;
+  line-height: 18px;
+  text-align: center;
+  content: '';
+  border: 2px solid var(--ink);
+}
+
+.motion-slip .choices button[aria-pressed='true']::before {
+  content: '✓';
+}
+
+.hung {
+  display: flex;
+  flex: none;
+  gap: 14px;
+  padding: 12px 8px 0;
+}
+
+/* 穴にひもを通した札。 */
+.hung .setting {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 24px 9px 10px;
+  text-align: center;
+  background: radial-gradient(circle at 50% 13px, #5b3a22 4px, transparent 5px), var(--grain) #fff8e6;
+  border-radius: 14px 14px 2px 2px;
+}
+
+.hung .setting::before {
+  position: absolute;
+  top: -16px;
+  left: calc(50% - 1px);
+  width: 3px;
+  height: 28px;
+  content: '';
+  background: #e5cf9d;
+}
+
+.hung h3 {
+  font-size: 14px;
+}
+
+.hung button {
+  width: 100%;
+  height: 48px;
+  padding: 0 4px;
+  color: var(--wood-ink);
+  font-size: 14px;
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
+  word-break: auto-phrase;
+  background: var(--wood-grain) var(--wood);
+  border: 0;
+  border-radius: 3px;
+  box-shadow: 0 4px 0 var(--wood-side);
+}
+
+.hung p {
+  margin-top: 10px;
+  text-align: left;
+  word-break: normal;
+}
+
+.sound-box button:focus-visible {
+  outline-color: #ffe08a !important;
 }
 
 .setting button:focus-visible,
@@ -1584,6 +1913,16 @@ button:disabled {
 }
 
 @media (max-width: 359px) {
+  .photo {
+    width: 76px;
+    height: 92px;
+  }
+
+  .photo canvas {
+    width: 68px !important;
+    height: 68px !important;
+  }
+
   .map .sheet-head button {
     width: 62px;
   }
@@ -1618,10 +1957,6 @@ button:disabled {
 
   .price strong {
     font-size: 17px;
-  }
-
-  .choices button {
-    font-size: 12px;
   }
 
   .message {

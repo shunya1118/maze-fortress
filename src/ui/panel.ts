@@ -7,12 +7,12 @@ import { stepCount } from '../core/path';
 import type { GameSession, Tool } from '../core/session';
 import { starsOf } from '../core/stars';
 import {
-  FACILITY_NAME, SPELL_NAME, STAR_RULE, describeReward, rewardTag, watchedMessage, formatDelta, priceLabel, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
+  FACILITY_NAME, SPELL_NAME, STAR_RULE, describeReward, rewardTag, watchedMessage, formatDelta, priceLabel, defeatMessage, recordMessage, resumeMessage, spellCost, stageLabel, stageMessage, starMarks, upgradeLabel, wavesMessage, type Message,
 } from './messages';
 import { describeWatched } from './enemyGuide';
 import { mountEnemySheet } from './enemySheet';
 import { MessageLine } from './messageLine';
-import { enemyIcon, facilityIcon, potIcon, removeIcon, rewardIcon, spellIcon, upgradeIcon } from './icons';
+import { enemyIcon, facilityIcon, potIcon, removeIcon, greenhouseIcon, rewardIcon, spellIcon, upgradeIcon } from './icons';
 import type { BoardCover } from './boardCover';
 import { PhaseGuard } from './phaseGuard';
 import type { SavedRecords } from './savedRecords';
@@ -169,7 +169,14 @@ export function mountPanel(
       stars.setAttribute('aria-label', `星${count}（3つまで）`);
     }
     text('record').textContent = phase !== 'result' ? '' : session.isLong
-      ? wavesMessage(session.waveNumber - (won ? 0 : 1), waves.latest) : cleared ? recordMessage(session.castleHp, records.latest) : '';
+      ? wavesMessage(session.waveNumber - (won ? 0 : 1), waves.latest)
+      : cleared ? recordMessage(session.castleHp, records.latest) : defeatMessage(session.waveNumber, records.best(session.stage.id));
+    // 勝てば赤いリボンの勲章、負ければ灰色の温室を、紙に貼る。
+    const rosette = text('rosette');
+    rosette.hidden = phase !== 'result' || !won;
+    rosette.querySelector('small')!.textContent = session.isLong ? '守ったWave' : '温室のHP';
+    rosette.querySelector('b')!.textContent = String(session.isLong ? session.waveNumber : session.castleHp);
+    ruin.hidden = phase !== 'result' || won;
     renderNews();
     text('seed').textContent = phase === 'result' ? `報酬の並びの番号：${session.seed}` : '';
   };
@@ -190,6 +197,9 @@ export function mountPanel(
     text('watch-hp').textContent = `${hp}/${maxHp}`;
     text('watch-ability').textContent = `毎秒${speed}マス　温室へ${damage}ダメージ`;
   };
+
+  const ruin = text('ruin');
+  ruin.append(greenhouseIcon(104));
 
   const news = text('title-news');
   const renderNews = () => {

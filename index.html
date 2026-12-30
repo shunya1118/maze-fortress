@@ -58,13 +58,19 @@
       <div class="field">
         <div id="board" role="img"></div>
         <div id="result" class="result" hidden>
-          <p id="result-title" aria-hidden="true"></p>
-          <div id="rewards" class="rewards" role="group" aria-label="報酬を1つ選ぶ"></div>
-          <p id="stars" class="stars" role="img" hidden></p>
-          <p id="record" class="record"></p>
-          <p id="title-news" class="title-news" role="status"></p>
-          <p id="star-rule" class="star-rule"></p>
-          <p id="seed" class="seed"></p>
+          <div class="notice">
+            <p id="result-title" aria-hidden="true"></p>
+            <div id="rewards" class="rewards" role="group" aria-label="報酬を1つ選ぶ"></div>
+            <div id="rosette" class="rosette" hidden>
+              <p><small></small><b></b></p>
+              <p id="stars" class="stars" role="img" hidden></p>
+            </div>
+            <div id="ruin" class="ruin" hidden></div>
+            <p id="record" class="record"></p>
+            <p id="star-rule" class="star-rule"></p>
+            <p id="title-news" class="title-news" role="status"></p>
+            <p id="seed" class="seed"></p>
+          </div>
         </div>
         <div id="enemy-sheet" class="sheet" role="dialog" aria-labelledby="enemy-title" hidden>
           <div class="sheet-head">
@@ -143,7 +149,7 @@
             <button type="button" id="settings-close">戻る</button>
           </div>
           <div id="settings-body" class="settings-body">
-            <section class="setting">
+            <section class="setting sound-box">
               <h3>音</h3>
               <div class="volume">
                 <span id="effects-title">効果音</span>
@@ -165,7 +171,7 @@
               </div>
               <p id="sound-note" class="warning" role="status"></p>
             </section>
-            <section class="setting">
+            <section class="setting motion-slip">
               <h3 id="motion-title">演出の動き</h3>
               <div class="choices" role="group" aria-labelledby="motion-title">
                 <button type="button" data-motion-choice="system">端末に合わせる</button>
@@ -175,16 +181,18 @@
               <p>「減らす」にすると、魔法の揺れや飛び散り、敵の跳ねなどを止めます</p>
               <p id="motion-note" class="warning" role="status"></p>
             </section>
-            <section class="setting">
-              <h3>遊び方</h3>
-              <button type="button" id="settings-guide">案内をもう一度見る</button>
-              <p>最初の庭のWave 1から、1つずつ案内します</p>
-            </section>
-            <section class="setting">
-              <h3>進み具合と記録</h3>
-              <button type="button" id="erase">すべて消す</button>
-              <p id="erase-note" role="status"></p>
-            </section>
+            <div class="hung">
+              <section class="setting">
+                <h3>遊び方</h3>
+                <button type="button" id="settings-guide">案内をもう一度見る</button>
+                <p>最初の庭のWave 1から、1つずつ案内します</p>
+              </section>
+              <section class="setting">
+                <h3>進み具合と記録</h3>
+                <button type="button" id="erase">すべて消す</button>
+                <p id="erase-note" role="status"></p>
+              </section>
+            </div>
             <section class="setting">
               <h3>このゲームについて</h3>
               <p>Maze Fortress　版 <span id="version"></span></p>
