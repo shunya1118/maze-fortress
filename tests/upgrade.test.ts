@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FROST, createBattle, stepBattle, towerPower, type BattleState } from '../src/core/battle';
-import { FACILITY_COST, TOWERS, UPGRADE_COST, type Levels, type TowerLevel } from '../src/core/facility';
+import { FACILITY_COST, TOWERS, UPGRADE_COST, type FacilityKind, type Levels, type TowerLevel } from '../src/core/facility';
 import { applyAction, cheapestUpgrade, createGame, type Action, type GameState } from '../src/core/game';
 import { OPEN_FIELD, cellIndex, type Cell } from '../src/core/grid';
 import { BASE_STATS, REWARDS, upgradeLimit } from '../src/core/rewards';
@@ -15,7 +15,7 @@ import { at, buildAll, mustApply, row, seededRandom } from './helpers';
 
 const CELL = at(2, 5);
 const up = (cell: Cell): Action => ({ type: 'upgrade', cell });
-const put = (state: GameState, facility: 'archer' | 'cannon' | 'frost' | 'wall', cell = CELL) => mustApply(state, { type: 'build', facility, cell });
+const put = (state: GameState, facility: FacilityKind, cell = CELL) => mustApply(state, { type: 'build', facility, cell });
 const levelOf = (state: GameState, cell = CELL) => state.levels.get(cellIndex(cell)) ?? 1;
 
 describe('塔の強化の資金', () => {
@@ -132,6 +132,9 @@ describe('強化した塔の強さ', () => {
       const { damage, duration } = towerPower(kind, level, stats);
       return [damage, duration];
     });
+    expect(power('pea')).toEqual([[3, 0], [10, 0], [24, 0]]);
+    // どんぐり小屋の報酬は、豆の垣には効かない。
+    expect(power('pea', { ...BASE_STATS, archerDamage: 19 })).toEqual(power('pea'));
     expect(power('archer')).toEqual([[10, 0], [18, 0], [32, 0]]);
     expect(power('cannon')).toEqual([[18, 0], [32, 0], [58, 0]]);
     expect(power('frost')).toEqual([[3, 120], [6, 150], [11, 180]]);
@@ -161,7 +164,8 @@ describe('強化した塔の強さ', () => {
     for (const stats of [BASE_STATS, { ...BASE_STATS, archerDamage: max('archer-damage'), cannonDamage: max('cannon-damage') }]) {
       for (const kind of TOWERS) {
         const damage = (level: TowerLevel) => towerPower(kind, level, stats).damage;
-        const fresh = damage(1) / FACILITY_COST[kind]!;
+        // 豆の垣は生け垣の代わりに置くので、生け垣との差額で比べる。
+        const fresh = damage(1) / (FACILITY_COST[kind]! - (kind === 'pea' ? FACILITY_COST.wall! : 0));
         const [second, third] = UPGRADE_COST[kind];
         expect(fresh, kind).toBeGreaterThan((damage(2) - damage(1)) / second);
         expect(fresh, kind).toBeGreaterThan((damage(3) - damage(2)) / third);
@@ -265,7 +269,7 @@ describe('強化の操作', () => {
     session.traceCells(row(5, 1, 3));
     expect(texts.filter((_, i) => i !== 0 && i !== 1)).toEqual([
       '強化（60G〜）：塔をタップかなぞる', 'どんぐり小屋をLv2に強化：攻撃力18', '資金が足りません（Lv3への強化は120G）',
-      '強化できるのは塔だけです', '資金が足りません', '1つ戻しました：15歩のまま（±0）', '1基を強化（−60G）',
+      '強化できるのは塔と豆の垣だけです', '資金が足りません', '1つ戻しました：15歩のまま（±0）', '1基を強化（−60G）',
     ]);
   });
 

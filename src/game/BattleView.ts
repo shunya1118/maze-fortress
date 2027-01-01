@@ -248,7 +248,7 @@ export class BattleView {
       if (arrow.age < ARROW_FLIGHT_MS) return true;
       // 砲弾と氷は、着いたところで広がる。
       const { kind, to } = arrow.shot;
-      if (kind !== 'archer') this.#blasts.push({ kind, cell: to, age: 0 });
+      if (kind === 'cannon' || kind === 'frost') this.#blasts.push({ kind, cell: to, age: 0 });
       return false;
     });
     for (const arrow of this.#arrows) this.#drawArrow(layout, arrow);
@@ -527,6 +527,10 @@ export class BattleView {
     if (shot.kind === 'frost') {
       this.#effects.fillStyle(0xd6f1ff, 0.7).fillCircle(a.x, a.y, s * 0.08);
       this.#drawPaperBall(b.x, b.y, s * 0.12, 0x5fb4e6);
+      return;
+    }
+    if (shot.kind === 'pea') {
+      this.#drawPaperBall(b.x, b.y, s * 0.06, 0x8dbb2f);
       return;
     }
     this.#effects.lineStyle(s * 0.05, 0xffffff, 0.7).lineBetween(a.x, a.y, b.x, b.y);

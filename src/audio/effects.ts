@@ -18,6 +18,8 @@ const EFFECTS = {
     { at: 0.11, seconds: 0.13, gain: 1, decay: 0.07, from: 165, overtone: 0.4 },
   ] },
   start: { peak: 0.5, layers: melody([67, 72, 76, 79], 0.09, 0.6) },
+  // 豆が弾ける、高くて短い音。数が多くなるので、どんぐりより小さくする。
+  pea: { peak: 0.12, layers: [{ seconds: 0.05, gain: 1, decay: 0.014, from: 1700, to: 1150 }] },
   archer: { peak: 0.16, layers: [
     { seconds: 0.08, gain: 1, decay: 0.025, from: 1100, to: 600 },
     { seconds: 0.03, gain: 0.7, decay: 0.01, cutoff: [5000, 3000] },

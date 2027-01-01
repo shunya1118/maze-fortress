@@ -87,6 +87,14 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   swan: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { call: { kind: 'cygnet', count: 3, hpPercent: 3, gap: 480, at: [75, 50, 25] } } },
 };
 
+/** 豆の垣。安く、垣の代わりに道へ沿わせて置く。射程が短く、一発が軽い。 */
+export const PEA = {
+  range: 1.5,
+  damage: 3,
+  /** 48なら0.8秒。 */
+  interval: 48,
+} as const;
+
 export const ARCHER = {
   /** 塔の中心から敵の中心までの距離。単位はマス。 */
   range: 2.5,
@@ -125,6 +133,7 @@ export interface TowerPower {
 
 /** 段階1から順に、段階1より増える分。報酬の強化に足す。射程と間隔は変わらない。数値は仮の値。 */
 const LEVEL_BONUS: Readonly<Record<TowerKind, readonly [TowerPower, TowerPower, TowerPower]>> = {
+  pea: [{ damage: 0, duration: 0 }, { damage: 7, duration: 0 }, { damage: 21, duration: 0 }],
   archer: [{ damage: 0, duration: 0 }, { damage: 8, duration: 0 }, { damage: 22, duration: 0 }],
   cannon: [{ damage: 0, duration: 0 }, { damage: 14, duration: 0 }, { damage: 40, duration: 0 }],
   // 30刻みで0.5秒。
@@ -134,7 +143,7 @@ const LEVEL_BONUS: Readonly<Record<TowerKind, readonly [TowerPower, TowerPower, 
 /** 報酬の強化と段階を合わせた、1発の強さ。 */
 export function towerPower(kind: TowerKind, level: TowerLevel, stats: BattleStats): TowerPower {
   const bonus = LEVEL_BONUS[kind][level - 1]!;
-  const damage = { archer: stats.archerDamage, cannon: stats.cannonDamage, frost: FROST.damage }[kind];
+  const damage = { pea: PEA.damage, archer: stats.archerDamage, cannon: stats.cannonDamage, frost: FROST.damage }[kind];
   return { damage: damage + bonus.damage, duration: kind === 'frost' ? stats.frostDuration + bonus.duration : 0 };
 }
 
@@ -307,6 +316,8 @@ export interface BattleSetup {
 /** 攻撃や効果が届く、中心からの距離。単位はマス。生け垣と、場所を問わない魔力の壁は null。 */
 export function effectRange(kind: FacilityKind, stats: BattleStats): number | null {
   switch (kind) {
+    case 'pea':
+      return PEA.range;
     case 'archer':
       return stats.archerRange;
     case 'cannon':
@@ -746,7 +757,7 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
       return { ...tower, cooldown: FROST.interval };
     }
     settle(enemies.flatMap((enemy) => (enemy.id === target.id ? damage(state.wave, enemy, power.damage) : [enemy])));
-    return { ...tower, cooldown: ARCHER.interval };
+    return { ...tower, cooldown: kind === 'pea' ? PEA.interval : ARCHER.interval };
   });
   return { towers, enemies, shots, slain };
 }

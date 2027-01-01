@@ -339,7 +339,7 @@ describe('報酬3択（M4）', () => {
             });
             const missing = offers.filter((id) => {
               const reward = REWARDS[id];
-              return reward.type === 'upgrade' && reward.tower && !have.includes(reward.tower);
+              return reward.type === 'upgrade' && reward.tower !== undefined && !(have as readonly string[]).includes(reward.tower);
             });
             expect(new Set(offers).size).toBe(3);
             expect(missing.length).toBeLessThanOrEqual(1);

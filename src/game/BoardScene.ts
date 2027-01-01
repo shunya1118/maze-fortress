@@ -23,12 +23,13 @@ const ARROW_CELLS_PER_SECOND = 0.8;
 const COLOR = { arrow: 0x8a5a22, ok: 0x1d5fa8, ng: 0xb3261e, outline: 0x3d3020, guide: 0xffd23f };
 
 const PREVIEW_COLOR: Readonly<Record<FacilityKind, number>> = {
-  wall: 0x4f9f6b, archer: 0xc98544, cannon: 0xf08a2c, frost: 0x4f86d2, thorn: 0xc23a5c, ice: 0x5fb4dc, magic: 0x7a4fb0,
+  wall: 0x4f9f6b, pea: 0x9cc23c, archer: 0xc98544, cannon: 0xf08a2c, frost: 0x4f86d2, thorn: 0xc23a5c, ice: 0x5fb4dc, magic: 0x7a4fb0,
 };
 
 /** 届く範囲の円の色。範囲のない施設には使わない。 */
 const RANGE_COLOR: Readonly<Record<FacilityKind, { readonly fill: number; readonly line: number }>> = {
   wall: { fill: 0xffffff, line: COLOR.outline },
+  pea: { fill: 0xe6f2b4, line: 0x5c7d1c },
   archer: { fill: 0xfff3b0, line: 0x8a5a22 },
   cannon: { fill: 0xffe2b8, line: 0xc2601a },
   frost: { fill: 0xd6ecff, line: 0x3f6fc4 },
