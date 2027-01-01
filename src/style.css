@@ -1204,6 +1204,16 @@ body {
   margin-top: 1px;
 }
 
+/* 庭の特徴。記録と見分けられるように、行を分けて色を変える。 */
+.map-tag .map-perk {
+  display: block;
+  color: #7a2c12;
+}
+
+.map-spot:disabled .map-perk {
+  color: inherit;
+}
+
 /* 選択中のボタン（z-index: 1）より手前に出す。 */
 .map-confirm {
   position: absolute;
@@ -1550,7 +1560,7 @@ body {
   margin: -5px 0 1px;
   font-size: 11px;
   line-height: 14px;
-  white-space: normal;
+  white-space: pre-line;
 }
 
 .message.rejected {

@@ -1,12 +1,13 @@
 import { CASTLE_MAX_HP, ENEMIES, MAX_MANA, type BattleStats, type EnemyKind } from './battle';
 import {
-  FACILITY_COST, MAX_LEVEL, NO_FACILITIES, isTower, upgradeSpent, type FacilityCounts, type FacilityKind, type TowerLevel,
+  MAX_LEVEL, NO_FACILITIES, addCount, facilityCost, isTower, upgradeSpent, type FacilityCounts, type FacilityKind, type TowerLevel,
 } from './facility';
 import { canPlace, type GameState, type Snapshot } from './game';
 import { cellAt, type Field } from './grid';
 import { findPath } from './path';
+import type { Perk } from './perk';
 import { SEED_LIMIT } from './random';
-import { BASE_STATS, REWARDS, upgradeLimit } from './rewards';
+import { BASE_STATS, REWARDS, baseStats, upgradeLimit } from './rewards';
 import { findStage, type Stage } from './stages';
 import { WAVES } from './waves';
 
@@ -77,6 +78,8 @@ export interface SavedRun {
   readonly start: SavedSnapshot;
   readonly first: { readonly board: SavedSnapshot; readonly start: SavedSnapshot } | null;
   readonly won: WonBattle | null;
+  /** 庭の特徴を付けて遊んだ記録か。特徴がなかったv0.24.0までの記録にはない。 */
+  readonly perk?: boolean;
 }
 
 const pack = ({ facilities, levels, gold, stock, bought }: Snapshot): SavedSnapshot => (
@@ -84,7 +87,7 @@ const pack = ({ facilities, levels, gold, stock, bought }: Snapshot): SavedSnaps
 
 export function saveRun({ stage, seed, progress, state, firstSortie, won }: Run): SavedRun {
   return {
-    version: VERSION, stage: stage.id, seed, progress, won,
+    version: VERSION, stage: stage.id, seed, progress, won, perk: state.field.perk !== undefined,
     board: pack(state), start: pack(state.start),
     first: firstSortie && { board: pack(firstSortie), start: pack(firstSortie.start) },
   };
@@ -105,11 +108,12 @@ export function restoreRun(value: unknown): Run | null {
     // 最後のWaveの後に報酬はなく、2つ目のWaveからは必ず出撃した記録がある。
     check(!won || waveIndex < stage.waves.length - 1);
     check(saved.first ? true : saved.first === null && waveIndex === 0 && !won);
+    const restore = (board: SavedSnapshot, start: SavedSnapshot) => restoreState(stage.field, board, start, !saved.perk);
     return {
       stage, seed: saved.seed, won,
-      progress: { waveIndex, castleHp, mana, stats: restoreStats(stats), ...(deeds && { deeds: restoreDeeds(deeds) }) },
-      state: restoreState(stage.field, saved.board, saved.start),
-      firstSortie: saved.first && restoreState(stage.field, saved.first.board, saved.first.start),
+      progress: { waveIndex, castleHp, mana, stats: restoreStats(stats, stage.field.perk, !saved.perk), ...(deeds && { deeds: restoreDeeds(deeds) }) },
+      state: restore(saved.board, saved.start),
+      firstSortie: saved.first && restore(saved.first.board, saved.first.start),
     };
   } catch {
     return null;
@@ -198,9 +202,11 @@ function renewCannon(saved: number): number {
 /** v0.8.0までの記録には、かぼちゃ砲と霧吹きの塔の強化がない。そのときは最初の値にする。 */
 function restoreStats({
   archerDamage, archerRange, cannonDamage = BASE_STATS.cannonDamage, frostDuration = BASE_STATS.frostDuration, meteorDamage,
-}: BattleStats): BattleStats {
-  const stats = { archerDamage, archerRange, cannonDamage: renewCannon(cannonDamage), frostDuration, meteorDamage };
-  check((Object.keys(BASE_STATS) as (keyof BattleStats)[]).every((key) => Number.isFinite(stats[key]) && stats[key] >= BASE_STATS[key]));
+}: BattleStats, perk: Perk | undefined, old: boolean): BattleStats {
+  const base = baseStats(perk);
+  // 特徴がなかった版の射程には、特徴の分を足す。
+  const stats = { archerDamage, archerRange: archerRange + (old ? base.archerRange - BASE_STATS.archerRange : 0), cannonDamage: renewCannon(cannonDamage), frostDuration, meteorDamage };
+  check((Object.keys(BASE_STATS) as (keyof BattleStats)[]).every((key) => Number.isFinite(stats[key]) && stats[key] >= base[key]));
   // 前からある強化は、上限がなかった版の値もあるので、上限を確かめない。
   for (const id of ['cannon-damage', 'frost-duration'] as const) {
     const reward = REWARDS[id];
@@ -233,27 +239,49 @@ function restoreSnapshot(field: Field, { facilities, levels = [], gold, stock, b
   return { facilities: placed, levels: raised, gold, path, stock: restoreCounts(stock), bought: restoreCounts(bought) };
 }
 
-function restoreState(field: Field, board: SavedSnapshot, start: SavedSnapshot): GameState {
-  const now = restoreSnapshot(field, board);
-  const before = restoreSnapshot(field, start);
-  checkBalance(now, before);
+/**
+ * 特徴がなかった版の盤面を、初めから特徴があったのと同じにする。
+ * 買った施設と強化は、今の価格との差を資金に返し、初めから持つ施設を手持ちに加える。
+ */
+function addPerk(snapshot: Snapshot, perk: Perk): Snapshot {
+  const kinds = Object.keys(NO_FACILITIES) as FacilityKind[];
+  const saved = worthOf(snapshot) - worthOf(snapshot, perk);
+  return {
+    ...snapshot,
+    gold: snapshot.gold + saved,
+    stock: kinds.reduce((stock, kind) => addCount(stock, kind, perk.stock?.[kind] ?? 0), snapshot.stock),
+  };
+}
+
+function restoreState(field: Field, board: SavedSnapshot, start: SavedSnapshot, old: boolean): GameState {
+  const { perk } = field;
+  const read = (saved: SavedSnapshot) => {
+    const snapshot = restoreSnapshot(field, saved);
+    return old && perk ? addPerk(snapshot, perk) : snapshot;
+  };
+  const now = read(board);
+  const before = read(start);
+  checkBalance(now, before, perk);
   return { field, ...now, start: before, stepDelta: null, history: [] };
 }
 
+/** 資金と、購入と強化に使った額の合計。 */
+function worthOf({ facilities, levels, gold, bought }: Snapshot, perk?: Perk): number {
+  const upgrades = [...levels].reduce((sum, [index, level]) => {
+    const kind = facilities.get(index);
+    return sum + (kind && isTower(kind) ? upgradeSpent(kind, level, perk) : 0);
+  }, 0);
+  return (Object.keys(bought) as FacilityKind[]).reduce((sum, kind) => sum + bought[kind] * (facilityCost(kind, perk) ?? 0), gold + upgrades);
+}
+
 /** 建設では、資金と、購入と強化に使った額の合計も、支給された数も変わらない。食い違う記録を使うと、撤去で資金や施設が増える。 */
-function checkBalance(now: Snapshot, before: Snapshot): void {
+function checkBalance(now: Snapshot, before: Snapshot, perk?: Perk): void {
   const kinds = Object.keys(NO_FACILITIES) as FacilityKind[];
   const placed = ({ facilities }: Snapshot, kind: FacilityKind) => [...facilities.values()].filter((k) => k === kind).length;
-  const upgrades = ({ facilities, levels }: Snapshot) => [...levels].reduce((sum, [index, level]) => {
-    const kind = facilities.get(index);
-    return sum + (kind && isTower(kind) ? upgradeSpent(kind, level) : 0);
-  }, 0);
-  const worth = (snapshot: Snapshot) => kinds.reduce(
-    (sum, kind) => sum + snapshot.bought[kind] * (FACILITY_COST[kind] ?? 0), snapshot.gold + upgrades(snapshot));
   const supplied = (snapshot: Snapshot, kind: FacilityKind) => snapshot.stock[kind] + placed(snapshot, kind) - snapshot.bought[kind];
   for (const snapshot of [now, before]) {
-    check(kinds.every((kind) => snapshot.bought[kind] <= (FACILITY_COST[kind] === null ? 0 : placed(snapshot, kind))));
+    check(kinds.every((kind) => snapshot.bought[kind] <= (facilityCost(kind, perk) === null ? 0 : placed(snapshot, kind))));
   }
-  check(worth(now) === worth(before));
+  check(worthOf(now, perk) === worthOf(before, perk));
   check(kinds.every((kind) => supplied(now, kind) === supplied(before, kind)));
 }

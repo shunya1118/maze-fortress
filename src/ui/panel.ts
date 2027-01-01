@@ -149,6 +149,7 @@ export function mountPanel(
     text('mana').textContent = String(session.mana);
     // 押すと理由を出せるように、MPが足りなくても無効にはしない。
     for (const [kind, node] of spells) {
+      node.querySelector('small')!.textContent = `${spellCost(kind, state.field)}MP`;
       node.classList.toggle('short', !session.canCast(kind));
       node.setAttribute('aria-pressed', String(session.aiming === kind));
     }
@@ -236,8 +237,8 @@ export function mountPanel(
   const line = new MessageLine(session, ({ text: content, rejected }) => {
     // 同じ文を読み上げ直さない。
     if (message.textContent !== content) message.textContent = content;
-    // 敵の特徴は長いので、同じ高さの中に2行で出す。
-    message.classList.toggle('detail', content === watchedMessage(session));
+    // 敵の特徴と、特徴のある庭の説明は長いので、同じ高さの中に2行で出す。
+    message.classList.toggle('detail', content.includes('\n') || content === watchedMessage(session));
     message.classList.toggle('rejected', rejected);
   });
 
@@ -250,7 +251,6 @@ export function mountPanel(
   for (const [kind, node] of spells) {
     node.prepend(spellIcon(kind, 21));
     node.querySelector('span')!.textContent = SPELL_NAME[kind];
-    node.querySelector('small')!.textContent = `${spellCost(kind)}MP`;
     node.addEventListener('click', () => session.toggleAim(kind));
   }
   button('continue').addEventListener('click', () => session.retry());

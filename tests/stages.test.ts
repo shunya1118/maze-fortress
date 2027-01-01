@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMIES } from '../src/core/battle';
-import { FACILITY_COST, type FacilityKind } from '../src/core/facility';
-import { applyAction, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
+import { ENEMIES, createBattle, stepBattle } from '../src/core/battle';
+import { FACILITY_COST, type FacilityKind, type TowerLevel } from '../src/core/facility';
+import { applyAction, canAfford, cheapestUpgrade, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellAt, cellIndex, isInside, lineCells, type Cell, type Field } from '../src/core/grid';
 import { NO_FACILITIES } from '../src/core/facility';
 import { findPath, stepCount } from '../src/core/path';
 import { nextSeed } from '../src/core/random';
 import { GameSession } from '../src/core/session';
-import { STAGES, parseField, type Stage, type StageId } from '../src/core/stages';
+import { LONG_STAGE, STAGES, parseField, type Stage, type StageId } from '../src/core/stages';
 import { starsOf } from '../src/core/stars';
 import { WAVES } from '../src/core/waves';
 import { cellCenter, computeBoardLayout, pointToCell } from '../src/game/boardLayout';
 import { previewMarks } from '../src/game/previewMarks';
 import { TapGesture, type PointerInput } from '../src/game/tapGesture';
-import { defeatMessage, previewReason, recordMessage, rejectMessage } from '../src/ui/messages';
+import { defeatMessage, describeReward, nextUpgrade, previewReason, priceLabel, recordMessage, rejectMessage, spellCost, stageMessage } from '../src/ui/messages';
 import { SavedRecords } from '../src/ui/savedRecords';
 import { SavedStage } from '../src/ui/savedStage';
-import { rewardOffers, type RewardId } from '../src/core/rewards';
+import { BASE_STATS, rewardOffers, type RewardId } from '../src/core/rewards';
 import { ARCHER_ONLY, at, goNext, mustApply, row, seededRandom } from './helpers';
 
 const stageOf = (id: StageId): Stage => STAGES.find((stage) => stage.id === id)!;
@@ -253,10 +253,10 @@ const WINNING: Readonly<Record<Exclude<StageId, 'open' | 'long'>, readonly (read
   ],
   sprout: [
     [[2, 'AAA.......'], [3, '..A.......']],
-    [[9, 'AAAAA##.#.'], [11, '.#A#######']],
-    [[11, 'AAAAAA###.'], [13, '.AAAAAA###']],
-    [[8, '#######.##'], [10, '.##AAA####'], [12, 'AAAAAAA##.'], [14, '.AAAAAAA##']],
-    [[6, '.AAAAAAAA#'], [8, 'AAAAAAAAA.'], [10, '.AAAAAAA##'], [12, '##AAAA###.']],
+    [[9, 'AAAAAAA.A.'], [11, '.AA#######']],
+    [[11, 'AAAAAAAAA.'], [13, '.AAAAAAAAA']],
+    [[8, '#AAAAAA.##'], [10, '.AAAAAAA##'], [12, 'AAAAAAAAA.'], [14, '.AAAAAAA##']],
+    [[6, '.AAAAAAAAA'], [8, 'AAAAAAAAA.'], [10, '.AAAAAAAAA'], [12, 'AAAAAAAAA.']],
   ],
   pond: [
     [[3, '##.....##.'], [5, '.........#'], [6, '.......#..'], [7, '........#.'], [9, '........#.'], [10, '.........#'], [12, '.......A..'], [13, '..#A.#.AA.'], [14, '....#..#..'], [15, '.#...#...#']],
@@ -359,8 +359,8 @@ describe('後のステージの敵', () => {
   const summary = (id: StageId) => stageOf(id).waves.map(({ spawns }) => spawns.map(({ kind, hp, tick }) => ({ kind, hp, tick })));
   const isBoss = ({ kind }: { kind: keyof typeof ENEMIES }) => ENEMIES[kind].boss !== undefined;
 
-  it.each([['rocks', 110, 110, 'boar', 6000, null], ['beds', 115, 115, 'boar', 6000, 'shaman'], ['uturn', 125, 125, 'boar', 8000, 'shaman'],
-    ['center', 110, 110, 'mole', 5000, 'shaman'], ['lane', 110, 110, 'boar', 8000, 'shaman'], ['sprout', 100, 110, 'mole', 6000, 'shaman'],
+  it.each([['rocks', 125, 125, 'boar', 6000, null], ['beds', 115, 115, 'boar', 6000, 'shaman'], ['uturn', 150, 150, 'boar', 9000, 'shaman'],
+    ['center', 110, 110, 'mole', 5000, 'shaman'], ['lane', 110, 110, 'boar', 8000, 'shaman'], ['sprout', 130, 125, 'mole', 7000, 'shaman'],
     ['pond', 115, 110, 'boar', 7500, 'duck'], ['meadow', 125, 125, 'mole', 7500, 'duck']] as const)(
     '%s：Wave 4と5は、広い庭の数と順番のまま。HPは約%i%%と%i%%、ボスは %s（HP %i）、加わる敵は %s', (id, fourth, fifth, boss, bossHp, guest) => {
       const waves = summary(id);
@@ -449,7 +449,130 @@ describe('カエルの並び', () => {
     const wave = (id: StageId) => stageOf(id).waves[3]!.spawns.filter(({ kind }) => kind === 'goblin' || kind === 'shaman');
     expect(wave('beds').map(({ kind }) => (kind === 'shaman' ? 'F' : '-')).join('')).toBe('------F------F');
     const hp = (id: StageId) => wave(id).find(({ kind }) => kind === 'shaman')!.hp;
-    expect((['beds', 'uturn', 'center', 'lane', 'sprout'] as const).map(hp)).toEqual([160, 175, 155, 155, 140]);
+    expect((['beds', 'uturn', 'center', 'lane', 'sprout'] as const).map(hp)).toEqual([160, 210, 155, 155, 180]);
+  });
+});
+
+describe('庭の特徴', () => {
+  const perkGame = (id: StageId, gold = stageOf(id).gold) => createGame(gold, stageOf(id).field);
+  const build = (state: GameState, facility: FacilityKind, cell: Cell) => mustApply(state, { type: 'build', facility, cell });
+
+  it('3つ目からの庭に1つずつ違う特徴があり、小さな庭、広い庭、長い守りにはない', () => {
+    const labels = STAGES.map(({ field }) => field.perk?.label);
+    expect(labels.slice(0, 2).concat(LONG_STAGE.field.perk?.label)).toEqual([undefined, undefined, undefined]);
+    expect(new Set(labels.slice(2)).size).toBe(8);
+    // マップの札で1行に収まる長さ。
+    for (const label of labels.slice(2)) expect(label!.length).toBeLessThanOrEqual(12);
+  });
+
+  it.each([['rocks', 'cannon', 45, 'かぼちゃ砲が45G'], ['beds', 'frost', 35, '霧吹きが35G'], ['sprout', 'archer', 20, 'どんぐりが20G']] as const)(
+    '%s：%s を%iGで建て、撤去すると同じ額が返る。価格の表示と説明も同じ値', (id, kind, cost, label) => {
+      const game = perkGame(id);
+      const built = build(game, kind, at(0, 5));
+      expect(game.gold - built.gold).toBe(cost);
+      expect(mustApply(built, { type: 'remove', cell: at(0, 5) }).gold).toBe(game.gold);
+      expect([priceLabel(game, kind), game.field.perk!.label]).toEqual([`${cost}G`, label]);
+      const poor = perkGame(id, cost - 1);
+      const action = { type: 'build', facility: kind, cell: at(0, 5) } as const;
+      expect([canAfford(poor, kind), canAfford(perkGame(id, cost), kind), applyAction(poor, action)]).toEqual([false, true, { ok: false, reason: 'insufficient-gold' }]);
+      expect(rejectMessage('insufficient-gold', action, poor)).toContain(`は${cost}G`);
+    });
+
+  it('お花畑：強化が約1/3の価格で、撤去すると使った分だけ返る', () => {
+    const game = perkGame('meadow', 1000);
+    const costs = (['archer', 'cannon', 'frost'] as const).map((kind) => {
+      const one = build(game, kind, at(5, 5));
+      const two = mustApply(one, { type: 'upgrade', cell: at(5, 5) });
+      const three = mustApply(two, { type: 'upgrade', cell: at(5, 5) });
+      expect([cheapestUpgrade(one), nextUpgrade(one, at(5, 5))]).toEqual([one.gold - two.gold, { level: 2, cost: one.gold - two.gold }]);
+      expect(mustApply(three, { type: 'remove', cell: at(5, 5) }).gold).toBe(1000);
+      return [one.gold - two.gold, two.gold - three.gold];
+    });
+    expect(costs).toEqual([[20, 40], [30, 60], [25, 45]]);
+  });
+
+  it('折り返しの庭：射程が0.5長く始まり、報酬で2回伸ばせる。やり直しても同じ', () => {
+    const session = start(stageOf('uturn'));
+    expect(session.stats.archerRange).toBe(3);
+    expect(describeReward('archer-range', session).effect).toBe('3 → 3.5（最大4）');
+    const offered = (archerRange: number) => Array.from({ length: 200 }, (_, seed) => seed).some((seed) => rewardOffers(seed, 0, {
+      ...ARCHER_ONLY, castleHp: 20, stats: { ...session.stats, archerRange }, perk: session.state.field.perk,
+    }).includes('archer-range'));
+    expect([offered(3.5), offered(4)]).toEqual([true, false]);
+    while (session.phase !== 'result') { fight(session); if (session.phase === 'reward') session.chooseReward(session.offers[0]!); }
+    session.retry();
+    expect(session.stats.archerRange).toBe(3);
+    session.selectStage(stageOf('open'));
+    expect(session.stats.archerRange).toBe(2.5);
+  });
+
+  it('真ん中の温室：MPが毎秒4回復する。月見草の垣の分は変わらない', () => {
+    const regen = (field: Field, facilities = new Map<number, FacilityKind>()) => createBattle(facilities, findPath(field, facilities)!, {
+      field, stats: BASE_STATS, wave: WAVES[0]!, castleHp: 20, mana: 0,
+    }).manaRegen;
+    const { field } = stageOf('center');
+    expect([regen(OPEN_FIELD), regen(field), regen(field, new Map([[0, 'magic']]))]).toEqual([2, 4, 5]);
+  });
+
+  it('細道の庭：初めからバラの垣を3つ持ち、Wave 1で置ける。売って資金にはできない', () => {
+    const game = perkGame('lane');
+    expect(game.stock).toEqual({ ...NO_FACILITIES, thorn: 3 });
+    const placed = build(game, 'thorn', at(3, 2));
+    expect([placed.gold, placed.stock.thorn]).toEqual([200, 2]);
+    expect(mustApply(placed, { type: 'remove', cell: at(3, 2) })).toMatchObject({ gold: 200, stock: { thorn: 3 } });
+  });
+
+  it('水鳥の池：つむじ風だけが20MPになる', () => {
+    const { field } = stageOf('pond');
+    expect((['meteor', 'blizzard', 'tornado'] as const).map((kind) => [spellCost(kind, OPEN_FIELD), spellCost(kind, field)])).toEqual([[50, 50], [30, 30], [40, 20]]);
+    const session = start(stageOf('pond'));
+    session.startBattle();
+    for (const left of [30, 10]) {
+      session.toggleAim('tornado');
+      session.tapCell(at(0, 0));
+      expect(session.mana).toBe(left);
+    }
+    expect(session.canCast('tornado')).toBe(false);
+  });
+
+  it('始まるときの案内の2行目に、特徴を書く。特徴のない庭は1行', () => {
+    expect(stageMessage(start(stageOf('rocks')))).toBe('ステージ3 岩の庭：動かせない岩を、生け垣の代わりに使う\n庭の特徴：かぼちゃ砲が45G');
+    expect(stageMessage(start(stageOf('open')))).not.toContain('\n');
+  });
+
+  /** 同じ道のまま、どんぐり小屋の資金でできる守りを比べる。1体も通さない限界の、HPの割合（%）。 */
+  const limit = (id: StageId, w: number, field: Field, facilities: Map<number, FacilityKind>, levels = new Map<number, TowerLevel>()) => {
+    const survives = (percent: number) => {
+      let battle = createBattle(facilities, findPath(field, facilities)!, {
+        field, stats: { ...BASE_STATS, archerDamage: 13, archerRange: 3 }, castleHp: 20, mana: 0,
+        wave: { spawns: stageOf(id).waves[w]!.spawns.map((spawn) => ({ ...spawn, hp: Math.round((spawn.hp * percent) / 100) })) },
+      }, levels);
+      while (battle.outcome === 'fighting' && battle.leaks === 0) battle = stepBattle(battle);
+      return battle.leaks === 0;
+    };
+    let [low, high] = [1, 1000];
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (survives(middle)) low = middle; else high = middle;
+    }
+    return low;
+  };
+  const towersOf = (id: keyof typeof WINNING, w: number) => new Map(WINNING[id][w]!.flatMap(([y, line]) => (
+    [...line].flatMap((mark, x) => (MARKS[mark] ? [[cellIndex(at(x, y)), MARKS[mark]!] as const] : [])))));
+
+  it('岩の庭：群れのWaveでは、同じ資金のかぼちゃ砲がどんぐり小屋より強い。ボスのWaveでは弱い', () => {
+    const { field } = stageOf('rocks');
+    const swap = (w: number) => {
+      const archers = towersOf('rocks', w);
+      const spots = [...archers].filter(([, kind]) => kind === 'archer').map(([cell]) => cell);
+      // どんぐり小屋8基とかぼちゃ砲5基・生け垣3個が、ほぼ同じ資金（240Gと240G）。
+      const cannons = new Map(archers);
+      spots.forEach((cell, n) => cannons.set(cell, n % 8 < 5 ? 'cannon' : 'wall'));
+      return [limit('rocks', w, field, archers), limit('rocks', w, field, cannons)] as const;
+    };
+    const [[archer, cannon], [bossArcher, bossCannon]] = [swap(2), swap(4)];
+    expect(cannon / archer).toBeGreaterThan(1.2);
+    expect(bossCannon / bossArcher).toBeLessThan(0.7);
   });
 });
 

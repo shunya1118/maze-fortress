@@ -1,3 +1,5 @@
+import type { Perk } from './perk';
+
 /** 報酬の手持ちだけを置ける壁。 */
 export const SPECIAL_WALLS = ['thorn', 'ice', 'magic'] as const;
 export type SpecialWall = (typeof SPECIAL_WALLS)[number];
@@ -8,7 +10,7 @@ export type FacilityKind = 'wall' | TowerKind | SpecialWall;
 /** 置いた施設。キーはマス番号。どの種類も1マスを占有し、敵は通れない。 */
 export type Facilities = ReadonlyMap<number, FacilityKind>;
 
-/** 1つ分の価格。null は資金では買えず、報酬の手持ちだけを置ける。 */
+/** 1つ分の、特徴のない庭での価格。null は資金では買えず、報酬の手持ちだけを置ける。 */
 export const FACILITY_COST: Readonly<Record<FacilityKind, number | null>> = {
   wall: 5,
   archer: 30,
@@ -19,6 +21,11 @@ export const FACILITY_COST: Readonly<Record<FacilityKind, number | null>> = {
   magic: null,
 };
 
+/** その庭での価格。 */
+export function facilityCost(kind: FacilityKind, perk?: Perk): number | null {
+  return perk?.costs?.[kind] ?? FACILITY_COST[kind];
+}
+
 /** 塔の段階。建てたときは1。 */
 export type TowerLevel = 1 | 2 | 3;
 export const MAX_LEVEL = 3;
@@ -28,21 +35,26 @@ export type Levels = ReadonlyMap<number, TowerLevel>;
 
 export const NO_LEVELS: Levels = new Map();
 
-/** 次の段階にする価格。段階1から2、2から3の順。新しく建てるより割高にし、空きがあるうちは広げる方を得にする。 */
+/** 次の段階にする、特徴のない庭での価格。段階1から2、2から3の順。新しく建てるより割高にし、空きがあるうちは広げる方を得にする。 */
 export const UPGRADE_COST: Readonly<Record<TowerKind, readonly [number, number]>> = {
   archer: [60, 120],
   cannon: [90, 180],
   frost: [70, 140],
 };
 
+function upgradeCosts(kind: TowerKind, perk?: Perk): readonly number[] {
+  // 画面に出す数字なので、5の倍数にそろえる。
+  return UPGRADE_COST[kind].map((cost) => Math.round((cost * (perk?.upgradePercent ?? 100)) / 500) * 5);
+}
+
 /** 次の段階にする価格。最大なら null。 */
-export function nextUpgradeCost(kind: TowerKind, level: TowerLevel): number | null {
-  return UPGRADE_COST[kind][level - 1] ?? null;
+export function nextUpgradeCost(kind: TowerKind, level: TowerLevel, perk?: Perk): number | null {
+  return upgradeCosts(kind, perk)[level - 1] ?? null;
 }
 
 /** その段階までの強化に使った資金の合計。 */
-export function upgradeSpent(kind: TowerKind, level: TowerLevel): number {
-  return UPGRADE_COST[kind].slice(0, level - 1).reduce((sum, cost) => sum + cost, 0);
+export function upgradeSpent(kind: TowerKind, level: TowerLevel, perk?: Perk): number {
+  return upgradeCosts(kind, perk).slice(0, level - 1).reduce((sum, cost) => sum + cost, 0);
 }
 
 export type FacilityCounts = Readonly<Record<FacilityKind, number>>;

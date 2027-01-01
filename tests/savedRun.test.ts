@@ -290,6 +290,57 @@ describe('報酬選びの記録の検証', () => {
     }
   });
 
+  it('特徴のある庭は、途中から再開しても、やり直しても特徴が変わらない', () => {
+    for (const stage of STAGES.slice(2)) {
+      const session = open(stage);
+      session.setTool('wall');
+      session.traceCells(row(2, 0, 1));
+      defend(session);
+      session.chooseReward(session.offers[0]!);
+      const resumed = reopen(reopen(session));
+      expect(look(resumed), stage.id).toEqual(look(session));
+      expect(resumed.state.field.perk).toBe(stage.field.perk);
+      for (const each of [session, resumed]) { defend(each); each.chooseReward(each.offers[0]!); each.startBattle(); each.togglePause(); each.retry(); }
+      expect(look(resumed), stage.id).toEqual(look(session));
+    }
+  });
+
+  it('庭の特徴がなかったv0.24.0の続きは、初めから特徴があったのと同じになる', () => {
+    const play = (stage: Stage, perk: boolean) => {
+      const { perk: _, ...plain } = stage.field;
+      const session = new GameSession(createGame(600, perk ? stage.field : plain), 84, stage);
+      const place = (kind: 'archer' | 'cannon' | 'frost', x: number, y: number) => session.dispatch({ type: 'build', facility: kind, cell: at(x, y) });
+      const [a, b, c] = stage.id === 'uturn' ? [0, 2, 3] : [0, 2, 1];
+      for (const result of [place('archer', a, 2), place('cannon', b, 2), place('frost', c, 1)]) expect(result.ok, stage.id).toBe(true);
+      session.dispatch({ type: 'upgrade', cell: at(a, 2) });
+      defend(session);
+      const won = reopen(session);
+      session.chooseReward(session.offers.find((id) => id !== 'archer-range')!);
+      session.dispatch({ type: 'remove', cell: at(b, 2) });
+      session.dispatch({ type: 'build', facility: 'archer', cell: at(b, 2) });
+      return { session, won };
+    };
+    for (const stage of STAGES.slice(2).filter(({ id }) => id !== 'lane')) {
+      const [old, now] = [play(stage, false), play(stage, true)];
+      expect(old.session.savedRun!.perk).toBe(false);
+      // MPと戦いの結果は、遊んだときの特徴で変わるので比べない。
+      const board = (session: GameSession) => ({ state: { ...session.state, history: [], stepDelta: null }, stats: session.stats });
+      const resumed = reopen(old.session);
+      const earned = now.session.state.gold - resumed.state.gold;
+      expect(board(resumed), stage.id).toEqual({
+        ...board(now.session), state: { ...board(now.session).state, gold: resumed.state.gold, start: { ...now.session.state.start, gold: now.session.state.start.gold - earned } },
+      });
+      expect(resumed.state.field.perk).toBe(stage.field.perk);
+      expect(board(old.won).stats).toEqual(board(now.won).stats);
+      expect([old.won.phase, old.won.state.gold]).toEqual(['reward', now.won.state.gold]);
+      // もう一度残しても、特徴の分は2回入らない。
+      expect(look(reopen(resumed))).toEqual(look(resumed));
+    }
+    const { perk: _, ...plain } = STAGES.find(({ id }) => id === 'lane')!.field;
+    const lane = reopen(new GameSession(createGame(200, plain), 84, STAGES.find(({ id }) => id === 'lane')!));
+    expect([lane.state.stock.thorn, lane.state.start.stock.thorn, reopen(lane).state.stock.thorn]).toEqual([3, 3, 3]);
+  });
+
   it('最初の3Waveが広い庭と同じだったv0.23.0の、報酬選びの間の記録も続けられる', () => {
     const resume = (id: string, waveIndex: number, kills: number, leaks: number, bounty: number) => {
       const saved = structuredClone(open(STAGES.find((s) => s.id === id)!).savedRun!);

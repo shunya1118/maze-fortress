@@ -1,5 +1,5 @@
 import {
-  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, SPELLS, castSpell, createBattle, effectRange, enemyStatuses, isBurrowed, isCharging, stepBattle,
+  CASTLE_MAX_HP, INITIAL_MANA, MANA_UNITS, castSpell, createBattle, effectRange, enemyStatuses, isBurrowed, isCharging, spellManaOf, stepBattle,
   type BattleState, type BattleStats, type Cast, type CastResult, type Defeat, type Enemy, type Heal, type Shot, type SpellKind,
 } from './battle';
 import { FixedStepClock } from './clock';
@@ -7,7 +7,7 @@ import { addCount, isSpecialWall, type FacilityKind } from './facility';
 import { applyAction, createGame, startBuilding, type Action, type ActionResult, type GameState } from './game';
 import { cellIndex, isInside, sameCell, type Cell } from './grid';
 import { nextSeed } from './random';
-import { BASE_STATS, REWARDS, repairedHp, rewardOffers, type RewardId } from './rewards';
+import { REWARDS, baseStats, repairedHp, rewardOffers, type RewardId } from './rewards';
 import { saveRun, type Deeds, type Progress, type Run, type SavedRun } from './savedRun';
 import { DEFAULT_STAGE, LONG_STAGE, STAGES, type Stage } from './stages';
 import { CLEAR_GOLD } from './waves';
@@ -56,13 +56,14 @@ export interface BattleUpdate {
 const NEW_DEEDS: Deeds = { cast: false, upgraded: false, leaked: false };
 /** 戦い方が分からない、古い記録の続き。していないとは言えないので、すべてしたとみなす。 */
 const UNKNOWN_DEEDS: Deeds = { cast: true, upgraded: true, leaked: true };
-const NEW_RUN: Progress = { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA, stats: BASE_STATS, deeds: NEW_DEEDS };
+const newRun = ({ field }: GameState): Progress => (
+  { waveIndex: 0, castleHp: CASTLE_MAX_HP, mana: INITIAL_MANA, stats: baseStats(field.perk), deeds: NEW_DEEDS });
 
 /** 全Waveの進行と操作を持ち、盤面表示と操作パネルの両方に変化を知らせる。 */
 export class GameSession {
   #state: GameState;
   #tool: Tool = 'wall';
-  #progress = NEW_RUN;
+  #progress: Progress;
   /** 今の挑戦の乱数シード。報酬の候補を決める。 */
   #seed: number;
   #battle: BattleState | null = null;
@@ -84,6 +85,7 @@ export class GameSession {
   constructor(state: GameState, seed = 0, stage: Stage = DEFAULT_STAGE) {
     this.#stage = stage;
     this.#state = state;
+    this.#progress = newRun(state);
     this.#seed = seed;
   }
 
@@ -208,8 +210,8 @@ export class GameSession {
   /** 報酬の候補。報酬選びの間だけ中身がある。 */
   get offers(): readonly RewardId[] {
     if (this.phase !== 'reward') return [];
-    const { facilities, stock } = this.#state;
-    return rewardOffers(this.#seed, this.#progress.waveIndex, { facilities, stock, stats: this.stats, castleHp: this.castleHp });
+    const { facilities, stock, field: { perk } } = this.#state;
+    return rewardOffers(this.#seed, this.#progress.waveIndex, { facilities, stock, stats: this.stats, castleHp: this.castleHp, perk });
   }
 
   get castleHp(): number {
@@ -361,7 +363,7 @@ export class GameSession {
     this.#seed = nextSeed(this.#seed);
     // 特殊壁は報酬の手持ちだけなので、最初のWaveでは選べない。
     if (isSpecialWall(this.#tool)) this.#tool = 'wall';
-    this.#enter({ type: 'scene', change: 'retry' }, NEW_RUN, first, null);
+    this.#enter({ type: 'scene', change: 'retry' }, newRun(first), first, null);
   }
 
   /** 選んだステージを最初から始める。途中の状態は消え、配置、資金、報酬は持ち越さない。防衛中は受け付けない。 */
@@ -371,7 +373,8 @@ export class GameSession {
     this.#seed = nextSeed(this.#seed);
     this.#firstSortie = null;
     this.#resetTool();
-    this.#enter({ type: 'scene', change: 'select' }, NEW_RUN, createGame(stage.gold, stage.field), null);
+    const state = createGame(stage.gold, stage.field);
+    this.#enter({ type: 'scene', change: 'select' }, newRun(state), state, null);
   }
 
   /** 報酬選びの途中から再開したときは、マップで別の庭を選べる。 */
@@ -411,7 +414,7 @@ export class GameSession {
   }
 
   canCast(kind: SpellKind): boolean {
-    return this.#battle !== null && this.#battle.mana >= SPELLS[kind].cost;
+    return this.#battle !== null && this.#battle.mana >= spellManaOf(kind, this.#state.field);
   }
 
   /** 経過時間を固定刻みに直して戦闘を進め、その間の塔の攻撃と魔法を返す。停止中は進まない。 */

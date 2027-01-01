@@ -1,5 +1,5 @@
 import {
-  FACILITY_COST, NO_FACILITIES, NO_LEVELS, addCount, isTower, nextUpgradeCost, upgradeSpent,
+  NO_FACILITIES, NO_LEVELS, addCount, facilityCost, isTower, nextUpgradeCost, upgradeSpent,
   type Facilities, type FacilityCounts, type FacilityKind, type Levels, type TowerLevel,
 } from './facility';
 import { OPEN_FIELD, cellIndex, isInside, sameCell, type Cell, type Field } from './grid';
@@ -71,7 +71,7 @@ export function createGame(initialGold: number = INITIAL_GOLD, field: Field = OP
   const facilities: Facilities = new Map<number, FacilityKind>();
   const path = findPath(field, facilities);
   if (!path) throw new Error('初期盤面に経路がありません');
-  return startBuilding({ field, facilities, levels: NO_LEVELS, gold: initialGold, path, stock: NO_FACILITIES, bought: NO_FACILITIES });
+  return startBuilding({ field, facilities, levels: NO_LEVELS, gold: initialGold, path, stock: { ...NO_FACILITIES, ...field.perk?.stock }, bought: NO_FACILITIES });
 }
 
 /** 渡した盤面を起点に建設を始める。それ以前の操作は戻せない。 */
@@ -111,16 +111,16 @@ export function applyAction(state: GameState, action: Action): ActionResult {
  */
 export function canAfford(state: GameState, facility: FacilityKind): boolean {
   if (state.stock[facility] > 0) return true;
-  const cost = FACILITY_COST[facility];
+  const cost = facilityCost(facility, state.field.perk);
   if (cost === null) return false;
   const rebuilding = facility !== 'wall' && [...state.facilities.values()].includes('wall');
   return (rebuilding ? refund(state, 'wall') : state).gold >= cost;
 }
 
 /** 盤面の塔を次の段階にする価格のうち、最も安いもの。強化できる塔がなければ null。 */
-export function cheapestUpgrade({ facilities, levels }: Snapshot): number | null {
+export function cheapestUpgrade({ facilities, levels, field }: GameState): number | null {
   const costs = [...facilities].flatMap(([index, kind]) => (
-    isTower(kind) ? nextUpgradeCost(kind, levels.get(index) ?? 1) ?? [] : []));
+    isTower(kind) ? nextUpgradeCost(kind, levels.get(index) ?? 1, field.perk) ?? [] : []));
   return costs.length > 0 ? Math.min(...costs) : null;
 }
 
@@ -137,7 +137,7 @@ function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResu
   if (stock[facility] > 0) {
     return commit(state, { facilities, levels, gold, bought, stock: addCount(stock, facility, -1) });
   }
-  const cost = FACILITY_COST[facility];
+  const cost = facilityCost(facility, state.field.perk);
   if (cost === null) return reject('no-stock');
   if (gold < cost) return reject('insufficient-gold');
   return commit(state, { facilities, levels, gold: gold - cost, stock, bought: addCount(bought, facility, 1) });
@@ -155,7 +155,7 @@ function remove(state: GameState, cell: Cell): ActionResult {
   levels.delete(cellIndex(cell));
   const { gold, stock, bought } = refund(state, facility);
   // 強化はいつも資金で払うので、使った分だけを資金で返す。
-  const spent = isTower(facility) ? upgradeSpent(facility, state.levels.get(cellIndex(cell)) ?? 1) : 0;
+  const spent = isTower(facility) ? upgradeSpent(facility, state.levels.get(cellIndex(cell)) ?? 1, state.field.perk) : 0;
   return commit(state, { facilities, levels, gold: gold + spent, stock, bought });
 }
 
@@ -166,7 +166,7 @@ function upgrade(state: GameState, cell: Cell): ActionResult {
   const facility = state.facilities.get(index);
   if (!facility || !isTower(facility)) return reject('not-tower');
   const level = state.levels.get(index) ?? 1;
-  const cost = nextUpgradeCost(facility, level);
+  const cost = nextUpgradeCost(facility, level, state.field.perk);
   if (cost === null) return reject('max-level');
   if (state.gold < cost) return reject('insufficient-gold');
   const { facilities, gold, stock, bought } = state;
@@ -175,8 +175,8 @@ function upgrade(state: GameState, cell: Cell): ActionResult {
 }
 
 /** 出撃前の組み替えを試しやすいように、買った分は全額、もらった分は手持ちに返す。 */
-function refund({ gold, stock, bought }: Snapshot, facility: FacilityKind): Pick<Snapshot, 'gold' | 'stock' | 'bought'> {
-  const cost = FACILITY_COST[facility];
+function refund({ gold, stock, bought, field }: GameState, facility: FacilityKind): Pick<Snapshot, 'gold' | 'stock' | 'bought'> {
+  const cost = facilityCost(facility, field.perk);
   return cost !== null && bought[facility] > 0
     ? { gold: gold + cost, stock, bought: addCount(bought, facility, -1) }
     : { gold, bought, stock: addCount(stock, facility, 1) };
