@@ -116,7 +116,12 @@ describe('豆の垣の記録と案内', () => {
     const without = JSON.parse(JSON.stringify(saved, (key, value: unknown) => (key === 'pea' ? undefined : value)));
     expect(JSON.stringify(without)).not.toContain('pea');
     expect(restoreRun(without)!.state).toMatchObject({ stock: { pea: 0 }, bought: { pea: 0, archer: 1 } });
-    for (const pea of [-1, 1, 'x']) expect(restoreRun({ ...saved, board: { ...saved.board, bought: { ...saved.board.bought, pea } } })).toBeNull();
+    // 壊れた記録は、0で補わずに拒否する。
+    const { wall: _, ...lacking } = saved.board.stock;
+    for (const stock of [{}, '', 'x', null, lacking, { ...saved.board.stock, pea: null }]) {
+      expect(restoreRun({ ...saved, board: { ...saved.board, stock } }), JSON.stringify(stock)).toBeNull();
+    }
+    for (const pea of [-1, 1, 'x', null]) expect(restoreRun({ ...saved, board: { ...saved.board, bought: { ...saved.board.bought, pea } } })).toBeNull();
   });
 
   it('案内には、価格と特徴、建て替えの元の名前を出す', () => {
