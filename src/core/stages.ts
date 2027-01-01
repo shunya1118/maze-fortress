@@ -2,7 +2,7 @@ import type { Wave } from './battle';
 import { INITIAL_GOLD } from './game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellIndex, type Cell, type Field } from './grid';
 import { LONG_WAVES } from './longWaves';
-import { WAVES, createWave, strongerWaves } from './waves';
+import { WAVES, createWave, strongerWaves, type Opening } from './waves';
 
 export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center' | 'lane' | 'sprout' | 'pond' | 'meadow' | 'long';
 
@@ -32,6 +32,61 @@ export function parseField(rows: readonly string[]): Field {
     rocks: new Set([...find('#'), ...find('~')].map(cellIndex)), ponds: new Set(find('~').map(cellIndex)), beds: new Set(find('*').map(cellIndex)),
   };
 }
+
+/**
+ * 3つ目からの庭の、Wave 1〜3の敵。庭の考えどころに合う敵を、初めから出す。数値は仮の値。
+ * 数は広い庭と同じ12、18、32体（カエルを加えるWave 3は34体）にして、得られる資金を変えない。強さの決め方は docs/game.md にある。
+ */
+const OPENINGS = {
+  // 安く延ばせる道を、小さな群れが埋める。
+  rocks: [
+    [['slime', 12, 55]],
+    [['orc', 2, 550], ['slime', 16, 55]],
+    [['orc', 3, 550], ['slime', 20, 55], ['goblin', 9, 150]],
+  ],
+  // 2つの隊に分かれて、花壇の前の塔を休ませない。
+  beds: [
+    [['goblin', 5, 65], ['goblin', 1, 65, 150], ['goblin', 6, 65]],
+    [['goblin', 8, 95], ['shaman', 1, 50], ['goblin', 8, 95], ['shaman', 1, 50]],
+    [['goblin', 10, 165], ['shaman', 1, 85], ['goblin', 10, 165], ['shaman', 1, 85], ['slime', 12, 55]],
+  ],
+  // 速いので、行きと帰りの両方で撃ちたい。
+  uturn: [
+    [['wolf', 12, 50]],
+    [['goblin', 9, 120], ['wolf', 9, 95]],
+    [['goblin', 8, 130], ['shaman', 1, 65], ['goblin', 8, 130], ['shaman', 1, 65], ['wolf', 16, 105]],
+  ],
+  // 短い道を、硬い敵がそのまま歩く。
+  center: [
+    [['orc', 2, 165], ['goblin', 10, 50]],
+    [['orc', 3, 350], ['wolf', 15, 85]],
+    [['orc', 5, 360], ['goblin', 9, 105], ['shaman', 1, 55], ['goblin', 9, 105], ['shaman', 1, 55], ['wolf', 9, 85]],
+  ],
+  // 細い道に、ハリネズミが詰まって続く。
+  lane: [
+    [['goblin', 6, 70], ['slime', 6, 40]],
+    [['slime', 18, 90]],
+    [['slime', 12, 90], ['shaman', 1, 135], ['slime', 12, 90], ['shaman', 1, 135], ['goblin', 8, 265]],
+  ],
+  // 資金が少ない初めは、間を空けて1体ずつ来る。
+  sprout: [
+    [['goblin', 12, 45, 50]],
+    [['goblin', 5, 70], ['shaman', 1, 35], ['goblin', 5, 70], ['shaman', 1, 35], ['wolf', 6, 55]],
+    [['goblin', 7, 120], ['shaman', 1, 60], ['goblin', 7, 120], ['shaman', 1, 60], ['slime', 6, 40], ['wolf', 12, 95]],
+  ],
+  // 池の庭なので、初めからカモが来る。
+  pond: [
+    [['duck', 4, 35], ['goblin', 8, 60]],
+    [['duck', 6, 70], ['wolf', 12, 95]],
+    [['goblin', 8, 155], ['duck', 8, 95], ['wolf', 16, 125]],
+  ],
+  // 花畑に入る前に止めにくい、追い抜く敵と硬い敵。
+  meadow: [
+    [['slime', 6, 25], ['wolf', 6, 50]],
+    [['orc', 4, 380], ['duck', 6, 70], ['slime', 8, 40]],
+    [['orc', 4, 600], ['slime', 14, 60], ['duck', 6, 110], ['wolf', 8, 145]],
+  ],
+} as const satisfies Partial<Record<StageId, Opening>>;
 
 /** この順に進む。新しい地形は1つずつ加える。数値は仮の値。 */
 export const STAGES: readonly Stage[] = [
@@ -75,7 +130,7 @@ export const STAGES: readonly Stage[] = [
       '..........',
       '........C.',
     ]),
-    waves: strongerWaves(110, { kind: 'boar', hp: 6000 }),
+    waves: strongerWaves(OPENINGS.rocks, 110, { kind: 'boar', hp: 6000 }),
   },
   {
     id: 'beds', name: '花壇の庭', hint: '中央の花壇には何も置けない', gold: INITIAL_GOLD,
@@ -86,7 +141,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(6).fill('..........'),
       '....C.....',
     ]),
-    waves: strongerWaves(115, { kind: 'boar', hp: 6000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.beds, 115, { kind: 'boar', hp: 6000 }, 'shaman'),
   },
   {
     id: 'uturn', name: '折り返しの庭', hint: '行きも帰りも撃てる場所を探す', gold: INITIAL_GOLD,
@@ -95,7 +150,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(11).fill('....#.....'),
       ...Array<string>(4).fill('..........'),
     ]),
-    waves: strongerWaves(125, { kind: 'boar', hp: 8000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.uturn, 125, { kind: 'boar', hp: 8000 }, 'shaman'),
   },
   {
     id: 'center', name: '真ん中の温室', hint: '短い道を回り込ませる', gold: INITIAL_GOLD,
@@ -108,7 +163,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(6).fill('..........'),
     ]),
     // 道が短いので、HPの上げ幅は前の庭より小さくする。
-    waves: strongerWaves(110, { kind: 'mole', hp: 5000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.center, 110, { kind: 'mole', hp: 5000 }, 'shaman'),
   },
   {
     id: 'lane', name: '細道の庭', hint: '2マス幅の道の、片側だけに置ける', gold: INITIAL_GOLD,
@@ -130,7 +185,7 @@ export const STAGES: readonly Stage[] = [
       '..........',
       '........C.',
     ]),
-    waves: strongerWaves(110, { kind: 'boar', hp: 8000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.lane, 110, { kind: 'boar', hp: 8000 }, 'shaman'),
   },
   {
     id: 'sprout', name: '芽吹きの庭', hint: '少ない資金で、最初の守りを決める', gold: 120,
@@ -140,7 +195,7 @@ export const STAGES: readonly Stage[] = [
       '........C.',
     ]),
     // 資金の差は最後まで残るので、初めは弱くし、増えた資金に合わせて強くする。
-    waves: strongerWaves([80, 85, 90, 100, 110], { kind: 'mole', hp: 6000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.sprout, [100, 110], { kind: 'mole', hp: 6000 }, 'shaman'),
   },
   {
     id: 'pond', name: '水鳥の池', hint: '池の左右、どちらを通らせるか選ぶ', gold: INITIAL_GOLD,
@@ -151,7 +206,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(3).fill('..........'),
       '....C.....',
     ]),
-    waves: strongerWaves([130, 130, 120, 115, 110], { kind: 'boar', hp: 7500 }, 'duck'),
+    waves: strongerWaves(OPENINGS.pond, [115, 110], { kind: 'boar', hp: 7500 }, 'duck'),
   },
   {
     id: 'meadow', name: 'お花畑', hint: '花畑に入る前に、敵を止める', gold: INITIAL_GOLD,
@@ -162,7 +217,7 @@ export const STAGES: readonly Stage[] = [
       // 温室の隣も花壇にする。塔を置けると、花畑の手前で止める庭にならない。
       '********C*',
     ]),
-    waves: strongerWaves([110, 120, 125, 125, 125], { kind: 'mole', hp: 7500 }, 'duck'),
+    waves: strongerWaves(OPENINGS.meadow, 125, { kind: 'mole', hp: 7500 }, 'duck'),
   },
 ];
 

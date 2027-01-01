@@ -52,25 +52,40 @@ const GROUPS: readonly (readonly Group[])[] = [
 
 export const WAVES: readonly Wave[] = GROUPS.map((groups) => createWave(...groups));
 
+/** 庭ごとに変えるWave 1〜3の敵。出てくる順に、種類、数、HPを並べる。間隔は省くと種類とWaveで決まる。 */
+type Line = readonly (readonly [kind: EnemyKind, count: number, hp: number, interval?: number])[];
+export type Opening = readonly [Line, Line, Line];
+
+/** 始めのWaveほど間を空ける。 */
+const OPENING_INTERVAL = [24, 20, 18] as const;
+
+function openingWave(line: Line, index: number): Wave {
+  const intervalOf = (kind: EnemyKind) => (
+    kind === 'duck' ? DUCK_INTERVAL : kind === 'orc' ? 30 : kind === 'slime' ? (index === 0 ? 16 : 14) : OPENING_INTERVAL[index]!);
+  return createWave(...line.map(([kind, count, hp, interval = intervalOf(kind)]) => ({ kind, count, hp, interval })));
+}
+
 /**
- * 後のステージの敵。数と順番はそのままに、ボス以外のHPを percent %にして、ボスを差し替える。percent はWaveごとに分けてもよい。
- * guest が shaman なら、Wave 3と4に回復する敵を2体ずつ加える。duck なら、Wave 3〜5のゴブリンのうち、後ろの4体を分かれる敵に替える。
+ * 後のステージの敵。Wave 1〜3は庭ごとに決め、Wave 4と5は広い庭の数と順番のまま、ボス以外のHPを percent %にして、ボスを差し替える。
+ * guest が shaman なら、Wave 4に回復する敵を2体加える。duck なら、Wave 4と5のゴブリンのうち、後ろの4体を分かれる敵に替える。
  * 両方を出すと1Waveが6種類になり、「次の敵」のボタンに収まりにくいので、片方だけにする。
  */
 export function strongerWaves(
-  percent: number | readonly number[], boss: Pick<Spawn, 'kind' | 'hp'>, guest: 'shaman' | 'duck' | null = null,
+  opening: Opening, percent: number | readonly [number, number], boss: Pick<Spawn, 'kind' | 'hp'>, guest: 'shaman' | 'duck' | null = null,
 ): readonly Wave[] {
-  const percentOf = (index: number) => (typeof percent === 'number' ? percent : percent[index]!);
-  return GROUPS.map((groups, index) => createWave(...withGuest(groups, guest, index).map((group) => (
+  const percents = typeof percent === 'number' ? [percent, percent] : percent;
+  const later = GROUPS.slice(opening.length).map((groups, n) => createWave(...withGuest(groups, guest, n === 0).map((group) => (
     ENEMIES[group.kind].boss
       ? { ...group, ...boss }
       // 画面に出す数字なので、5の倍数にそろえる。
-      : { ...group, hp: Math.round((group.hp * percentOf(index)) / 500) * 5 }))));
+      : { ...group, hp: Math.round((group.hp * percents[n]!) / 500) * 5 }))));
+  return [...opening.map(openingWave), ...later];
 }
 
-function withGuest(groups: readonly Group[], guest: 'shaman' | 'duck' | null, index: number): readonly Group[] {
-  if (guest === 'shaman') return withShamans(groups, SHAMAN_HP[index]);
-  return guest === 'duck' && index >= 2 ? withDucks(groups) : groups;
+/** ボスのWaveには、回復する敵を加えない。 */
+function withGuest(groups: readonly Group[], guest: 'shaman' | 'duck' | null, beforeBoss: boolean): readonly Group[] {
+  if (guest === 'duck') return withDucks(groups);
+  return guest === 'shaman' && beforeBoss ? withShamans(groups) : groups;
 }
 
 const DUCKS = 4;
@@ -85,16 +100,15 @@ function withDucks(groups: readonly Group[]): readonly Group[] {
   ]));
 }
 
-/** 回復する敵の、割合を掛ける前のHP。ないWaveには出ない。 */
-const SHAMAN_HP: readonly (number | undefined)[] = [undefined, undefined, 90, 140];
+/** 回復する敵の、割合を掛ける前のHP。 */
+const SHAMAN_HP = 140;
 
 /** ゴブリンの列を半分に分け、それぞれの後ろに回復する敵を1体ずつ付ける。同じ速さなので、列に付いたまま進む。 */
-function withShamans(groups: readonly Group[], hp: number | undefined): readonly Group[] {
-  if (hp === undefined) return groups;
+function withShamans(groups: readonly Group[]): readonly Group[] {
   return groups.flatMap((group) => {
     if (group.kind !== 'goblin') return [group];
     const half = { ...group, count: group.count / 2 };
-    const shaman: Group = { kind: 'shaman', count: 1, hp, interval: group.interval };
+    const shaman: Group = { kind: 'shaman', count: 1, hp: SHAMAN_HP, interval: group.interval };
     return [half, shaman, half, shaman];
   });
 }

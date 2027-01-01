@@ -290,6 +290,32 @@ describe('報酬選びの記録の検証', () => {
     }
   });
 
+  it('最初の3Waveが広い庭と同じだったv0.23.0の、報酬選びの間の記録も続けられる', () => {
+    const resume = (id: string, waveIndex: number, kills: number, leaks: number, bounty: number) => {
+      const saved = structuredClone(open(STAGES.find((s) => s.id === id)!).savedRun!);
+      return restoreRun({
+        ...saved, first: { board: saved.board, start: saved.start }, progress: { ...saved.progress, waveIndex },
+        won: { castleHp: 9, mana: 0, kills, leaks, bounty },
+      } as never);
+    };
+    // 水鳥の池は、今のWave 1と2にカモが出る。前は全部5Gの敵で、Wave 3だけカモが4体いた。
+    for (const [waveIndex, count] of [[0, 12], [1, 18]] as const) {
+      for (const leaks of [0, 3]) {
+        const old = resume('pond', waveIndex, count - leaks, leaks, (count - leaks) * 5);
+        expect(GameSession.resume(old!)).toMatchObject({ phase: 'reward', waveNumber: waveIndex + 1 });
+        expect(resume('pond', waveIndex, count - leaks, leaks, (count - leaks) * 5 + 1)).toBeNull();
+      }
+    }
+    expect(resume('pond', 2, 44, 0, 160)).not.toBeNull();
+    expect(resume('meadow', 2, 44, 0, 160)).not.toBeNull();
+    expect(resume('rocks', 2, 32, 0, 160)).not.toBeNull();
+    expect(resume('beds', 2, 34, 0, 170)).not.toBeNull();
+    // 今の並びの記録も続けられる。カモ4体が子ガモ12羽に分かれる。
+    expect(resume('pond', 0, 24, 0, 60)).not.toBeNull();
+    // 数が合わない記録と、変えていない庭の知らない並びは使わない。
+    expect([resume('pond', 0, 13, 0, 65), resume('open', 0, 24, 0, 60)]).toEqual([null, null]);
+  });
+
   it('カモの出るWaveは、分かれた数を含む記録と、カモがいなかった版の記録のどちらも続けられる', () => {
     const saved = structuredClone(open(LONG_STAGE).savedRun!);
     const first = { board: saved.board, start: saved.start };
