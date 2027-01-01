@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENEMIES, createBattle, stepBattle } from '../src/core/battle';
-import { FACILITY_COST, type FacilityKind, type TowerLevel } from '../src/core/facility';
+import { FACILITY_COST, facilityCost, type FacilityKind, type TowerLevel } from '../src/core/facility';
 import { applyAction, canAfford, cheapestUpgrade, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellAt, cellIndex, isInside, lineCells, type Cell, type Field } from '../src/core/grid';
 import { NO_FACILITIES } from '../src/core/facility';
@@ -565,9 +565,14 @@ describe('庭の特徴', () => {
     const swap = (w: number) => {
       const archers = towersOf('rocks', w);
       const spots = [...archers].filter(([, kind]) => kind === 'archer').map(([cell]) => cell);
-      // どんぐり小屋8基とかぼちゃ砲5基・生け垣3個が、ほぼ同じ資金（240Gと240G）。
+      // どんぐり小屋の資金の中で、置けるだけのかぼちゃ砲に替え、残りは生け垣にする。
       const cannons = new Map(archers);
-      spots.forEach((cell, n) => cannons.set(cell, n % 8 < 5 ? 'cannon' : 'wall'));
+      const count = Math.floor((spots.length * (30 - 5)) / (45 - 5));
+      const cost = (all: Map<number, FacilityKind>) => [...all.values()].reduce((sum, kind) => sum + facilityCost(kind, field.perk)!, 0);
+      // 偏らないように、等しい間隔で置く。
+      spots.forEach((cell, n) => cannons.set(cell, Math.floor(((n + 1) * count) / spots.length) > Math.floor((n * count) / spots.length) ? 'cannon' : 'wall'));
+      expect(cost(cannons)).toBeLessThanOrEqual(cost(archers));
+      expect(cost(cannons)).toBeGreaterThan(cost(archers) - 40);
       return [limit('rocks', w, field, archers), limit('rocks', w, field, cannons)] as const;
     };
     const [[archer, cannon], [bossArcher, bossCannon]] = [swap(2), swap(4)];

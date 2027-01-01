@@ -11,8 +11,12 @@ import { BASE_STATS, REWARDS, baseStats, upgradeLimit } from './rewards';
 import { findStage, type Stage } from './stages';
 import { WAVES } from './waves';
 
-/** 形を変えたら上げる。知らない版の記録は使わず、ステージの最初から始める。 */
-const VERSION = 1;
+/**
+ * 記録の版。知らない版の記録は使わず、ステージの最初から始める。
+ * 特徴のある庭は2にする。特徴を知らないv0.24.0までの版が読んで書き直すと、次に開いたときに特徴の分が重なるため。
+ * 特徴のない庭は、どの版でも続けられるように1のままにする。
+ */
+const versionOf = ({ perk }: Field): number => (perk ? 2 : 1);
 
 /** 経路は施設から決まるので残さない。 */
 interface SavedSnapshot {
@@ -78,8 +82,6 @@ export interface SavedRun {
   readonly start: SavedSnapshot;
   readonly first: { readonly board: SavedSnapshot; readonly start: SavedSnapshot } | null;
   readonly won: WonBattle | null;
-  /** 庭の特徴を付けて遊んだ記録か。特徴がなかったv0.24.0までの記録にはない。 */
-  readonly perk?: boolean;
 }
 
 const pack = ({ facilities, levels, gold, stock, bought }: Snapshot): SavedSnapshot => (
@@ -87,7 +89,7 @@ const pack = ({ facilities, levels, gold, stock, bought }: Snapshot): SavedSnaps
 
 export function saveRun({ stage, seed, progress, state, firstSortie, won }: Run): SavedRun {
   return {
-    version: VERSION, stage: stage.id, seed, progress, won, perk: state.field.perk !== undefined,
+    version: versionOf(state.field), stage: stage.id, seed, progress, won,
     board: pack(state), start: pack(state.start),
     first: firstSortie && { board: pack(firstSortie), start: pack(firstSortie.start) },
   };
@@ -97,9 +99,10 @@ export function saveRun({ stage, seed, progress, state, firstSortie, won }: Run)
 export function restoreRun(value: unknown): Run | null {
   try {
     const saved = value as SavedRun;
-    if (saved.version !== VERSION) return null;
     const stage = findStage(saved.stage);
-    if (!stage) return null;
+    if (!stage || (saved.version !== 1 && saved.version !== versionOf(stage.field))) return null;
+    // v0.24.0までの、特徴がなかった頃の記録か。
+    const old = saved.version < versionOf(stage.field);
     const { waveIndex, castleHp, mana, stats, deeds } = saved.progress;
     check(isCount(saved.seed, SEED_LIMIT - 1));
     check(isCount(waveIndex, stage.waves.length - 1));
@@ -108,10 +111,10 @@ export function restoreRun(value: unknown): Run | null {
     // 最後のWaveの後に報酬はなく、2つ目のWaveからは必ず出撃した記録がある。
     check(!won || waveIndex < stage.waves.length - 1);
     check(saved.first ? true : saved.first === null && waveIndex === 0 && !won);
-    const restore = (board: SavedSnapshot, start: SavedSnapshot) => restoreState(stage.field, board, start, !saved.perk);
+    const restore = (board: SavedSnapshot, start: SavedSnapshot) => restoreState(stage.field, board, start, old);
     return {
       stage, seed: saved.seed, won,
-      progress: { waveIndex, castleHp, mana, stats: restoreStats(stats, stage.field.perk, !saved.perk), ...(deeds && { deeds: restoreDeeds(deeds) }) },
+      progress: { waveIndex, castleHp, mana, stats: restoreStats(stats, stage.field.perk, old), ...(deeds && { deeds: restoreDeeds(deeds) }) },
       state: restore(saved.board, saved.start),
       firstSortie: saved.first && restore(saved.first.board, saved.first.start),
     };

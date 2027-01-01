@@ -322,7 +322,8 @@ describe('報酬選びの記録の検証', () => {
     };
     for (const stage of STAGES.slice(2).filter(({ id }) => id !== 'lane')) {
       const [old, now] = [play(stage, false), play(stage, true)];
-      expect(old.session.savedRun!.perk).toBe(false);
+      // 前の版は版が1の記録だけを使うので、新しい記録を書き直して、特徴の分を重ねることはない。
+      expect([old.session.savedRun!.version, now.session.savedRun!.version]).toEqual([1, 2]);
       // MPと戦いの結果は、遊んだときの特徴で変わるので比べない。
       const board = (session: GameSession) => ({ state: { ...session.state, history: [], stepDelta: null }, stats: session.stats });
       const resumed = reopen(old.session);
@@ -339,6 +340,7 @@ describe('報酬選びの記録の検証', () => {
     const { perk: _, ...plain } = STAGES.find(({ id }) => id === 'lane')!.field;
     const lane = reopen(new GameSession(createGame(200, plain), 84, STAGES.find(({ id }) => id === 'lane')!));
     expect([lane.state.stock.thorn, lane.state.start.stock.thorn, reopen(lane).state.stock.thorn]).toEqual([3, 3, 3]);
+    expect([STAGES[1]!, LONG_STAGE].map((stage) => open(stage).savedRun!.version)).toEqual([1, 1]);
   });
 
   it('最初の3Waveが広い庭と同じだったv0.23.0の、報酬選びの間の記録も続けられる', () => {
