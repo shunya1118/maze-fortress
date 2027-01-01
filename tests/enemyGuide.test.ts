@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENEMIES, TICKS_PER_SECOND, spawnOf } from '../src/core/battle';
-import { WAVES, createWave, strongerWaves } from '../src/core/waves';
+import { STAGES } from '../src/core/stages';
+import { WAVES, createWave } from '../src/core/waves';
 import { ENEMY_ORDER, describeEnemies, describePace } from '../src/ui/enemyGuide';
 
 const find = (wave: number, kind: string) => describeEnemies(WAVES[wave - 1]!).find((info) => info.kind === kind)!;
@@ -23,7 +24,7 @@ describe('敵の情報', () => {
   });
 
   it('同じWaveの同じ種類はHPがそろっていて、1つの数字で表せる', () => {
-    for (const { spawns } of WAVES) {
+    for (const { spawns } of [WAVES, ...STAGES.map(({ waves }) => waves)].flat()) {
       for (const kind of ENEMY_ORDER) {
         expect(new Set(spawns.filter((spawn) => spawn.kind === kind).map(({ hp }) => hp)).size).toBeLessThanOrEqual(1);
       }
@@ -37,14 +38,14 @@ describe('敵の情報', () => {
   });
 
   it('モグラは突進しないので、突進中の速さを書かない。特徴の秒数は計算と同じ', () => {
-    const [mole] = describeEnemies(strongerWaves(100, { kind: 'mole', hp: 5000 })[4]!);
+    const [mole] = describeEnemies(STAGES.find(({ id }) => id === 'center')!.waves[4]!);
     expect([mole!.name, mole!.boss, mole!.damage, describePace(mole!)]).toEqual(['モグラ', true, 10, '遅い（毎秒0.6マス）']);
     const { walk, dig } = ENEMIES.mole.boss!.burrow!;
     expect(mole!.feature).toContain(`${walk / TICKS_PER_SECOND}秒歩いて${dig / TICKS_PER_SECOND}秒潜る`);
   });
 
   it('カエルの説明の秒数、範囲、回復量は、計算に使う値と同じ', () => {
-    const frog = describeEnemies(strongerWaves(100, { kind: 'boar', hp: 5000 }, 'shaman')[2]!).find(({ kind }) => kind === 'shaman')!;
+    const frog = describeEnemies(STAGES.find(({ id }) => id === 'beds')!.waves[2]!).find(({ kind }) => kind === 'shaman')!;
     const { radius, amount, interval } = ENEMIES.shaman.heal!;
     expect([frog.name, frog.boss, frog.count, frog.damage, describePace(frog)]).toEqual(['カエル', false, 2, 2, '普通（毎秒1マス）']);
     expect(frog.feature).toContain(`${interval / TICKS_PER_SECOND}秒ごとに、周り${radius}マスの敵のHPを${amount}回復`);

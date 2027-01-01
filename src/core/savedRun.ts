@@ -1,4 +1,4 @@
-import { CASTLE_MAX_HP, ENEMIES, MAX_MANA, type BattleStats, type EnemyKind, type Wave } from './battle';
+import { CASTLE_MAX_HP, ENEMIES, MAX_MANA, type BattleStats, type EnemyKind } from './battle';
 import {
   FACILITY_COST, MAX_LEVEL, NO_FACILITIES, isTower, upgradeSpent, type FacilityCounts, type FacilityKind, type TowerLevel,
 } from './facility';
@@ -8,6 +8,7 @@ import { findPath } from './path';
 import { SEED_LIMIT } from './random';
 import { BASE_STATS, REWARDS, upgradeLimit } from './rewards';
 import { findStage, type Stage } from './stages';
+import { WAVES } from './waves';
 
 /** 形を変えたら上げる。知らない版の記録は使わず、ステージの最初から始める。 */
 const VERSION = 1;
@@ -100,7 +101,7 @@ export function restoreRun(value: unknown): Run | null {
     check(isCount(saved.seed, SEED_LIMIT - 1));
     check(isCount(waveIndex, stage.waves.length - 1));
     checkHealth(castleHp, mana);
-    const won = saved.won && restoreWin(saved.won, stage.waves[waveIndex]!, stage);
+    const won = saved.won && restoreWin(saved.won, waveIndex, stage);
     // 最後のWaveの後に報酬はなく、2つ目のWaveからは必ず出撃した記録がある。
     check(!won || waveIndex < stage.waves.length - 1);
     check(saved.first ? true : saved.first === null && waveIndex === 0 && !won);
@@ -129,21 +130,32 @@ function checkHealth(castleHp: number, mana: number): void {
 }
 
 /** 撃破金はそのまま資金に加わるので、そのWaveの敵を倒して得られる額かを確かめる。 */
-function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, wave: Wave, stage: Stage): WonBattle {
+function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, waveIndex: number, stage: Stage): WonBattle {
   checkHealth(castleHp, mana);
   check(cast === undefined || typeof cast === 'boolean');
   check([kills, leaks, bounty].every((count) => isCount(count)));
   // 守り切ったなら、出てきた敵はすべて倒したか、温室に着いている。
   // v0.6.0までは回復する敵がいなかった。長い守りはその後に加えたので、当てはまらない。
   // v0.19.0までの長い守りでは、分かれる敵の代わりにウサギが出た。
+  // v0.23.0までは、3つ目からの庭のWave 1〜3も、広い庭と同じ敵だった。
   // それらの記録も、更新した後に続けられるようにする。
-  const kinds = wave.spawns.map(({ kind }) => kind);
-  const versions = [
-    kinds,
-    stage.id === 'long' ? kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind)) : kinds.filter((kind) => kind !== 'shaman'),
-  ];
+  const kinds = stage.waves[waveIndex]!.spawns.map(({ kind }) => kind);
+  const versions = [kinds];
+  if (stage.id === 'long') versions.push(kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind)));
+  else if (waveIndex >= 3) versions.push(kinds.filter((kind) => kind !== 'shaman'));
+  else if (stage.id !== 'small' && stage.id !== 'open') versions.push(...oldOpenings(stage, waveIndex));
   check(versions.some((version) => isPossible(version, kills, leaks, bounty)));
   return { castleHp, mana, kills, leaks, bounty, ...(cast !== undefined && { cast }) };
+}
+
+/** 前の版のWave 1〜3。Wave 3には、今のWave 4と同じように、庭によってカエルを2体加えるか、ウサギ4体をカモに替えていた。 */
+function oldOpenings(stage: Stage, waveIndex: number): readonly EnemyKind[][] {
+  const kinds = WAVES[waveIndex]!.spawns.map(({ kind }) => kind);
+  const guests = stage.waves[3]!.spawns.map(({ kind }) => kind).filter((kind) => kind === 'shaman' || kind === 'duck');
+  if (waveIndex < 2 || guests.length === 0) return [kinds];
+  // カモの庭は、初めからカモが出ていた。どの敵も5Gなので、どれと替えたかは問わない。
+  if (guests.includes('duck')) return [[...kinds.slice(guests.length), ...guests]];
+  return [kinds, [...kinds, ...guests]];
 }
 
 /** kinds の敵が出るWaveで、倒した数、温室に着いた数、撃破金の組み合わせがありうるか。 */

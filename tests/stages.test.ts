@@ -359,32 +359,97 @@ describe('後のステージの敵', () => {
   const summary = (id: StageId) => stageOf(id).waves.map(({ spawns }) => spawns.map(({ kind, hp, tick }) => ({ kind, hp, tick })));
   const isBoss = ({ kind }: { kind: keyof typeof ENEMIES }) => ENEMIES[kind].boss !== undefined;
 
-  it.each([['open', 100, 'boar', 5000, 0], ['rocks', 110, 'boar', 6000, 0], ['beds', 115, 'boar', 6000, 2], ['uturn', 125, 'boar', 8000, 2], ['center', 110, 'mole', 5000, 2],
-    ['lane', 110, 'boar', 8000, 2], ['sprout', [80, 85, 90, 100, 110], 'mole', 6000, 2]] as const)(
-    '%s：カエルを除くと数と順番は広い庭と同じで、ボス以外のHPは約%s%%、ボスは %s（HP %i）。Wave 3と4のカエルは%i体', (id, percent, boss, hp, frogs) => {
-      const all = summary(id);
-      expect(all.map((wave) => wave.filter(({ kind }) => kind === 'shaman').length)).toEqual([0, 0, frogs, frogs, 0]);
-      const waves = all.map((wave) => wave.filter(({ kind }) => kind !== 'shaman'));
-      expect(waves.map((wave) => wave.length)).toEqual(WAVES.map(({ spawns }) => spawns.length));
-      if (frogs === 0) expect(waves.map((wave) => wave.map(({ tick }) => tick))).toEqual(WAVES.map(({ spawns }) => spawns.map(({ tick }) => tick)));
-      waves.forEach((wave, w) => wave.forEach((spawn, n) => {
-        const base = WAVES[w]!.spawns[n]!;
-        const rate = typeof percent === 'number' ? percent : percent[w]!;
-        if (isBoss(spawn)) return expect([spawn.kind, spawn.hp, w]).toEqual([boss, hp, 4]);
-        expect(spawn.kind).toBe(base.kind);
-        expect(spawn.hp % 5).toBe(0);
-        expect(Math.abs(spawn.hp - (base.hp * rate) / 100)).toBeLessThanOrEqual(2.5);
-      }));
+  it.each([['rocks', 110, 110, 'boar', 6000, null], ['beds', 115, 115, 'boar', 6000, 'shaman'], ['uturn', 125, 125, 'boar', 8000, 'shaman'],
+    ['center', 110, 110, 'mole', 5000, 'shaman'], ['lane', 110, 110, 'boar', 8000, 'shaman'], ['sprout', 100, 110, 'mole', 6000, 'shaman'],
+    ['pond', 115, 110, 'boar', 7500, 'duck'], ['meadow', 125, 125, 'mole', 7500, 'duck']] as const)(
+    '%s：Wave 4と5は、広い庭の数と順番のまま。HPは約%i%%と%i%%、ボスは %s（HP %i）、加わる敵は %s', (id, fourth, fifth, boss, bossHp, guest) => {
+      const waves = summary(id);
+      expect([3, 4].map((w) => waves[w]!.filter(({ kind }) => kind === 'shaman').length)).toEqual([guest === 'shaman' ? 2 : 0, 0]);
+      expect([3, 4].map((w) => waves[w]!.filter(({ kind }) => kind === 'duck').length)).toEqual(guest === 'duck' ? [4, 4] : [0, 0]);
+      for (const [w, rate] of [[3, fourth], [4, fifth]] as const) {
+        const base = WAVES[w]!.spawns;
+        const wave = waves[w]!.filter(({ kind }) => kind !== 'shaman');
+        expect(wave).toHaveLength(base.length);
+        wave.forEach((spawn, n) => {
+          const original = base[n]!;
+          if (isBoss(spawn)) return expect([spawn.kind, spawn.hp]).toEqual([boss, bossHp]);
+          expect(spawn.kind === 'duck' ? 'goblin' : spawn.kind).toBe(original.kind);
+          expect(spawn.hp % 5).toBe(0);
+          expect(Math.abs(spawn.hp - (original.hp * (spawn.kind === 'duck' ? 0.6 : 1) * rate) / 100)).toBeLessThanOrEqual(2.5);
+        });
+        if (guest === 'duck') expect(wave.findIndex(({ kind }) => kind === 'duck')).toBe(wave.map(({ kind }) => kind).lastIndexOf('goblin') + 1);
+        // カモの後だけ45刻み空け、ほかの間隔は広い庭と同じ。
+        const gaps = (list: readonly { tick: number }[]) => list.slice(1).map(({ tick }, n) => tick - list[n]!.tick);
+        if (guest !== 'shaman') expect(gaps(waves[w]!)).toEqual(gaps(base).map((gap, n) => (waves[w]![n]!.kind === 'duck' ? 45 : gap)));
+      }
     });
 });
 
+describe('庭ごとの最初の3Wave', () => {
+  /** 出てくる順の種類と数。間を空けた所で分ける。 */
+  const line = (id: StageId, w: number) => {
+    const { spawns } = stageOf(id).waves[w]!;
+    return spawns.reduce<[string, number][]>((groups, { kind, tick }, n) => {
+      const last = groups.at(-1);
+      if (last?.[0] === kind && tick - spawns[n - 1]!.tick < 100) last[1]++;
+      else groups.push([kind, 1]);
+      return groups;
+    }, []);
+  };
+  const LATER = STAGES.filter(({ id }) => id !== 'small' && id !== 'open');
+
+  it('Wave 1と2は、どの2つの庭を比べても、種類か並びが違う', () => {
+    for (const w of [0, 1]) {
+      const lines = STAGES.map(({ id, waves }) => JSON.stringify([line(id, w), w === 0 && id === 'sprout' && waves[0]!.spawns[1]!.tick]));
+      expect(new Set(lines).size, `Wave ${w + 1}`).toBe(STAGES.length);
+    }
+  });
+
+  it('隣り合う庭のWave 1と2は、出る敵の種類が違う', () => {
+    const kinds = (stage: Stage, w: number) => [...new Set(stage.waves[w]!.spawns.map(({ kind }) => kind))].sort().join();
+    STAGES.slice(1).forEach((stage, n) => {
+      // 小さな庭と広い庭は、遊び方を覚える庭なので、どちらもウサギから始まる。
+      if (stage.id === 'open') return;
+      for (const w of [0, 1]) expect(kinds(stage, w), `${stage.id} Wave ${w + 1}`).not.toBe(kinds(STAGES[n]!, w));
+    });
+  });
+
+  it('倒して得られる資金は、広い庭と同じ。カエルを加えるWave 3だけ、2体分多い', () => {
+    const goldOf = ({ spawns }: Stage['waves'][number]) => spawns.reduce((sum, { kind }) => {
+      const { gold, brood } = ENEMIES[kind];
+      return sum + gold + (brood ? ENEMIES[brood.kind].gold * brood.count : 0);
+    }, 0);
+    for (const { id, waves } of LATER) {
+      const extra = ['rocks', 'pond', 'meadow'].includes(id) ? 0 : 10;
+      expect(waves.slice(0, 3).map(goldOf), id).toEqual([60, 90, 160 + extra]);
+    }
+  });
+
+  it('1Waveの種類は5つまでで、HPは5の倍数。1体のHPは、次のWaveで下がらない', () => {
+    for (const { id, waves } of LATER) {
+      const hpOf = (w: number) => new Map(waves[w]!.spawns.map(({ kind, hp }) => [kind, hp]));
+      waves.forEach(({ spawns }) => {
+        expect(new Set(spawns.map(({ kind }) => kind)).size).toBeLessThanOrEqual(5);
+        expect(spawns.every(({ hp }) => hp % 5 === 0)).toBe(true);
+      });
+      for (const w of [1, 2, 3]) for (const [kind, hp] of hpOf(w)) expect(hp, `${id} Wave ${w + 1} ${kind}`).toBeGreaterThanOrEqual(hpOf(w - 1).get(kind) ?? 0);
+    }
+  });
+
+  it.each(LATER.map(({ id }) => id as keyof typeof WINNING))('%s：最初の資金だけで、Wave 1を1体も通さずに守れる', (id) => {
+    const session = start(stageOf(id));
+    rebuild(session, WINNING[id][0]!);
+    fight(session);
+    expect([session.phase, session.castleHp]).toEqual(['reward', 20]);
+  });
+});
+
 describe('カエルの並び', () => {
-  it('Wave 3と4で、ウサギの列の真ん中と最後に付く。HPは庭の割合に合わせる', () => {
-    const wave = (id: StageId, w: number) => stageOf(id).waves[w]!.spawns.filter(({ kind }) => kind === 'goblin' || kind === 'shaman');
-    expect(wave('beds', 2).map(({ kind }) => (kind === 'shaman' ? 'F' : '-')).join('')).toBe('-----F-----F');
-    expect(wave('beds', 3).map(({ kind }) => (kind === 'shaman' ? 'F' : '-')).join('')).toBe('------F------F');
-    const hp = (id: StageId, w: number) => wave(id, w).find(({ kind }) => kind === 'shaman')!.hp;
-    expect((['beds', 'uturn', 'center', 'lane', 'sprout'] as const).map((id) => [hp(id, 2), hp(id, 3)])).toEqual([[105, 160], [115, 175], [100, 155], [100, 155], [80, 140]]);
+  it('Wave 4で、ウサギの列の真ん中と最後に付く。HPは庭の割合に合わせる', () => {
+    const wave = (id: StageId) => stageOf(id).waves[3]!.spawns.filter(({ kind }) => kind === 'goblin' || kind === 'shaman');
+    expect(wave('beds').map(({ kind }) => (kind === 'shaman' ? 'F' : '-')).join('')).toBe('------F------F');
+    const hp = (id: StageId) => wave(id).find(({ kind }) => kind === 'shaman')!.hp;
+    expect((['beds', 'uturn', 'center', 'lane', 'sprout'] as const).map(hp)).toEqual([160, 175, 155, 155, 140]);
   });
 });
 
@@ -488,29 +553,6 @@ describe('水鳥の池とお花畑', () => {
       expect(applyAction(game, { type: 'build', facility: 'wall', cell })).toEqual({ ok: false, reason: 'bed' });
     }
   });
-
-  it.each([['pond', [130, 130, 120, 115, 110], 'boar', 7500], ['meadow', [110, 120, 125, 125, 125], 'mole', 7500]] as const)(
-    '%s：Wave 3〜5のウサギの後ろ4体がカモに替わる。数、HPの割合、ボスは決めたとおりで、カエルは出ない', (id, percents, boss, bossHp) => {
-      stageOf(id).waves.forEach(({ spawns }, w) => {
-        const base = WAVES[w]!.spawns;
-        expect(spawns).toHaveLength(base.length);
-        const ducks = spawns.filter(({ kind }) => kind === 'duck');
-        expect(ducks).toHaveLength(w >= 2 ? 4 : 0);
-        expect(new Set(spawns.map(({ kind }) => kind)).size).toBeLessThanOrEqual(5);
-        spawns.forEach(({ kind, hp }, n) => {
-          const original = base[n]!;
-          if (ENEMIES[kind].boss) return expect([kind, hp]).toEqual([boss, bossHp]);
-          expect(kind === 'duck' ? 'goblin' : kind).toBe(original.kind);
-          expect(hp % 5).toBe(0);
-          expect(Math.abs(hp - (original.hp * (kind === 'duck' ? 0.6 : 1) * percents[w]!) / 100)).toBeLessThanOrEqual(2.5);
-        });
-        const [lastRabbit, firstDuck] = [spawns.map(({ kind }) => kind).lastIndexOf('goblin'), spawns.findIndex(({ kind }) => kind === 'duck')];
-        if (ducks.length > 0) expect(firstDuck).toBe(lastRabbit + 1);
-        // カモの後だけ45刻み空け、ほかの間隔は広い庭と同じ。
-        const gaps = (list: typeof spawns) => list.slice(1).map(({ tick }, n) => tick - list[n]!.tick);
-        expect(gaps(spawns)).toEqual(gaps(base).map((gap, n) => (spawns[n]!.kind === 'duck' ? 45 : gap)));
-      });
-    });
 });
 
 describe('ステージの進み方', () => {
