@@ -579,6 +579,11 @@ describe('ボス（ハクチョウ）', () => {
     expect(stepBattle(state).enemies[1]!.progress - young[0]!.progress).toBe(ENEMIES.cygnet.speed);
   });
 
+  it('入口のすぐ近くでは、子が重ならないように前へずらす', () => {
+    const [, ...young] = stepBattle(scene(700, { progress: 0 })).enemies;
+    expect(young.map(({ progress }) => progress)).toEqual([2, 1, 0].map((n) => n * call!.gap));
+  });
+
   it('凍結、減速、押し戻しは子に引き継がない。倒れたときは呼ばない', () => {
     const [, first] = stepBattle(scene(700, { frozenUntil: 500, chilledUntil: 500, pushes: 2 })).enemies;
     expect(Object.keys(first!).sort()).toEqual(['hp', 'id', 'progress']);
