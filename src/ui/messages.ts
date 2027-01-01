@@ -167,7 +167,7 @@ export function describeReward(
     const now = stats[reward.stat];
     const show = (value: number) => {
       if (reward.stat === 'frostDuration') return `${value / TICKS_PER_SECOND}秒`;
-      return reward.stat === 'meteorDamage' ? `${value}＋HPの${meteorPercent(value)}%` : String(value);
+      return reward.stat === 'meteorDamage' ? `${value}と最大HPの${meteorPercent(value)}%、ボスは${meteorPercent(value, true)}%` : String(value);
     };
     return {
       name: `${STAT_NAME[reward.stat]}アップ`,
@@ -195,7 +195,7 @@ export function rewardTag(
     // 割合まで並べると値札からはみ出すので、下の小さい字に分ける。
     const now = session.stats.meteorDamage;
     const next = now + reward.amount;
-    return { name: STAT_NAME[reward.stat], value: `${now} → ${next}`, note: `敵の最大HPの${meteorPercent(now)}→${meteorPercent(next)}%も加える` };
+    return { name: STAT_NAME[reward.stat], value: `${now} → ${next}`, note: `最大${upgradeLimit(reward)}。HPの${meteorPercent(now)}→${meteorPercent(next)}%も（ボス${meteorPercent(now, true)}→${meteorPercent(next, true)}%）` };
   }
   const [value, limit] = effect.split('（');
   return { name: STAT_NAME[reward.stat], value: value!, note: limit!.replace('）', '') };

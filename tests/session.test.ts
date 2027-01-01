@@ -388,11 +388,12 @@ describe('報酬3択（M4）', () => {
   it('強化の札に、今の値、受け取った後の値、上限を書く', () => {
     const now = { stats: BASE_STATS, castleHp: 20 };
     expect(describeReward('cannon-damage', now)).toEqual({ name: 'かぼちゃ砲の攻撃力アップ', effect: '18 → 23（最大33）' });
-    expect(describeReward('meteor-damage', now)).toEqual({ name: 'スイカの威力アップ', effect: '30＋HPの15% → 60＋HPの20%（最大90＋HPの25%）' });
+    expect(describeReward('meteor-damage', now)).toEqual({ name: 'スイカの威力アップ', effect: '30と最大HPの15%、ボスは3% → 60と最大HPの20%、ボスは4%（最大90と最大HPの25%、ボスは5%）' });
     expect(describeReward('frost-duration', now)).toEqual({ name: '霧吹きの効果時間アップ', effect: '2秒 → 3秒（最大4秒）' });
     expect(describeReward('archer-range', now).effect).toBe('2.5 → 3（最大3.5）');
     expect(rewardTag('archer-range', now)).toEqual({ name: 'どんぐり小屋の射程', value: '2.5 → 3', note: '最大3.5' });
-    expect(rewardTag('meteor-damage', now)).toEqual({ name: 'スイカの威力', value: '30 → 60', note: '敵の最大HPの15→20%も加える' });
+    expect(rewardTag('meteor-damage', now)).toEqual({ name: 'スイカの威力', value: '30 → 60', note: '最大90。HPの15→20%も（ボス3→4%）' });
+    expect(rewardTag('meteor-damage', { ...now, stats: { ...BASE_STATS, meteorDamage: 60 } })).toMatchObject({ value: '60 → 90', note: '最大90。HPの20→25%も（ボス4→5%）' });
     expect(rewardTag('wall', now)).toEqual({ name: '生け垣', value: '×15', note: '資金を使わずに置ける' });
     expect(rewardTag('castle-repair', { stats: now.stats, castleHp: 12 })).toEqual({ name: '温室の修理', value: '12 → 17', note: '温室のHP' });
   });
