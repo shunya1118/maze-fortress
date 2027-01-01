@@ -3,7 +3,8 @@ import type { Perk } from './perk';
 /** 報酬の手持ちだけを置ける壁。 */
 export const SPECIAL_WALLS = ['thorn', 'ice', 'magic'] as const;
 export type SpecialWall = (typeof SPECIAL_WALLS)[number];
-export const TOWERS = ['archer', 'cannon', 'frost'] as const;
+/** 敵を攻撃し、資金で強化できる施設。豆の垣は、見た目は垣だが、安くて弱い塔として扱う。 */
+export const TOWERS = ['pea', 'archer', 'cannon', 'frost'] as const;
 export type TowerKind = (typeof TOWERS)[number];
 export type FacilityKind = 'wall' | TowerKind | SpecialWall;
 
@@ -13,6 +14,7 @@ export type Facilities = ReadonlyMap<number, FacilityKind>;
 /** 1つ分の、特徴のない庭での価格。null は資金では買えず、報酬の手持ちだけを置ける。 */
 export const FACILITY_COST: Readonly<Record<FacilityKind, number | null>> = {
   wall: 5,
+  pea: 10,
   archer: 30,
   cannon: 60,
   frost: 50,
@@ -37,6 +39,7 @@ export const NO_LEVELS: Levels = new Map();
 
 /** 次の段階にする、特徴のない庭での価格。段階1から2、2から3の順。新しく建てるより割高にし、空きがあるうちは広げる方を得にする。 */
 export const UPGRADE_COST: Readonly<Record<TowerKind, readonly [number, number]>> = {
+  pea: [15, 30],
   archer: [60, 120],
   cannon: [90, 180],
   frost: [70, 140],
@@ -59,10 +62,16 @@ export function upgradeSpent(kind: TowerKind, level: TowerLevel, perk?: Perk): n
 
 export type FacilityCounts = Readonly<Record<FacilityKind, number>>;
 
-export const NO_FACILITIES: FacilityCounts = { wall: 0, archer: 0, cannon: 0, frost: 0, thorn: 0, ice: 0, magic: 0 };
+export const NO_FACILITIES: FacilityCounts = { wall: 0, pea: 0, archer: 0, cannon: 0, frost: 0, thorn: 0, ice: 0, magic: 0 };
 
 export function addCount(counts: FacilityCounts, kind: FacilityKind, amount: number): FacilityCounts {
   return { ...counts, [kind]: counts[kind] + amount };
+}
+
+/** 置いてある current の上から、facility へ直接建て替えられるか。安い垣だけに限り、ほかの塔や特殊壁を誤って失わないようにする。 */
+export function canRebuild(current: FacilityKind, facility: FacilityKind): boolean {
+  if (current === 'wall') return facility !== 'wall';
+  return current === 'pea' && facility !== 'wall' && facility !== 'pea';
 }
 
 export function isSpecialWall(kind: string): kind is SpecialWall {

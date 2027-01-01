@@ -1,7 +1,7 @@
 import type { EffectName } from './effects';
 
 /** 敵と塔の数だけ増える音。ほかの音は、混み合っていても必ず鳴らす。 */
-const CROWD: ReadonlySet<EffectName> = new Set(['archer', 'cannon', 'frost', 'kill']);
+const CROWD: ReadonlySet<EffectName> = new Set(['pea', 'archer', 'cannon', 'frost', 'kill']);
 /** 増える音を同時に鳴らす数の上限。 */
 export const MAX_CROWD = 8;
 /** 同じ音を続けて鳴らすときに、最低でも空ける時間。単位は秒。 */

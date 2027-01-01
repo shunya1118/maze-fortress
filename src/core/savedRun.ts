@@ -221,9 +221,11 @@ function restoreStats({
 }
 
 function restoreCounts(saved: FacilityCounts): FacilityCounts {
+  // v0.26.0までの記録には、豆の垣の数がない。
+  const counts: FacilityCounts = { ...NO_FACILITIES, ...saved, pea: saved.pea ?? 0 };
   const kinds = Object.keys(NO_FACILITIES) as FacilityKind[];
-  check(kinds.every((kind) => isCount(saved[kind])));
-  return Object.fromEntries(kinds.map((kind) => [kind, saved[kind]])) as FacilityCounts;
+  check(kinds.every((kind) => isCount(counts[kind])));
+  return Object.fromEntries(kinds.map((kind) => [kind, counts[kind]])) as FacilityCounts;
 }
 
 function restoreSnapshot(field: Field, { facilities, levels = [], gold, stock, bought }: SavedSnapshot): Snapshot {

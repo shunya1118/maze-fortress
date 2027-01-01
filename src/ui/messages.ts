@@ -19,7 +19,7 @@ export interface Message {
 }
 
 export const FACILITY_NAME: Readonly<Record<FacilityKind, string>> = {
-  wall: '生け垣', archer: 'どんぐり小屋', cannon: 'かぼちゃ砲', frost: '霧吹きの塔', thorn: 'バラの垣', ice: 'ミントの垣', magic: '月見草の垣',
+  wall: '生け垣', pea: '豆の垣', archer: 'どんぐり小屋', cannon: 'かぼちゃ砲', frost: '霧吹きの塔', thorn: 'バラの垣', ice: 'ミントの垣', magic: '月見草の垣',
 };
 
 /** 盤面の上や、案内の続きに短く出す理由。載っていないものは、下部の文だけで伝える。 */
@@ -58,7 +58,7 @@ export function rejectMessage(reason: RejectReason, action?: Action, state?: Gam
     case 'empty':
       return 'ここには撤去する施設がありません';
     case 'not-tower':
-      return '強化できるのは塔だけです';
+      return '強化できるのは塔と豆の垣だけです';
     case 'max-level':
       return `この塔は最大のLv${MAX_LEVEL}です`;
     case 'insufficient-gold':
@@ -110,6 +110,7 @@ export function priceLabel(state: GameState, facility: FacilityKind): string {
 /** 選んだ施設の特徴。1行に収まる長さにする。 */
 const TOOL_NOTE: Readonly<Record<FacilityKind, string>> = {
   wall: 'タップかなぞって置く',
+  pea: '近くの1体を弱く攻撃',
   archer: '1体を素早く攻撃',
   cannon: '周りも攻撃、間隔は長い',
   frost: '周りの敵を遅くする',
@@ -139,6 +140,7 @@ const STAT_NAME: Readonly<Record<keyof BattleStats, string>> = {
 
 const SUPPLY_EFFECT: Readonly<Record<FacilityKind, string>> = {
   wall: '資金を使わずに置ける',
+  pea: '資金を使わずに置ける',
   archer: '資金を使わずに置ける',
   cannon: '資金を使わずに置ける',
   frost: '資金を使わずに置ける',
@@ -400,7 +402,8 @@ function describeSuccess(session: GameSession, event: SessionEvent): string {
   if (action.type === 'upgrade') return describeUpgrade(session, action.cell);
   if (action.type === 'build') {
     const name = FACILITY_NAME[action.facility];
-    return before.facilities.has(cellIndex(action.cell)) ? `生け垣を${name}に建て替え：${change}` : `${name}を建設：${change}`;
+    const current = before.facilities.get(cellIndex(action.cell));
+    return current ? `${FACILITY_NAME[current]}を${name}に建て替え：${change}` : `${name}を建設：${change}`;
   }
   const removed = before.facilities.get(cellIndex(action.cell));
   return `${removed ? FACILITY_NAME[removed] : '施設'}を撤去：${change}`;
@@ -444,6 +447,6 @@ function describeLine({ action, before, after, result }: Extract<SessionEvent, {
   const rest = reasons[0] ? `。${reasons.filter((r) => r === reasons[0]).length}マスは${reasons[0]}` : '';
   if (action.type === 'upgrade-line') return `${count}基を強化（${formatDelta(after.gold - before.gold)}G）${rest}`;
   const what = action.type === 'build-line'
-    ? `${FACILITY_NAME[action.facility]}を${count}${isTower(action.facility) ? '基' : '個'}建設` : `${count}マスを撤去`;
+    ? `${FACILITY_NAME[action.facility]}を${count}${isTower(action.facility) && action.facility !== 'pea' ? '基' : '個'}建設` : `${count}マスを撤去`;
   return `${what}（${formatDelta(after.stepDelta ?? 0)}歩）${rest}`;
 }

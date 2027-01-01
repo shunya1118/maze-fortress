@@ -10,7 +10,7 @@ import { currentMessage, describeEvent } from '../src/ui/messages';
 import { at, mustApply } from './helpers';
 
 const CELLS: Readonly<Record<FacilityKind, Cell>> = {
-  wall: at(0, 5), archer: at(2, 5), cannon: at(6, 5), frost: at(2, 8), thorn: at(6, 8), ice: at(2, 11), magic: at(6, 11),
+  wall: at(0, 5), pea: at(0, 8), archer: at(2, 5), cannon: at(6, 5), frost: at(2, 8), thorn: at(6, 8), ice: at(2, 11), magic: at(6, 11),
 };
 
 function allFacilities(): GameState {
@@ -37,7 +37,7 @@ describe('防衛中に施設の範囲を見る', () => {
   it('届く範囲は、報酬の強化を含めた今の値になる', () => {
     const stats = { ...BASE_STATS, archerRange: 3.5 };
     const ranges = (Object.keys(CELLS) as FacilityKind[]).map((kind) => [kind, effectRange(kind, stats)]);
-    expect(Object.fromEntries(ranges)).toEqual({ wall: null, archer: 3.5, cannon: 2.5, frost: 2.5, thorn: 1.25, ice: 1.25, magic: null });
+    expect(Object.fromEntries(ranges)).toEqual({ wall: null, pea: 1.5, archer: 3.5, cannon: 2.5, frost: 2.5, thorn: 1.25, ice: 1.25, magic: null });
   });
 
   it('押した施設の名前、段階、強さ、範囲を案内に出し、戦闘が進んでも残す', () => {

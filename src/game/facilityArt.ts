@@ -26,6 +26,22 @@ const LEAF: HedgeStyle = {
 };
 const HEDGE: Readonly<Record<FacilityKind, HedgeStyle>> = {
   wall: LEAF, archer: LEAF, cannon: LEAF, frost: LEAF,
+  // 黄緑の葉に、豆の見える大きなさやと、巻いたつる。
+  pea: {
+    back: '#6f8f2a', front: '#b9d45c', spiky: false,
+    decorate: (pen) => {
+      pen.line('M30 -30 C44 -34 44 -16 34 -18 C28 -20 32 -28 37 -25', '#4f7023', 4);
+      pen.at(0, 12, () => {
+        pen.path('M-42 0 C-26 -23 26 -23 42 0 C26 21 -26 21 -42 0Z', '#4f7023');
+        pen.path('M-35 0 C-22 -15 22 -15 35 0 C22 13 -22 13 -35 0Z', '#2f4a16');
+        for (const x of [-20, 0, 20]) {
+          pen.ellipse(x, -1, 10.5, 11, '#a6d63f');
+          pen.ellipse(x - 3, -5, 3.4, 3, '#eef9c4');
+        }
+        pen.line('M-42 0 L-50 -7', '#4f7023', 5);
+      }, { turn: -0.16 });
+    },
+  },
   // 棘が突き出し、バラが咲く。
   thorn: {
     back: '#6e2440', front: '#3c6b4a', spiky: true,

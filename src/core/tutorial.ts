@@ -1,5 +1,4 @@
 import { INITIAL_MANA, MAX_MANA, SPELLS, isBurrowed, isWithin, positionOnPath, type BattleState } from './battle';
-import { isTower } from './facility';
 import { applyAction, createGame, type Action, type GameState } from './game';
 import type { Cell } from './grid';
 import { stepCount } from './path';
@@ -61,7 +60,7 @@ function buildGuide({ state, tool }: GameSession): Guide {
       if (lengthens(state, { type: 'build-line', facility: 'wall', cells })) return place(step, 'wall', cells);
     }
   }
-  const built = [...state.facilities.values()].filter(isTower).length;
+  const built = [...state.facilities.values()].filter((kind) => kind === 'archer').length;
   // 資金が足りるかはマスで変わる（生け垣の建て替えなら、その分が返る）ので、示すマスごとに確かめる。
   const open = TOWERS.filter((cell) => applyAction(state, { type: 'build', facility: 'archer', cell }).ok);
   if (built < TOWERS.length && open.length > 0) return place('tower', 'archer', open);

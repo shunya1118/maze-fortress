@@ -1,5 +1,5 @@
 import {
-  NO_FACILITIES, NO_LEVELS, addCount, facilityCost, isTower, nextUpgradeCost, upgradeSpent,
+  NO_FACILITIES, NO_LEVELS, addCount, canRebuild, facilityCost, isTower, nextUpgradeCost, upgradeSpent,
   type Facilities, type FacilityCounts, type FacilityKind, type Levels, type TowerLevel,
 } from './facility';
 import { OPEN_FIELD, cellIndex, isInside, sameCell, type Cell, type Field } from './grid';
@@ -107,14 +107,14 @@ export function applyAction(state: GameState, action: Action): ActionResult {
 
 /**
  * 資金か手持ちで、1つでも置けるか。封鎖など、マスごとの条件は見ない。
- * 石壁を建て替えるときは石壁の分が先に返るので、それも数える。
+ * 石壁や豆の垣を建て替えるときはその分が先に返るので、最も多く返るもので数える。
  */
 export function canAfford(state: GameState, facility: FacilityKind): boolean {
   if (state.stock[facility] > 0) return true;
   const cost = facilityCost(facility, state.field.perk);
   if (cost === null) return false;
-  const rebuilding = facility !== 'wall' && [...state.facilities.values()].includes('wall');
-  return (rebuilding ? refund(state, 'wall') : state).gold >= cost;
+  const golds = [...state.facilities].flatMap(([index, kind]) => (canRebuild(kind, facility) ? [refund(state, index, kind).gold] : []));
+  return Math.max(state.gold, ...golds) >= cost;
 }
 
 /** 盤面の塔を次の段階にする価格のうち、最も安いもの。強化できる塔がなければ null。 */
@@ -129,11 +129,10 @@ function build(state: GameState, facility: FacilityKind, cell: Cell): ActionResu
   if (reason) return reject(reason);
   if (state.field.beds.has(cellIndex(cell))) return reject('bed');
   const current = state.facilities.get(cellIndex(cell));
-  // 石壁だけは、塔や特殊壁へ直接建て替えられる。塔を誤って失わないように、ほかは撤去してから置く。
-  if (current && (current !== 'wall' || facility === 'wall')) return reject('occupied');
+  // 石壁と豆の垣だけは、塔や特殊壁へ直接建て替えられる。ほかは撤去してから置く。
+  if (current && !canRebuild(current, facility)) return reject('occupied');
   const facilities = new Map(state.facilities).set(cellIndex(cell), facility);
-  const { levels } = state;
-  const { gold, stock, bought } = current ? refund(state, current) : state;
+  const { gold, stock, bought, levels } = current ? refund(state, cellIndex(cell), current) : state;
   if (stock[facility] > 0) {
     return commit(state, { facilities, levels, gold, bought, stock: addCount(stock, facility, -1) });
   }
@@ -151,12 +150,7 @@ function remove(state: GameState, cell: Cell): ActionResult {
 
   const facilities = new Map(state.facilities);
   facilities.delete(cellIndex(cell));
-  const levels = new Map(state.levels);
-  levels.delete(cellIndex(cell));
-  const { gold, stock, bought } = refund(state, facility);
-  // 強化はいつも資金で払うので、使った分だけを資金で返す。
-  const spent = isTower(facility) ? upgradeSpent(facility, state.levels.get(cellIndex(cell)) ?? 1, state.field.perk) : 0;
-  return commit(state, { facilities, levels, gold: gold + spent, stock, bought });
+  return commit(state, { facilities, ...refund(state, cellIndex(cell), facility) });
 }
 
 function upgrade(state: GameState, cell: Cell): ActionResult {
@@ -174,12 +168,17 @@ function upgrade(state: GameState, cell: Cell): ActionResult {
   return commit(state, { facilities, levels, gold: gold - cost, stock, bought });
 }
 
-/** 出撃前の組み替えを試しやすいように、買った分は全額、もらった分は手持ちに返す。 */
-function refund({ gold, stock, bought, field }: GameState, facility: FacilityKind): Pick<Snapshot, 'gold' | 'stock' | 'bought'> {
+/** 出撃前の組み替えを試しやすいように、買った分は全額、もらった分は手持ちに返す。強化はいつも資金で払うので、使った分を資金で返す。 */
+function refund(
+  { gold, stock, bought, levels, field }: GameState, index: number, facility: FacilityKind,
+): Pick<Snapshot, 'gold' | 'stock' | 'bought' | 'levels'> {
+  const spent = isTower(facility) ? upgradeSpent(facility, levels.get(index) ?? 1, field.perk) : 0;
+  const left = new Map(levels);
+  left.delete(index);
   const cost = facilityCost(facility, field.perk);
   return cost !== null && bought[facility] > 0
-    ? { gold: gold + cost, stock, bought: addCount(bought, facility, -1) }
-    : { gold, bought, stock: addCount(stock, facility, 1) };
+    ? { gold: gold + spent + cost, levels: left, stock, bought: addCount(bought, facility, -1) }
+    : { gold: gold + spent, levels: left, bought, stock: addCount(stock, facility, 1) };
 }
 
 /** 直す必要のある理由を先に並べる。1つも操作できなかったときに、どれを伝えるかを決める。 */
