@@ -173,11 +173,21 @@ function restoreDeeds({ cast, upgraded, leaked }: Deeds): Deeds {
   return { cast, upgraded, leaked };
 }
 
+/** v0.22.0までは、かぼちゃ砲の攻撃力が10から始まり、強化1回で3ずつ増えた。今の値とは重ならないので、値だけで見分けられる。 */
+const OLD_CANNON: readonly unknown[] = [10, 13, 16, 19];
+
+/** 前の版の値なら、同じ回数だけ強化した今の値にする。 */
+function renewCannon(saved: number): number {
+  const upgrades = OLD_CANNON.indexOf(saved);
+  const reward = REWARDS['cannon-damage'];
+  return upgrades < 0 || reward.type !== 'upgrade' ? saved : BASE_STATS.cannonDamage + reward.amount * upgrades;
+}
+
 /** v0.8.0までの記録には、かぼちゃ砲と霧吹きの塔の強化がない。そのときは最初の値にする。 */
 function restoreStats({
   archerDamage, archerRange, cannonDamage = BASE_STATS.cannonDamage, frostDuration = BASE_STATS.frostDuration, meteorDamage,
 }: BattleStats): BattleStats {
-  const stats = { archerDamage, archerRange, cannonDamage, frostDuration, meteorDamage };
+  const stats = { archerDamage, archerRange, cannonDamage: renewCannon(cannonDamage), frostDuration, meteorDamage };
   check((Object.keys(BASE_STATS) as (keyof BattleStats)[]).every((key) => Number.isFinite(stats[key]) && stats[key] >= BASE_STATS[key]));
   // 前からある強化は、上限がなかった版の値もあるので、上限を確かめない。
   for (const id of ['cannon-damage', 'frost-duration'] as const) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, TORNADO, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castSpell, createBattle, isBurrowed, isCharging, isChilled, positionOnPath, remainingEnemies, spawnOf, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type SpellKind, type Wave,
+  castSpell, createBattle, isBurrowed, isCharging, isChilled, positionOnPath, remainingEnemies, spawnOf, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type EnemyKind, type SpellKind, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -157,6 +157,9 @@ describe('弓塔の攻撃', () => {
   });
 });
 
+/** 強化していないメテオが、最初のHPが HP の敵に与えるダメージ。30と、HPの15%。 */
+const CRUSH = METEOR.damage + Math.round(HP * 0.15);
+
 describe('メテオ', () => {
   const enemy = (id: number, cells: number, hp: number = HP) => ({ id, hp, progress: cells * UNITS_PER_CELL });
   const ready = (enemies: BattleState['enemies'], mana: number = METEOR.cost): BattleState => ({
@@ -172,10 +175,10 @@ describe('メテオ', () => {
     const casted = cast(ready([enemy(0, 5)]), at(4, 5));
     expect([casted.mana, casted.enemies[0]?.hp]).toEqual([0, HP]);
     const hit = stepBattle(casted);
-    expect(hit.enemies[0]?.hp).toBe(HP - METEOR.damage);
+    expect(hit.enemies[0]?.hp).toBe(HP - CRUSH);
     expect(hit.blasts).toEqual([{ kind: 'meteor', cell: at(4, 5) }]);
     const after = stepBattle(hit);
-    expect(after.enemies[0]?.hp).toBe(HP - METEOR.damage);
+    expect(after.enemies[0]?.hp).toBe(HP - CRUSH);
     expect(after.blasts).toEqual([]);
   });
 
@@ -183,7 +186,23 @@ describe('メテオ', () => {
     // 次の刻みで1.5マス手前、中心、1.5マスより先に来る3体。
     const step = GOBLIN.speed / UNITS_PER_CELL;
     const state = cast(ready([enemy(0, 6.6), enemy(1, 5), enemy(2, 3.5 - step)]), at(4, 5));
-    expect(stepBattle(state).enemies.map(({ hp }) => hp)).toEqual([HP, HP - 30, HP - 30]);
+    expect(stepBattle(state).enemies.map(({ hp }) => hp)).toEqual([HP, HP - CRUSH, HP - CRUSH]);
+  });
+
+  it('最大HPの割合を足すので、硬い敵ほど多く減る。ボスの割合は小さく、強化すると増える。減った後のHPでは変わらない', () => {
+    const wave = createWave({ kind: 'orc', count: 2, hp: 1000, interval: 30 }, { kind: 'boar', count: 1, hp: 10_000, interval: 120 });
+    const lost = (meteorDamage: number) => {
+      const battle = createBattle(new Map(), createGame().path, {
+        stats: { ...BASE_STATS, meteorDamage }, field: OPEN_FIELD, wave, castleHp: CASTLE_MAX_HP, mana: METEOR.cost,
+      });
+      const before = [enemy(0, 5, 1000), enemy(1, 5, 600), enemy(2, 5, 10_000)];
+      return stepBattle(cast({ ...battle, spawned: 3, tick: 500, enemies: before }, at(4, 5))).enemies.map(({ hp }, n) => before[n]!.hp - hp);
+    };
+    expect(lost(30)).toEqual([180, 180, 330]);
+    expect(lost(60)).toEqual([260, 260, 460]);
+    expect(lost(90)).toEqual([340, 340, 590]);
+    // 上限がなかった版の記録でも、割合は2回分まで。
+    expect(lost(150)).toEqual([400, 400, 650]);
   });
 
   it('倒した敵は撃破に1回だけ数え、塔の標的にはならない', () => {
@@ -298,7 +317,7 @@ describe('ブリザード', () => {
     const a = stepBattle(cast(cast(state, at(4, 5)), at(4, 5), 'meteor'));
     const b = stepBattle(cast(cast(state, at(4, 5), 'meteor'), at(4, 5)));
     expect(a.enemies).toEqual(b.enemies);
-    expect(a).toMatchObject({ kills: 1, enemies: [{ id: 0, hp: HP - METEOR.damage - ARCHER.damage, frozenUntil: 181 }] });
+    expect(a).toMatchObject({ kills: 1, enemies: [{ id: 0, hp: HP - CRUSH - ARCHER.damage, frozenUntil: 181 }] });
   });
 
   it('MP不足、盤外、決着後は拒否する', () => {
@@ -368,7 +387,7 @@ describe('トルネード', () => {
     const state = ready([enemy(0, 10)]);
     const hpAfter = (first: SpellKind, second: SpellKind) =>
       stepBattle(cast(cast(state, at(4, 10), first), at(4, 10), second)).enemies[0]!.hp;
-    expect(hpAfter('meteor', 'tornado')).toBe(HP - METEOR.damage);
+    expect(hpAfter('meteor', 'tornado')).toBe(HP - CRUSH);
     // 先に押し戻すと、メテオの範囲から外れる。
     expect(hpAfter('tornado', 'meteor')).toBe(HP);
   });
@@ -511,7 +530,7 @@ describe('ボス（モグラ）', () => {
     }
     expect([ages[0], ages.at(-1)]).toEqual([walk + 90, walk + dig - 1]);
     const frozen = mole(5, { frozenUntil: SPAWN + walk + 50 });
-    expect(cast(ready([frozen], walk), 'meteor', at(4, 5)).enemies[0]!.hp).toBe(970);
+    expect(cast(ready([frozen], walk), 'meteor', at(4, 5)).enemies[0]!.hp).toBe(940);
   });
 
   it('潜るまでの残りは、凍結が解けるのを待つ時間も含む。解けたときに歩く時間なら、次に潜るまでを数える（P2-1）', () => {
@@ -627,20 +646,19 @@ describe('回復する敵（カエル）', () => {
     expect(heals(100)).toEqual([]);
   });
 
-  it('説明のとおり、同じ資金なら、どんぐり小屋の方がかぼちゃ砲より回復に強い', () => {
-    const mob = createWave(
-      { kind: 'goblin', count: 6, hp: 150, interval: 18 }, { kind: 'shaman', count: 1, hp: 120, interval: 18 },
-    );
+  it.each([['archer', 8, 70], ['cannon', 4, 130]] as const)('説明のとおり、%sを1か所に集めると、散らしたときに通す群れを、回復されても守り切れる', (kind, count, hp) => {
+    const { spawns } = createWave({ kind: 'goblin', count: 6, hp, interval: 18 }, { kind: 'shaman', count: 2, hp, interval: 18 });
     // 直線の道の両側に、240Gずつ並べる。
-    const leaks = (kind: 'archer' | 'cannon', healing: boolean) => {
-      const sides = [6, 7, 8, 9].flatMap((y) => [at(3, y), at(5, y)]).slice(0, kind === 'archer' ? 8 : 4);
-      const spawns = healing ? mob.spawns : mob.spawns.filter((spawn) => spawn.kind !== 'shaman');
-      return run(createBattle(new Map(sides.map((cell) => [cellIndex(cell), kind])), createGame().path, {
+    const leaks = (rows: readonly number[]) => {
+      const cells = rows.flatMap((y) => [at(3, y), at(5, y)]);
+      expect(cells).toHaveLength(count);
+      return run(createBattle(new Map(cells.map((cell) => [cellIndex(cell), kind])), createGame().path, {
         stats: BASE_STATS, field: OPEN_FIELD, wave: { spawns }, castleHp: CASTLE_MAX_HP, mana: 0,
       })).leaks;
     };
-    const table = { archer: [leaks('archer', false), leaks('archer', true)], cannon: [leaks('cannon', false), leaks('cannon', true)] };
-    expect(table.archer[1]! - table.archer[0]!, JSON.stringify(table)).toBeLessThan(table.cannon[1]! - table.cannon[0]!);
+    const [together, apart] = kind === 'archer' ? [[6, 7, 8, 9], [1, 5, 9, 13]] : [[7, 8], [3, 11]];
+    expect(leaks(together)).toBe(0);
+    expect(leaks(apart)).toBeGreaterThan(0);
   });
 });
 
@@ -872,6 +890,24 @@ describe('砲塔', () => {
     expect(next.shots).toMatchObject([{ kind: 'cannon', from: at(5, 6) }]);
   });
 
+  it('同じ資金なら、群れにはかぼちゃ砲、硬い1体とボスにはどんぐり小屋が、はっきり強い', () => {
+    /** 240Gずつ道の両側に並べて、1体も通さない最大のHP。 */
+    const limit = (kind: 'archer' | 'cannon', enemy: EnemyKind, count: number, interval: number) => {
+      const cells = [6, 7, 8, 9].flatMap((y) => [at(3, y), at(5, y)]).slice(0, kind === 'archer' ? 8 : 4);
+      const holds = (hp: number) => run(createBattle(new Map(cells.map((cell) => [cellIndex(cell), kind])), createGame().path, {
+        stats: BASE_STATS, field: OPEN_FIELD, wave: createWave({ kind: enemy, count, hp, interval }), castleHp: CASTLE_MAX_HP, mana: 0,
+      })).leaks === 0;
+      let [low, high] = [1, 4000];
+      while (high - low > 1) { const hp = Math.floor((low + high) / 2); if (holds(hp)) low = hp; else high = hp; }
+      return low;
+    };
+    const ratio = (...enemy: [EnemyKind, number, number]) => limit('cannon', ...enemy) / limit('archer', ...enemy);
+    expect(ratio('slime', 24, 14)).toBeGreaterThan(1.2);
+    expect(ratio('goblin', 12, 18)).toBeGreaterThan(1.2);
+    expect(ratio('orc', 1, 30)).toBeLessThan(0.7);
+    expect(ratio('boar', 1, 120)).toBeLessThan(0.7);
+  });
+
   it('P1: 直線の道で、ちょうど1マス後ろの敵を必ず巻き込む', () => {
     const { facilities, path } = mustApply(createGame(), { type: 'build', facility: 'cannon', cell: at(3, 0) });
     let state = createBattle(facilities, path, { stats: BASE_STATS, field: OPEN_FIELD, wave: WAVES[1]!, castleHp: CASTLE_MAX_HP, mana: 0 });
@@ -879,7 +915,7 @@ describe('砲塔', () => {
     expect(state.shots).toHaveLength(1);
     const hit = state.enemies.filter(({ id }) => id === 3 || id === 6);
     // ID 3は、2発目（97刻み目、標的は1940）でもちょうど1マス後ろの740にいて、2回目の被弾になる。
-    expect(hit).toEqual([{ id: 3, hp: 80, progress: 2660 }, { id: 6, hp: 90, progress: 1460 }]);
+    expect(hit).toEqual([{ id: 3, hp: 64, progress: 2660 }, { id: 6, hp: 82, progress: 1460 }]);
   });
 
   it.each([[719, true], [720, true], [721, false]])('P1: 角の%d単位手前にいる敵を、角の先への砲撃が巻き込む：%s', (before, included) => {
@@ -1068,8 +1104,8 @@ describe('報酬による強化', () => {
 
   it('弓塔の攻撃力とメテオの威力がダメージに反映される', () => {
     expect(stepBattle(upgraded({ archerDamage: 13 }, [at(5, 6)], 6)).enemies[0]?.hp).toBe(37);
-    const cast = castSpell(upgraded({ meteorDamage: 45 }, [], 6), 'meteor', at(4, 6));
-    expect(cast.ok && stepBattle(cast.state).enemies[0]?.hp).toBe(5);
+    const cast = castSpell(upgraded({ meteorDamage: 36 }, [], 6), 'meteor', at(4, 6));
+    expect(cast.ok && stepBattle(cast.state).enemies[0]?.hp).toBe(50 - 36 - 8);
   });
 
   it('砲塔の攻撃力が、巻き込んだ敵へのダメージにも反映される。弓塔には効かない', () => {

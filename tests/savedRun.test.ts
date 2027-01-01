@@ -202,6 +202,13 @@ describe('増やした報酬と途中の状態（#8）', () => {
     }
   });
 
+  it('v0.22.0までのかぼちゃ砲の攻撃力は、同じ回数だけ強化した今の値になる。もう一度残しても変わらない', () => {
+    const saved = structuredClone(second().savedRun!);
+    const restored = (cannonDamage: number) => restoreRun({ ...saved, progress: { ...saved.progress, stats: { ...saved.progress.stats, cannonDamage } } })!;
+    expect([10, 13, 16, 19].map((old) => restored(old).progress.stats.cannonDamage)).toEqual([18, 23, 28, 33]);
+    for (const now of [18, 23, 28, 33]) expect(restored(now).progress.stats.cannonDamage).toBe(now);
+  });
+
   it('増やした強化の値が壊れた記録は使わない', () => {
     const saved = structuredClone(second().savedRun!);
     for (const stats of [{ cannonDamage: NaN }, { cannonDamage: 9 }, { frostDuration: '180' }, { frostDuration: null }]) {
@@ -215,10 +222,10 @@ describe('issue #8 レビューの指摘', () => {
   it('P2-1: 増やした強化が、上限を超えるか半端な値の記録は使わない。前からある強化は上限を超えていても使う', () => {
     const saved = structuredClone(second().savedRun!);
     const restore = (stats: object) => restoreRun({ ...saved, progress: { ...saved.progress, stats: { ...saved.progress.stats, ...stats } } });
-    for (const stats of [{ cannonDamage: 18 }, { cannonDamage: 22 }, { frostDuration: 239 }, { frostDuration: 300 }]) {
+    for (const stats of [{ cannonDamage: 17 }, { cannonDamage: 24 }, { cannonDamage: 38 }, { frostDuration: 239 }, { frostDuration: 300 }]) {
       expect(restore(stats), JSON.stringify(stats)).toBeNull();
     }
-    for (const stats of [{ cannonDamage: 19 }, { frostDuration: 240 }, { archerDamage: 22 }]) {
+    for (const stats of [{ cannonDamage: 33 }, { frostDuration: 240 }, { archerDamage: 22 }]) {
       expect(restore(stats)?.progress.stats, JSON.stringify(stats)).toMatchObject(stats);
     }
   });

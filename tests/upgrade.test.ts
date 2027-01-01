@@ -133,7 +133,7 @@ describe('強化した塔の強さ', () => {
       return [damage, duration];
     });
     expect(power('archer')).toEqual([[10, 0], [18, 0], [32, 0]]);
-    expect(power('cannon')).toEqual([[10, 0], [18, 0], [32, 0]]);
+    expect(power('cannon')).toEqual([[18, 0], [32, 0], [58, 0]]);
     expect(power('frost')).toEqual([[3, 120], [6, 150], [11, 180]]);
     expect(power('archer', { ...BASE_STATS, archerDamage: 19 })).toEqual([[19, 0], [27, 0], [41, 0]]);
     expect(power('frost', { ...BASE_STATS, frostDuration: 240 })).toEqual([[3, 240], [6, 270], [11, 300]]);

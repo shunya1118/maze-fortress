@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, startBuilding, type ActionResult } from '../src/core/game';
+import { restoreRun } from '../src/core/savedRun';
 import { GameSession, type Tool } from '../src/core/session';
 import { currentMessage, describeEvent, describeReward, formatDelta, isPassing, rewardTag, toolMessage } from '../src/ui/messages';
 import { BOSS_GOLD, KILL_GOLD, MANA_UNITS, MAX_MANA, METEOR, positionOnPath } from '../src/core/battle';
@@ -210,7 +211,7 @@ describe('最後のWaveまでの進行（M3、M4）', () => {
   });
 
   it('P1: 砲撃の境界の1体が勝敗を分ける配置で、Wave 2を城HP 2で守り切る', () => {
-    const session = new GameSession(createGame(), seedOffering('archer-damage', 'archer-damage'));
+    let session = new GameSession(createGame(), seedOffering('archer-damage', 'archer-damage'));
     draw(session, MAZES[0]!);
     session.startBattle();
     finish(session);
@@ -224,6 +225,9 @@ describe('最後のWaveまでの進行（M3、M4）', () => {
       expect(session.dispatch({ type: 'build', facility, cell })).toMatchObject({ ok: true }));
     build('cannon', [at(3, 0), at(5, 2), at(3, 8)]);
     build('archer', [at(3, 5), at(5, 10), at(3, 12), at(3, 13)]);
+    // 境界の1体で勝敗が分かれるように、見つけたときの砲撃の強さで戦う。
+    const run = restoreRun(session.savedRun)!;
+    session = GameSession.resume({ ...run, progress: { ...run.progress, stats: { ...run.progress.stats, cannonDamage: 10 } } });
     session.startBattle();
     finish(session);
     expect(session.battle).toMatchObject({ outcome: 'victory', tick: 1120, kills: 9, leaks: 9, castleHp: 2 });
@@ -383,10 +387,13 @@ describe('報酬3択（M4）', () => {
 
   it('強化の札に、今の値、受け取った後の値、上限を書く', () => {
     const now = { stats: BASE_STATS, castleHp: 20 };
-    expect(describeReward('cannon-damage', now)).toEqual({ name: 'かぼちゃ砲の攻撃力アップ', effect: '10 → 13（最大19）' });
+    expect(describeReward('cannon-damage', now)).toEqual({ name: 'かぼちゃ砲の攻撃力アップ', effect: '18 → 23（最大33）' });
+    expect(describeReward('meteor-damage', now)).toEqual({ name: 'スイカの威力アップ', effect: '30と最大HPの15%、ボスは3% → 60と最大HPの20%、ボスは4%（最大90と最大HPの25%、ボスは5%）' });
     expect(describeReward('frost-duration', now)).toEqual({ name: '霧吹きの効果時間アップ', effect: '2秒 → 3秒（最大4秒）' });
     expect(describeReward('archer-range', now).effect).toBe('2.5 → 3（最大3.5）');
     expect(rewardTag('archer-range', now)).toEqual({ name: 'どんぐり小屋の射程', value: '2.5 → 3', note: '最大3.5' });
+    expect(rewardTag('meteor-damage', now)).toEqual({ name: 'スイカの威力', value: '30 → 60', note: '最大90。HPの15→20%も（ボス3→4%）' });
+    expect(rewardTag('meteor-damage', { ...now, stats: { ...BASE_STATS, meteorDamage: 60 } })).toMatchObject({ value: '60 → 90', note: '最大90。HPの20→25%も（ボス4→5%）' });
     expect(rewardTag('wall', now)).toEqual({ name: '生け垣', value: '×15', note: '資金を使わずに置ける' });
     expect(rewardTag('castle-repair', { stats: now.stats, castleHp: 12 })).toEqual({ name: '温室の修理', value: '12 → 17', note: '温室のHP' });
   });
@@ -614,7 +621,7 @@ describe('停止と倍速（M3）', () => {
     expect(session.battle?.enemies.every(({ hp }) => hp === 50)).toBe(true);
     session.togglePause();
     expect(session.advance(17).blasts).toEqual([{ kind: 'meteor', cell: at(4, 1) }]);
-    expect(session.battle?.enemies.some(({ hp }) => hp === 20)).toBe(true);
+    expect(session.battle?.enemies.some(({ hp }) => hp === 50 - 30 - 8)).toBe(true);
   });
 
   /** 決まった刻みでメテオを落とし、1Waveを最後まで進める。 */
