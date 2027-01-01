@@ -30,10 +30,10 @@ export const REWARDS: Readonly<Record<RewardId, Reward>> = {
   wall: { type: 'supply', facility: 'wall', amount: 15 },
   'archer-damage': { type: 'upgrade', stat: 'archerDamage', amount: 3, limit: 3, tower: 'archer' },
   'archer-range': { type: 'upgrade', stat: 'archerRange', amount: 0.5, limit: 2, tower: 'archer' },
-  'cannon-damage': { type: 'upgrade', stat: 'cannonDamage', amount: 3, limit: 3, tower: 'cannon' },
+  'cannon-damage': { type: 'upgrade', stat: 'cannonDamage', amount: 5, limit: 3, tower: 'cannon' },
   // 60刻みで1秒。
   'frost-duration': { type: 'upgrade', stat: 'frostDuration', amount: 60, limit: 2, tower: 'frost' },
-  'meteor-damage': { type: 'upgrade', stat: 'meteorDamage', amount: 30, limit: 2 },
+  'meteor-damage': { type: 'upgrade', stat: 'meteorDamage', amount: METEOR.upgrade, limit: 2 },
   'castle-repair': { type: 'repair', amount: 5 },
 };
 

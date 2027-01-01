@@ -1,4 +1,4 @@
-import { ICE, MANA_UNITS, SPELLS, THORN, TICKS_PER_SECOND, effectRange, towerPower, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
+import { ICE, MANA_UNITS, SPELLS, THORN, TICKS_PER_SECOND, effectRange, meteorPercent, towerPower, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
   FACILITY_COST, MAX_LEVEL, isSpecialWall, isTower, nextUpgradeCost, type FacilityKind, type TowerKind, type TowerLevel,
 } from '../core/facility';
@@ -165,7 +165,10 @@ export function describeReward(
   const reward = REWARDS[id];
   if (reward.type === 'upgrade') {
     const now = stats[reward.stat];
-    const show = (value: number) => (reward.stat === 'frostDuration' ? `${value / TICKS_PER_SECOND}秒` : String(value));
+    const show = (value: number) => {
+      if (reward.stat === 'frostDuration') return `${value / TICKS_PER_SECOND}秒`;
+      return reward.stat === 'meteorDamage' ? `${value}＋HPの${meteorPercent(value)}%` : String(value);
+    };
     return {
       name: `${STAT_NAME[reward.stat]}アップ`,
       effect: `${show(now)} → ${show(now + reward.amount)}（最大${show(upgradeLimit(reward))}）`,
@@ -188,6 +191,12 @@ export function rewardTag(
   const { effect } = describeReward(id, session);
   if (reward.type === 'supply') return { name: FACILITY_NAME[reward.facility], value: `×${reward.amount}`, note: effect };
   if (reward.type === 'repair') return { name: '温室の修理', value: effect.replace('HP ', ''), note: '温室のHP' };
+  if (reward.stat === 'meteorDamage') {
+    // 割合まで並べると値札からはみ出すので、下の小さい字に分ける。
+    const now = session.stats.meteorDamage;
+    const next = now + reward.amount;
+    return { name: STAT_NAME[reward.stat], value: `${now} → ${next}`, note: `敵の最大HPの${meteorPercent(now)}→${meteorPercent(next)}%も加える` };
+  }
   const [value, limit] = effect.split('（');
   return { name: STAT_NAME[reward.stat], value: value!, note: limit!.replace('）', '') };
 }

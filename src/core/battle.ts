@@ -75,12 +75,12 @@ export const ARCHER = {
   interval: 48,
 } as const;
 
-/** 砲塔。狙った敵の周りもまとめて傷つける。1体だけなら弓塔のほうが効率がよい。 */
+/** 砲塔。遅いが重い一発で、狙った敵の周りもまとめて傷つける。1体だけなら弓塔のほうが効率がよい。 */
 export const CANNON = {
   range: 2.5,
   /** 狙った敵の中心から、巻き込む敵の中心までの距離。単位はマス。 */
   radius: 1,
-  damage: 10,
+  damage: 18,
   /** 96なら1.6秒。 */
   interval: 96,
 } as const;
@@ -106,7 +106,7 @@ export interface TowerPower {
 /** 段階1から順に、段階1より増える分。報酬の強化に足す。射程と間隔は変わらない。数値は仮の値。 */
 const LEVEL_BONUS: Readonly<Record<TowerKind, readonly [TowerPower, TowerPower, TowerPower]>> = {
   archer: [{ damage: 0, duration: 0 }, { damage: 8, duration: 0 }, { damage: 22, duration: 0 }],
-  cannon: [{ damage: 0, duration: 0 }, { damage: 8, duration: 0 }, { damage: 22, duration: 0 }],
+  cannon: [{ damage: 0, duration: 0 }, { damage: 14, duration: 0 }, { damage: 40, duration: 0 }],
   // 30刻みで0.5秒。
   frost: [{ damage: 0, duration: 0 }, { damage: 3, duration: 30 }, { damage: 8, duration: 60 }],
 };
@@ -157,7 +157,18 @@ export const METEOR = {
   /** 狙ったマスの中心から敵の中心までの距離。単位はマス。 */
   radius: 1.5,
   damage: 30,
+  /** 報酬の強化1回で増えるダメージ。 */
+  upgrade: 30,
+  /** 最大HPに対する追加のダメージ（%）。強化していないときと、2回まで強化したとき。硬い敵にも、終わりのWaveでも効くようにする。 */
+  percents: [15, 20, 25],
+  bossPercents: [3, 4, 5],
 } as const;
+
+/** メテオが最大HPから加えるダメージの割合（%）。上限がなかった版の記録で、強化が多すぎるときも、2回分までにする。 */
+export function meteorPercent(power: number, boss = false): number {
+  const upgrades = Math.floor((power - METEOR.damage) / METEOR.upgrade);
+  return (boss ? METEOR.bossPercents : METEOR.percents)[Math.min(Math.max(upgrades, 0), 2)]!;
+}
 
 /** ブリザード。傷つけずに、範囲内の敵をその場で止める。 */
 export const BLIZZARD = {
@@ -563,7 +574,11 @@ function applySpell(state: BattleState, enemies: readonly Enemy[], { kind, cell 
   const { stats, tick, wave } = state;
   switch (kind) {
     case 'meteor':
-      return strike(state, enemies, cell, METEOR.radius, stats.meteorDamage);
+      return enemies.flatMap((enemy) => {
+        if (!isHit(state, enemy, cell, METEOR.radius)) return [enemy];
+        const percent = meteorPercent(stats.meteorDamage, isBoss(wave, enemy));
+        return damage(enemy, stats.meteorDamage + Math.round((spawnOf(wave, enemy.id).hp * percent) / 100));
+      });
     case 'blizzard':
       return affect(state, enemies, cell, BLIZZARD.radius, (enemy) => (
         { ...enemy, frozenUntil: tick + 1 + (isBoss(wave, enemy) ? BLIZZARD.bossDuration : BLIZZARD.duration) }));
