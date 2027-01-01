@@ -74,6 +74,14 @@ describe('敵の情報', () => {
     expect(bee.feature).toContain(`${ENEMIES.bee.bedSpeed! / ENEMIES.bee.speed}倍`);
   });
 
+  it('ハクチョウの説明には、呼ぶ子の合計、HP、速さも入れる。数と値は計算と同じ', () => {
+    const [swan] = describeEnemies(STAGES.find(({ id }) => id === 'pond')!.waves[4]!);
+    const { at, count } = ENEMIES.swan.boss!.call!;
+    expect([swan!.name, swan!.boss, describePace(swan!)]).toEqual(['ハクチョウ', true, '遅い（毎秒0.5マス）']);
+    expect([swan!.brood!.name, swan!.brood!.count, swan!.brood!.hp, describePace(swan!.brood!)]).toEqual(['子ハクチョウ', at.length * count, 255, '速い（毎秒1.2マス）']);
+    expect([at, swan!.feature.includes(`${count}羽ずつ`)]).toEqual([[75, 50, 25], true]);
+  });
+
   it('城へのダメージは仕様の値と同じ', () => {
     expect([find(1, 'goblin'), find(2, 'wolf'), find(3, 'slime'), find(3, 'orc'), find(5, 'boar')].map(({ damage }) => damage))
       .toEqual([2, 2, 1, 4, 10]);

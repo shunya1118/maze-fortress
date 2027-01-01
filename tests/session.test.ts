@@ -920,6 +920,21 @@ describe('ボスのWave（M4）', () => {
     expect([session.burrowed, messages.at(-1)]).toEqual([false, '防衛中']);
   });
 
+  it('ハクチョウが子を呼ぶと伝え、少したつと元に戻す', () => {
+    const stage = STAGES.find(({ id }) => id === 'pond')!;
+    const wave = { spawns: [{ kind: 'swan', hp: 5000, tick: 0 }] } as const;
+    const session = new GameSession(createGame(stage.gold, stage.field), 0, { ...stage, waves: [wave] });
+    const messages: string[] = [];
+    session.subscribe((event) => { if (event.type !== 'mana') messages.push(describeEvent(session, event).text); });
+    session.startBattle();
+    session.tickBattle();
+    Object.assign(session.battle!.enemies[0]!, { hp: 3750 });
+    session.tickBattle();
+    expect([session.calling, session.battle!.enemies.length, messages.at(-1)]).toEqual([true, 4, 'ハクチョウが子ハクチョウを呼びました！']);
+    for (let n = 0; n < 90; n++) session.tickBattle();
+    expect([session.calling, messages.at(-1)]).toEqual([false, '防衛中']);
+  });
+
   it('P2: 魔法の結果と拒否の理由は、少したつと今の状況に戻す。停止中の予告は残す', () => {
     const { session } = charging();
     tickUntilCharge(session);

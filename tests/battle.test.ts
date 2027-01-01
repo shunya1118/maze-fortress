@@ -546,6 +546,53 @@ describe('庭だけの敵の能力', () => {
   });
 });
 
+describe('ボス（ハクチョウ）', () => {
+  const PATH = row(0, 0, 9);
+  const { call } = ENEMIES.swan.boss!;
+  const scene = (hp: number, enemy: Partial<Enemy> = {}): BattleState => ({
+    ...createBattle(new Map(), PATH, {
+      stats: BASE_STATS, field: OPEN_FIELD, castleHp: 20, mana: MAX_MANA, wave: { spawns: [{ kind: 'goblin', hp: 50, tick: 0 }, { kind: 'swan', hp: 1000, tick: 1 }] },
+    }),
+    tick: 100, spawned: 2, enemies: [{ id: 1, hp, progress: 5 * UNITS_PER_CELL, ...enemy }],
+  });
+
+  it('HPが3/4、半分、1/4以下になるたびに、後ろに子を3羽ずつ呼ぶ。同じ割合では1回だけ', () => {
+    expect(stepBattle(scene(751)).enemies).toHaveLength(1);
+    let state = scene(750);
+    const counts: number[] = [];
+    for (const hp of [750, 749, 501, 500, 251, 250, 1]) {
+      state = stepBattle({ ...state, enemies: state.enemies.map((enemy) => (enemy.id === 1 ? { ...enemy, hp } : enemy)) });
+      counts.push(state.enemies.length - 1);
+    }
+    expect(counts).toEqual([3, 3, 3, 6, 6, 9, 9]);
+    const young = state.enemies.filter(({ id }) => id !== 1);
+    // ほかの敵の番号と重ならず、番号から種類とHPが分かる。
+    expect(new Set(young.map(({ id }) => id)).size).toBe(9);
+    for (const { id } of young) expect(spawnOf(state.wave, id)).toEqual({ kind: 'cygnet', hp: 30 });
+  });
+
+  it('一度に2つの割合を下回ると2回分が出る。子はハクチョウの位置から後ろへ並び、次の刻みから進む', () => {
+    const state = stepBattle(scene(400));
+    const [swan, ...young] = state.enemies;
+    expect([swan!.calls, young.length]).toEqual([2, 6]);
+    expect(young.map(({ progress }) => swan!.progress - progress)).toEqual([0, 1, 2, 3, 4, 5].map((n) => n * call!.gap));
+    expect(stepBattle(state).enemies[1]!.progress - young[0]!.progress).toBe(ENEMIES.cygnet.speed);
+  });
+
+  it('凍結、減速、押し戻しは子に引き継がない。倒れたときは呼ばない', () => {
+    const [, first] = stepBattle(scene(700, { frozenUntil: 500, chilledUntil: 500, pushes: 2 })).enemies;
+    expect(Object.keys(first!).sort()).toEqual(['hp', 'id', 'progress']);
+    const cast = castSpell(scene(40), 'meteor', at(5, 0));
+    expect(cast.ok && stepBattle(cast.state)).toMatchObject({ enemies: [], outcome: 'victory', kills: 1, bounty: ENEMIES.swan.gold });
+  });
+
+  it('子が残っている間は勝ちにならず、残りの敵に数える', () => {
+    const state = stepBattle(scene(700));
+    expect([state.outcome, remainingEnemies(state)]).toEqual(['fighting', 4]);
+    expect(stepBattle({ ...state, enemies: state.enemies.slice(1) }).outcome).toBe('fighting');
+  });
+});
+
 describe('ボス（モグラ）', () => {
   const { walk, dig } = ENEMIES.mole.boss!.burrow!;
   const SPAWN = 40;

@@ -223,7 +223,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(3).fill('..........'),
       '....C.....',
     ], PERKS.pond),
-    waves: strongerWaves(OPENINGS.pond, [115, 110], { kind: 'boar', hp: 7500 }, 'duck'),
+    waves: strongerWaves(OPENINGS.pond, [115, 110], { kind: 'swan', hp: 8500 }, 'duck'),
   },
   {
     id: 'meadow', name: 'お花畑', hint: '花畑に入る前に、敵を止める', gold: INITIAL_GOLD,

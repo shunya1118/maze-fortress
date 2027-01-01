@@ -6,7 +6,7 @@ export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
 export type EnemyLook = (typeof ENEMY_LOOKS)[number];
 
 /** 盤面に出す大きさ。1なら、絵の1マス分が盤面の1マスになる。 */
-export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, shaman: 0.95, duck: 0.95, duckling: 0.62, snail: 0.95, penguin: 0.9, bee: 0.85, weasel: 0.88, boar: 1.4, mole: 1.4 };
+export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, shaman: 0.95, duck: 0.95, duckling: 0.62, snail: 0.95, penguin: 0.9, bee: 0.85, weasel: 0.88, cygnet: 0.66, boar: 1.4, mole: 1.4, swan: 1.25 };
 /** 盤面に出す絵の範囲。中心をマスの中心に合わせるので、どの敵も同じにする。 */
 const BOARD_BOX: Box = { x: 0, y: 0, size: 164 };
 /** 盤面の絵の一辺。単位はマス。 */
@@ -27,14 +27,16 @@ const ICON_BOX: Readonly<Record<EnemyKind, Box>> = {
   weasel: { x: 2, y: -10, size: 126 },
   boar: { x: 4, y: -2, size: 146 },
   mole: { x: 2, y: -4, size: 124 },
+  cygnet: { x: 3, y: 0, size: 108 },
+  swan: { x: 2, y: -14, size: 142 },
 };
 
 const ART: Readonly<Record<EnemyKind, (pen: Pen, changed: boolean) => void>> = {
   goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, shaman: drawFrog, duck: drawDuck, duckling: drawDuckling,
-  snail: drawSnail, penguin: drawPenguin, bee: drawBee, weasel: drawWeasel, boar: drawBoar, mole: drawMole,
+  snail: drawSnail, penguin: drawPenguin, bee: drawBee, weasel: drawWeasel, cygnet: drawCygnet, boar: drawBoar, mole: drawMole, swan: drawSwan,
 };
 
-/** 遅い敵は水色にし、止まった敵は足元も凍らせる。changed は、突進中や潜っている間のボス、滑るペンギン、葉っぱを落としたイタチの姿。 */
+/** 遅い敵は水色にし、止まった敵は足元も凍らせる。changed は、突進中や潜っている間のボス、滑るペンギン、葉っぱを落としたイタチ、子を呼ぶハクチョウの姿。 */
 function enemyArt(kind: EnemyKind, look: EnemyLook, changed: boolean): Art {
   return (pen) => {
     ART[kind](pen, changed);
@@ -355,6 +357,47 @@ function drawMole(pen: Pen, burrowed: boolean): void {
   eye(pen, 19, -14, 3.8);
   brow(pen, 18, -21);
   helmet(pen, 2, -26);
+}
+
+/** 王冠をかぶった、首の長いハクチョウ。子を呼ぶときは、両方の翼を高く広げる。 */
+function drawSwan(pen: Pen, calling: boolean): void {
+  pen.ellipse(-10, 40, 14, 5.5, '#4a4650');
+  pen.ellipse(14, 40, 14, 5.5, '#5d5864');
+  if (calling) pen.path('M-4 6 C-10 -24 -4 -50 10 -66 C12 -54 20 -50 18 -38 C26 -32 22 -12 14 4Z', '#c5d6e8');
+  pen.path('M-58 -4 C-44 2 -30 -8 -8 -8 C14 -8 36 2 34 20 C32 38 -4 42 -24 38 C-46 34 -58 14 -58 -4Z', '#f7f9fc');
+  pen.path('M-50 16 C-34 34 4 38 32 26 C26 40 -6 42 -24 38 C-38 35 -46 26 -50 16Z', '#cbd9e8');
+  // 首は、頭から胸まで1本の太い曲線にする。
+  pen.line('M20 16 C40 2 10 -14 18 -34 C22 -46 34 -48 40 -42', '#f7f9fc', 15);
+  pen.line('M27 14 C42 2 18 -12 24 -28', '#cbd9e8', 3.5);
+  pen.ellipse(38, -41, 14, 12, '#f7f9fc');
+  pen.path('M48 -46 C60 -44 70 -38 72 -32 C62 -28 52 -30 46 -34Z', '#f08a2c');
+  pen.path('M44 -47 C52 -47 54 -42 50 -35 C45 -35 42 -41 44 -47Z', DARK);
+  eye(pen, 38, -43, 4.6);
+  brow(pen, 36, -51);
+  pen.path('M24 -52 L20 -70 L30 -62 L36 -74 L42 -62 L52 -68 L48 -51Z', '#f6c243');
+  pen.ellipse(36, -56, 3.6, 3.6, '#d8483c');
+  if (calling) {
+    pen.path('M6 12 C-20 10 -40 -8 -50 -34 C-54 -48 -52 -62 -46 -70 C-42 -58 -34 -56 -32 -46 C-26 -56 -20 -52 -18 -40 C-10 -42 -4 -28 0 -14Z', '#ffffff');
+    pen.line('M-42 -50 C-36 -26 -22 -8 -4 2 M-26 -40 C-22 -24 -14 -12 -4 -6', '#b9cbe0', 3.5);
+    return;
+  }
+  pen.path('M-52 -10 C-40 -24 -10 -18 10 2 C4 22 -22 26 -36 14 C-46 6 -52 -2 -52 -10Z', '#ffffff');
+  pen.path('M-44 -4 C-28 6 -10 10 8 4 C2 20 -22 24 -34 14 C-40 8 -44 2 -44 -4Z', '#dfe8f2');
+  pen.line('M-36 2 C-26 10 -12 13 2 10', '#b9cbe0', 3);
+}
+
+/** 灰色の子ハクチョウ。黄色い子ガモと、色と細い首で見分ける。 */
+function drawCygnet(pen: Pen): void {
+  pen.ellipse(-8, 39, 11, 5.5, '#4a4650');
+  pen.ellipse(14, 39, 11, 5.5, '#5d5864');
+  pen.path('M-46 6 C-36 10 -28 4 -14 4 C8 2 30 8 28 23 C24 39 -24 41 -36 25 C-42 18 -46 13 -46 6Z', '#97a1b5');
+  pen.path('M-26 17 C-12 7 4 12 8 21 C-2 32 -20 30 -26 17Z', '#c6cedd');
+  pen.line('M16 14 C26 4 12 -6 16 -20', '#aab4c8', 15);
+  pen.ellipse(21, -24, 20, 18, '#aab4c8');
+  pen.path('M8 -38 L6 -50 L15 -43 L21 -50 L23 -38Z', '#97a1b5');
+  pen.ellipse(28, -18, 12, 9, '#eef2f8');
+  pen.path('M36 -26 C46 -26 54 -21 56 -16 C50 -11 42 -11 36 -14Z', DARK);
+  eye(pen, 26, -28, 5.6);
 }
 
 /** 前にライトの付いたヘルメット。x と y は、つばの中央。 */

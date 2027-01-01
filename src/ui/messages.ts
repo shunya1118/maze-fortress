@@ -263,6 +263,7 @@ function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' 
 /** ボスの様子が変わっている間だけの文。 */
 function bossMessage(session: GameSession): string | null {
   if (session.charging) return `${ENEMY_NAME.boar}が突進中！`;
+  if (session.calling) return `${ENEMY_NAME.swan}が${ENEMY_NAME.cygnet}を呼びました！`;
   return session.burrowed ? `${ENEMY_NAME.mole}が潜行中！` : null;
 }
 

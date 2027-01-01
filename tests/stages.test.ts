@@ -369,7 +369,7 @@ describe('後のステージの敵', () => {
 
   it.each([['rocks', 125, 125, 'boar', 6000, null], ['beds', 115, 115, 'boar', 6000, 'shaman'], ['uturn', 150, 150, 'boar', 9000, 'shaman'],
     ['center', 110, 110, 'mole', 5000, 'shaman'], ['lane', 110, 110, 'boar', 8000, 'shaman'], ['sprout', 130, 125, 'mole', 7000, 'shaman'],
-    ['pond', 115, 110, 'boar', 7500, 'duck'], ['meadow', 125, 125, 'mole', 7500, 'duck']] as const)(
+    ['pond', 115, 110, 'swan', 8500, 'duck'], ['meadow', 125, 125, 'mole', 7500, 'duck']] as const)(
     '%s：Wave 4と5は、広い庭の数と順番のまま。HPは約%i%%と%i%%、ボスは %s（HP %i）、加わる敵は %s', (id, fourth, fifth, boss, bossHp, guest) => {
       const waves = summary(id);
       expect([3, 4].map((w) => waves[w]!.filter(({ kind }) => kind === 'shaman').length)).toEqual([guest === 'shaman' ? 2 : 0, 0]);
@@ -395,10 +395,10 @@ describe('後のステージの敵', () => {
 });
 
 describe('庭だけの敵', () => {
-  it('イタチは岩の庭、カタツムリは折り返しの庭、ペンギンは細道の庭、ミツバチはお花畑だけに出る', () => {
+  it('イタチは岩の庭、カタツムリは折り返しの庭、ペンギンは細道の庭、ミツバチはお花畑、ハクチョウは水鳥の池だけに出る', () => {
     const places = (kind: EnemyKind) => [...STAGES, LONG_STAGE].flatMap(({ id, waves }) => (
       waves.some(({ spawns }) => spawns.some((spawn) => spawn.kind === kind)) ? [id] : []));
-    expect((['weasel', 'snail', 'penguin', 'bee'] as const).map(places)).toEqual([['rocks'], ['uturn'], ['lane'], ['meadow']]);
+    expect((['weasel', 'snail', 'penguin', 'bee', 'swan'] as const).map(places)).toEqual([['rocks'], ['uturn'], ['lane'], ['meadow'], ['pond']]);
   });
 });
 

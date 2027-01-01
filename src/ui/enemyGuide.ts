@@ -1,11 +1,11 @@
 import {
-  ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, broodHp, enemySpeed, enemyStatuses, spawnOf, type BattleState, type Enemy, type EnemyKind, type EnemyStatus, type Wave,
+  ENEMIES, TICKS_PER_SECOND, UNITS_PER_CELL, broodHp, broodOf, enemySpeed, enemyStatuses, spawnOf, type BattleState, type Enemy, type EnemyKind, type EnemyStatus, type Wave,
 } from '../core/battle';
 
 export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
-  boar: '鍋イノシシ', mole: 'モグラ',
+  boar: '鍋イノシシ', mole: 'モグラ', swan: 'ハクチョウ',
   snail: 'カタツムリ', penguin: 'ペンギン', bee: 'ミツバチ', weasel: 'イタチ',
-  goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル', duck: 'カモ', duckling: '子ガモ',
+  goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル', duck: 'カモ', duckling: '子ガモ', cygnet: '子ハクチョウ',
 };
 
 /** 並べる順。ボスを先頭に、その庭だけの敵をその次にする。 */
@@ -14,6 +14,8 @@ export const ENEMY_ORDER = Object.keys(ENEMY_NAME) as readonly EnemyKind[];
 const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
   boar: { feature: 'HPが半分になると突進し、最後まで速いまま', tip: '突進したら、霜おろしで止めて攻撃を当てる' },
   mole: { feature: '3秒歩いて2秒潜る。潜っている間は何も当たらない', tip: '塔を道に沿って散らす。霜おろしで止めた間は潜れない' },
+  swan: { feature: 'HPが3/4、半分、1/4になるたびに、子ハクチョウを3羽ずつ呼ぶ', tip: 'かぼちゃ砲も置き、足の速い子ハクチョウをまとめて倒す' },
+  cygnet: { feature: 'ハクチョウが呼ぶ。足が速く、親を追い抜いて来る', tip: '温室の手前にも塔を残して受け止める' },
   goblin: { feature: '基準になる、ふつうの敵', tip: '道を折り返し、塔の前を何度も通らせる' },
   wolf: { feature: '前の敵を追い抜いて、先に温室へ向かう', tip: '霧吹きの塔やミントの垣で遅くする' },
   slime: { feature: 'HPは低いが、短い間隔でまとまって来る', tip: 'かぼちゃ砲やスイカ落としで、まとめて攻撃する' },
@@ -45,13 +47,13 @@ export interface EnemyInfo {
   readonly damage: number;
   readonly feature: string;
   readonly tip: string;
-  /** 倒すと分かれる子。count は1体から出る数。 */
+  /** 倒すと分かれる子か、ボスが呼ぶ子。count は1体から出る数の合計。 */
   readonly brood?: EnemyInfo;
 }
 
 const cellsPerSecond = (speed: number) => (speed * TICKS_PER_SECOND) / UNITS_PER_CELL;
 
-/** Waveに出る敵を、種類ごとにまとめる。倒すと分かれる子は、親の brood に入れる。数値は戦闘の計算に使う値から求める。 */
+/** Waveに出る敵を、種類ごとにまとめる。分かれる子と呼ばれる子は、親の brood に入れる。数値は戦闘の計算に使う値から求める。 */
 export function describeEnemies({ spawns }: Wave): readonly EnemyInfo[] {
   return ENEMY_ORDER.flatMap((kind) => {
     const group = spawns.filter((spawn) => spawn.kind === kind);
@@ -61,7 +63,8 @@ export function describeEnemies({ spawns }: Wave): readonly EnemyInfo[] {
 }
 
 function describeEnemy(kind: EnemyKind, count: number, hp: number): EnemyInfo {
-  const { speed, damage, boss, brood, slide, bedSpeed } = ENEMIES[kind];
+  const { speed, damage, boss, slide, bedSpeed } = ENEMIES[kind];
+  const brood = broodOf(kind);
   const fast = ([['突進中', boss?.chargeSpeed], ['滑走中', slide?.speed], ['花壇', bedSpeed]] as const).find(([, value]) => value !== undefined);
   const base = ENEMIES.goblin.speed;
   return {
@@ -70,7 +73,7 @@ function describeEnemy(kind: EnemyKind, count: number, hp: number): EnemyInfo {
     speed: cellsPerSecond(speed),
     ...(fast && { fast: { when: fast[0], speed: cellsPerSecond(fast[1]!) } }),
     damage, ...NOTES[kind],
-    ...(brood && { brood: describeEnemy(brood.kind, brood.count, broodHp({ kind, hp })) }),
+    ...(brood && { brood: describeEnemy(brood.kind, brood.count * (boss?.call?.at.length ?? 1), broodHp({ kind, hp })) }),
   };
 }
 

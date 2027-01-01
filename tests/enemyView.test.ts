@@ -71,7 +71,7 @@ describe('押し戻しの見た目（M4）', () => {
 });
 
 describe('歩き方', () => {
-  const KINDS = ['goblin', 'wolf', 'slime', 'orc', 'shaman', 'duck', 'duckling', 'boar', 'mole'] as const;
+  const KINDS = ['goblin', 'wolf', 'slime', 'orc', 'shaman', 'duck', 'duckling', 'snail', 'penguin', 'bee', 'weasel', 'cygnet', 'boar', 'mole', 'swan'] as const;
   const phases = Array.from({ length: 200 }, (_, i) => (i * Math.PI * 2) / 100);
 
   it('地面より下がらず、隣のマスにいるように見えるほど動かない', () => {

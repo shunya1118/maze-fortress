@@ -12,11 +12,22 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'shaman' | 'duck' | 'duckling' | 'snail' | 'penguin' | 'bee' | 'weasel' | 'boar' | 'mole';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'shaman' | 'duck' | 'duckling' | 'snail' | 'penguin' | 'bee' | 'weasel' | 'cygnet' | 'boar' | 'mole' | 'swan';
 
 /** 敵を1体倒すと得られる資金。 */
 export const KILL_GOLD = 5;
 export const BOSS_GOLD = 50;
+
+/** 敵から出てくる子。 */
+export interface Brood {
+  readonly kind: EnemyKind;
+  /** 1回に出る数。1体の親から出る合計は BROOD_LIMIT まで。 */
+  readonly count: number;
+  /** 親の最初のHPに対する、子1体のHPの割合（%）。 */
+  readonly hpPercent: number;
+  /** 縦に並んで出る、子と子の間隔。単位は UNITS_PER_CELL と同じ。 */
+  readonly gap: number;
+}
 
 export interface EnemyTraits {
   /** 1刻みで進む距離。20なら毎秒1マス。氷で半分にしても整数になる値にする。 */
@@ -34,15 +45,7 @@ export interface EnemyTraits {
     readonly interval: number;
   };
   /** 倒されると、その場で子に分かれる。城に着いたときは分かれない。 */
-  readonly brood?: {
-    readonly kind: EnemyKind;
-    /** BROOD_LIMIT まで。 */
-    readonly count: number;
-    /** 親の最初のHPに対する、子1体のHPの割合（%）。 */
-    readonly hpPercent: number;
-    /** 縦に並んで出る、子と子の間隔。単位は UNITS_PER_CELL と同じ。 */
-    readonly gap: number;
-  };
+  readonly brood?: Brood;
   /** 受けるダメージを、1発ごとにこの値だけ減らす。どんな攻撃でも1は受ける。 */
   readonly armor?: number;
   /** 曲がらずに steps マス歩くと滑り始め、次に曲がるまで speed で進む。 */
@@ -57,6 +60,8 @@ export interface EnemyTraits {
     readonly chargeSpeed?: number;
     /** 出てきてから、歩く刻みと潜る刻みを順に繰り返す。潜っている間は、何も当たらない。 */
     readonly burrow?: { readonly walk: number; readonly dig: number };
+    /** HPの割合（%）が at の値以下になるたびに、後ろに子を呼ぶ。 */
+    readonly call?: Brood & { readonly at: readonly number[] };
   };
 }
 
@@ -74,9 +79,12 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   penguin: { speed: 18, damage: 2, gold: KILL_GOLD, slide: { steps: 3, speed: 44 } },
   bee: { speed: 24, damage: 2, gold: KILL_GOLD, bedSpeed: 48 },
   weasel: { speed: 28, damage: 2, gold: KILL_GOLD, dodges: true },
+  // ボスのWaveでしか出ないので、資金にはならない。
+  cygnet: { speed: 24, damage: 1, gold: 0 },
   boar: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { chargeSpeed: 20 } },
   // 3秒歩き、2秒潜る。
   mole: { speed: 12, damage: 10, gold: BOSS_GOLD, boss: { burrow: { walk: 180, dig: 120 } } },
+  swan: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { call: { kind: 'cygnet', count: 3, hpPercent: 3, gap: 480, at: [75, 50, 25] } } },
 };
 
 export const ARCHER = {
@@ -142,19 +150,22 @@ export interface Wave {
   readonly spawns: readonly Spawn[];
 }
 
-/** 1体から分かれる子の数の上限。子の番号を、親の番号から決めるのに使う。 */
+/** 倒れると分かれる子か、生きている間に呼ぶ子。両方を持つ敵はいない。 */
+export const broodOf = (kind: EnemyKind): Brood | undefined => ENEMIES[kind].brood ?? ENEMIES[kind].boss?.call;
+
+/** 1体から出る子の数の上限。子の番号を、親の番号から決めるのに使う。 */
 const BROOD_LIMIT = 10;
 
 /** 敵の番号から、種類と最初のHPを求める。列で出る敵は spawns の順、分かれた子はその後ろの番号を、親ごとに決まった場所で使う。 */
 export function spawnOf({ spawns }: Wave, id: number): Pick<Spawn, 'kind' | 'hp'> {
   if (id < spawns.length) return spawns[id]!;
   const parent = spawns[Math.floor((id - spawns.length) / BROOD_LIMIT)]!;
-  return { kind: ENEMIES[parent.kind].brood!.kind, hp: broodHp(parent) };
+  return { kind: broodOf(parent.kind)!.kind, hp: broodHp(parent) };
 }
 
 /** 子1体のHP。画面に出す数字なので、5の倍数にそろえる。 */
 export function broodHp({ kind, hp }: Pick<Spawn, 'kind' | 'hp'>): number {
-  return Math.max(5, Math.round((hp * ENEMIES[kind].brood!.hpPercent) / 500) * 5);
+  return Math.max(5, Math.round((hp * broodOf(kind)!.hpPercent) / 500) * 5);
 }
 
 /** 1MPを60単位に分ける。1刻みに1単位の回復で、毎秒1MPになる。 */
@@ -229,6 +240,9 @@ export interface Enemy {
   readonly pushes?: number;
   /** 攻撃を1回かわした後か。かわす敵だけが持つ。 */
   readonly dodged?: true;
+  /** 子を呼んだ回数と、最後に呼んだ刻み。呼んだボスだけが持つ。 */
+  readonly calls?: number;
+  readonly calledAt?: number;
 }
 
 export interface Tower {
@@ -452,7 +466,7 @@ export function stepBattle(state: BattleState): BattleState {
   // 攻撃の後なので、この刻みで倒れた敵は回復せず、回復もしない。
   const { enemies: rested, heals } = heal(state, standing);
   // 分かれた子は、次の刻みから進み、攻撃を受ける。
-  const enemies = [...rested, ...killed.flatMap((parent) => hatch(wave, parent))];
+  const enemies = [...rested.flatMap((enemy) => call(state, enemy)), ...killed.flatMap((parent) => hatch(wave, parent))];
 
   return {
     field: state.field,
@@ -492,7 +506,36 @@ function hatch(wave: Wave, parent: Enemy): readonly Enemy[] {
   return Array.from({ length: count }, (_, n) => ({ ...parent, id: first + n, hp, progress: front - n * gap }));
 }
 
-/** 盤面にいる敵と、これから列で出る敵の数。まだ分かれていない子は含めない。 */
+/** HPが決まった割合まで減ったボスと、呼ばれた子。一度に2つの割合を下回れば、2回分が出る。 */
+function call(state: BattleState, parent: Enemy): readonly Enemy[] {
+  const { wave, tick } = state;
+  const brood = traitsOf(wave, parent).boss?.call;
+  if (!brood) return [parent];
+  const { at, count, gap } = brood;
+  const { hp: maxHp } = spawnOf(wave, parent.id);
+  const calls = at.filter((percent) => parent.hp * 100 <= maxHp * percent).length;
+  const before = parent.calls ?? 0;
+  if (calls <= before) return [parent];
+  const born = (calls - before) * count;
+  const first = wave.spawns.length + parent.id * BROOD_LIMIT + before * count;
+  const { hp } = spawnOf(wave, first);
+  // 入口の近くでも、重ならないように並べる。
+  const front = Math.max(parent.progress, (born - 1) * gap);
+  return [
+    { ...parent, calls, calledAt: tick },
+    ...Array.from({ length: born }, (_, n) => ({ id: first + n, hp, progress: front - n * gap })),
+  ];
+}
+
+/** 子を呼んだことを、絵と案内で伝える刻み数。 */
+const CALL_TICKS = 90;
+
+/** 子を呼んだばかりか。 */
+export function isCalling({ tick }: BattleState, { calledAt }: Enemy): boolean {
+  return calledAt !== undefined && tick <= calledAt + CALL_TICKS;
+}
+
+/** 盤面にいる敵と、これから列で出る敵の数。まだ出ていない子は含めない。 */
 export function remainingEnemies({ wave, spawned, enemies }: BattleState): number {
   return wave.spawns.length - spawned + enemies.length;
 }

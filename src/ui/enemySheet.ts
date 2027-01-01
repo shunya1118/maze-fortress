@@ -4,7 +4,7 @@ import { describeEnemies, describePace, type EnemyInfo } from './enemyGuide';
 import { enemyIcon } from './icons';
 import { mountSheet, node } from './sheet';
 
-/** 倒すと分かれる子は、親のすぐ下に、1体から出る数を添えて並べる。 */
+/** 分かれる子と呼ばれる子は、親のすぐ下に、1体から出る数を添えて並べる。 */
 const cards = (info: EnemyInfo): readonly HTMLElement[] =>
   [card(info, `${info.count}体`), ...(info.brood ? [card(info.brood, `${info.name}1体から${info.brood.count}体`)] : [])];
 

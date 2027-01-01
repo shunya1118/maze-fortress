@@ -1,6 +1,6 @@
 import type * as Phaser from 'phaser';
 import {
-  CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isBurrowed, isCharging, isChilled, isSliding,
+  CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isBurrowed, isCalling, isCharging, isChilled, isSliding,
   isFrozen, positionOnPath, spawnOf, ticksToBurrow,
   type BattleState, type Cast, type Defeat, type Enemy, type EnemyKind, type Heal, type Shot, type SpellKind,
 } from '../core/battle';
@@ -14,7 +14,7 @@ import { SPELL_PIECES, drawSpellPiece, type SpellPiece } from './spellArt';
 import { SPELL_MS, fallMs, spellFrame, windTrail } from './spellEffect';
 
 const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
-/** 敵の絵の名前。changed は、突進中や潜っている間のボス、滑るペンギン、葉っぱを落としたイタチの姿。 */
+/** 敵の絵の名前。changed は、突進中や潜っている間のボス、滑るペンギン、葉っぱを落としたイタチ、子を呼ぶハクチョウの姿。 */
 const enemyKey = (kind: EnemyKind, look: EnemyLook, changed: boolean) => `${kind}-${changed ? 'changed-' : ''}${look}`;
 /** 用意する絵の組み合わせ。姿が変わるのはボスだけ。 */
 const ENEMY_ART = ENEMY_KINDS.flatMap((kind) =>
@@ -455,7 +455,7 @@ export class BattleView {
     const frozen = isFrozen(battle, enemy);
     // 土の山と、滑っている敵は跳ねない。
     const hop = burrowed || sliding ? 0 : this.#hops.get(enemy.id)!;
-    const key = enemyKey(kind, frozen ? 'frozen' : isChilled(battle, enemy) ? 'chilled' : 'normal', charging || burrowed || sliding || enemy.dodged === true);
+    const key = enemyKey(kind, frozen ? 'frozen' : isChilled(battle, enemy) ? 'chilled' : 'normal', charging || burrowed || sliding || enemy.dodged === true || isCalling(battle, enemy));
     let sprite = this.#sprites.get(enemy.id);
     if (!sprite) {
       sprite = this.#scene.add.image(0, 0, key);
@@ -477,12 +477,14 @@ export class BattleView {
     if (!bar && !boss) return;
     const width = s * (boss ? 1.5 : BAR.width);
     const height = s * (boss ? 0.18 : BAR.height);
-    const top = boss ? y - s * 0.98 : y + s * (BAR.y - BAR.height / 2);
+    const top = boss ? y - s * (kind === 'swan' ? 1.28 : 0.98) : y + s * (BAR.y - BAR.height / 2);
     this.#gauges.fillStyle(0x3d2b1f, 0.9).fillRect(x - width / 2 - 1, top - 1, width + 2, height + 2);
     this.#gauges.fillStyle(burrowed ? BURROWED_COLOR : HP_COLOR, 1).fillRect(x - width / 2, top, (width * enemy.hp) / maxHp, height);
     if (!boss) return;
     // 突進が始まる、半分の位置に印を付ける。
     if (ENEMIES[kind].boss?.chargeSpeed) this.#gauges.fillStyle(0xfff4d2, 1).fillRect(x - 1, top, 2, height);
+    // 子を呼ぶ割合にも、同じ印を付ける。
+    for (const percent of ENEMIES[kind].boss?.call?.at ?? []) this.#gauges.fillStyle(0xfff4d2, 1).fillRect(x - width / 2 + (width * percent) / 100 - 1, top, 2, height);
     if (charging && !frozen) this.#drawDust(layout, path, progress);
     const soon = ticksToBurrow(battle, enemy);
     if (soon && soon <= DIG_WARNING) this.#drawSoil(layout, { x, y }, 1 - soon / DIG_WARNING);
