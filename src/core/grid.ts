@@ -1,3 +1,5 @@
+import type { Perk } from './perk';
+
 export interface Cell {
   readonly x: number;
   readonly y: number;
@@ -19,6 +21,8 @@ export interface Field {
   readonly ponds?: ReadonlySet<number>;
   /** 花壇のマス番号。敵は通れるが、何も置けない。 */
   readonly beds: ReadonlySet<number>;
+  /** 地形と一緒に決まっている、庭の特徴。 */
+  readonly perk?: Perk;
 }
 
 /** 何もない、最大の広さの盤面。 */

@@ -1,6 +1,7 @@
 import { ARCHER, CANNON, CASTLE_MAX_HP, FROST, MAGIC, METEOR } from './battle';
 import type { BattleStats } from './battle';
 import { ownedCount, type Facilities, type FacilityCounts, type FacilityKind, type SpecialWall, type TowerKind } from './facility';
+import type { Perk } from './perk';
 import { seededRandom } from './random';
 
 export type RewardId = SpecialWall | 'wall'
@@ -47,17 +48,23 @@ export const BASE_STATS: BattleStats = {
   meteorDamage: METEOR.damage,
 };
 
+/** その庭で、何も強化していないときの能力。 */
+export function baseStats(perk?: Perk): BattleStats {
+  return perk?.archerRange ? { ...BASE_STATS, archerRange: BASE_STATS.archerRange + perk.archerRange } : BASE_STATS;
+}
+
 /** 候補を決めるときの、守り切った時点の状態。どれも途中保存に残る。 */
 export interface RewardSituation {
   readonly facilities: Facilities;
   readonly stock: FacilityCounts;
   readonly stats: BattleStats;
   readonly castleHp: number;
+  readonly perk?: Perk | undefined;
 }
 
-/** 上限まで強化した能力の値。 */
-export function upgradeLimit({ stat, amount, limit }: Upgrade): number {
-  return BASE_STATS[stat] + amount * limit;
+/** その庭で、上限まで強化した能力の値。 */
+export function upgradeLimit({ stat, amount, limit }: Upgrade, perk?: Perk): number {
+  return baseStats(perk)[stat] + amount * limit;
 }
 
 export function repairedHp(castleHp: number, amount: number): number {
@@ -65,10 +72,10 @@ export function repairedHp(castleHp: number, amount: number): number {
 }
 
 /** 受け取ると役に立つか。上限がなかった版の記録では、強化が上限を超えていることがある。 */
-function isUseful(id: RewardId, { facilities, stock, stats, castleHp }: RewardSituation): boolean {
+function isUseful(id: RewardId, { facilities, stock, stats, castleHp, perk }: RewardSituation): boolean {
   const reward = REWARDS[id];
   if (reward.type === 'repair') return castleHp < CASTLE_MAX_HP;
-  if (reward.type === 'upgrade') return stats[reward.stat] < upgradeLimit(reward);
+  if (reward.type === 'upgrade') return stats[reward.stat] < upgradeLimit(reward, perk);
   // 効く数の上限まで持っている魔力の壁は、もらっても役に立たない。
   return reward.facility !== 'magic' || ownedCount(facilities, stock, 'magic') < MAGIC.limit;
 }

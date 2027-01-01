@@ -2,6 +2,7 @@ import type { Wave } from './battle';
 import { INITIAL_GOLD } from './game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellIndex, type Cell, type Field } from './grid';
 import { LONG_WAVES } from './longWaves';
+import type { Perk } from './perk';
 import { WAVES, createWave, strongerWaves, type Opening } from './waves';
 
 export type StageId = 'small' | 'rocks' | 'beds' | 'open' | 'uturn' | 'center' | 'lane' | 'sprout' | 'pond' | 'meadow' | 'long';
@@ -18,7 +19,7 @@ export interface Stage {
 }
 
 /** 図から地形を作る。E：入口、C：城、#：岩、~：池、*：花壇、.：何もないマス。 */
-export function parseField(rows: readonly string[]): Field {
+export function parseField(rows: readonly string[], perk?: Perk): Field {
   const cols = rows[0]?.length ?? 0;
   if (cols > MAX_COLS || rows.length > MAX_ROWS || rows.some((row) => row.length !== cols)) {
     throw new Error('盤面の広さが正しくありません');
@@ -30,6 +31,7 @@ export function parseField(rows: readonly string[]): Field {
   return {
     cols, rows: rows.length, entrance: entrance[0]!, castle: castle[0]!,
     rocks: new Set([...find('#'), ...find('~')].map(cellIndex)), ponds: new Set(find('~').map(cellIndex)), beds: new Set(find('*').map(cellIndex)),
+    ...(perk && { perk }),
   };
 }
 
@@ -40,9 +42,9 @@ export function parseField(rows: readonly string[]): Field {
 const OPENINGS = {
   // 安く延ばせる道を、小さな群れが埋める。
   rocks: [
-    [['slime', 12, 55]],
-    [['orc', 2, 550], ['slime', 16, 55]],
-    [['orc', 3, 550], ['slime', 20, 55], ['goblin', 9, 150]],
+    [['slime', 12, 60]],
+    [['orc', 2, 600], ['slime', 16, 60]],
+    [['orc', 3, 625], ['slime', 20, 60], ['goblin', 9, 170]],
   ],
   // 2つの隊に分かれて、花壇の前の塔を休ませない。
   beds: [
@@ -52,9 +54,9 @@ const OPENINGS = {
   ],
   // 速いので、行きと帰りの両方で撃ちたい。
   uturn: [
-    [['wolf', 12, 50]],
-    [['goblin', 9, 120], ['wolf', 9, 95]],
-    [['goblin', 8, 130], ['shaman', 1, 65], ['goblin', 8, 130], ['shaman', 1, 65], ['wolf', 16, 105]],
+    [['wolf', 12, 55]],
+    [['goblin', 9, 140], ['wolf', 9, 110]],
+    [['goblin', 8, 155], ['shaman', 1, 80], ['goblin', 8, 155], ['shaman', 1, 80], ['wolf', 16, 125]],
   ],
   // 短い道を、硬い敵がそのまま歩く。
   center: [
@@ -70,9 +72,9 @@ const OPENINGS = {
   ],
   // 資金が少ない初めは、間を空けて1体ずつ来る。
   sprout: [
-    [['goblin', 12, 45, 50]],
-    [['goblin', 5, 70], ['shaman', 1, 35], ['goblin', 5, 70], ['shaman', 1, 35], ['wolf', 6, 55]],
-    [['goblin', 7, 120], ['shaman', 1, 60], ['goblin', 7, 120], ['shaman', 1, 60], ['slime', 6, 40], ['wolf', 12, 95]],
+    [['goblin', 12, 55, 50]],
+    [['goblin', 5, 95], ['shaman', 1, 45], ['goblin', 5, 95], ['shaman', 1, 45], ['wolf', 6, 75]],
+    [['goblin', 7, 155], ['shaman', 1, 80], ['goblin', 7, 155], ['shaman', 1, 80], ['slime', 6, 50], ['wolf', 12, 125]],
   ],
   // 池の庭なので、初めからカモが来る。
   pond: [
@@ -88,7 +90,19 @@ const OPENINGS = {
   ],
 } as const satisfies Partial<Record<StageId, Opening>>;
 
-/** この順に進む。新しい地形は1つずつ加える。数値は仮の値。 */
+/** 3つ目からの庭の特徴。地形の考えどころと合わせて、ほかの庭と違う建て方を選ぶ理由にする。数値はすべて仮。 */
+const PERKS = {
+  rocks: { label: 'かぼちゃ砲が45G', costs: { cannon: 45 } },
+  beds: { label: '霧吹きが35G', costs: { frost: 35 } },
+  uturn: { label: 'どんぐりの射程+0.5', archerRange: 0.5 },
+  center: { label: 'MPの回復が2倍', manaRegen: 2 },
+  lane: { label: 'バラの垣を3つ持つ', stock: { thorn: 3 } },
+  sprout: { label: 'どんぐりが20G', costs: { archer: 20 } },
+  pond: { label: 'つむじ風が20MP', spellMana: { tornado: 20 } },
+  meadow: { label: '塔の強化が約1/3の価格', upgradePercent: 33 },
+} as const satisfies Partial<Record<StageId, Perk>>;
+
+/** この順に進む。新しい地形は1つずつ加える。数値はすべて仮。 */
 export const STAGES: readonly Stage[] = [
   {
     id: 'small', name: '小さな庭', hint: '狭い庭で、道の延ばし方を試す', gold: INITIAL_GOLD,
@@ -129,8 +143,8 @@ export const STAGES: readonly Stage[] = [
       '..........',
       '..........',
       '........C.',
-    ]),
-    waves: strongerWaves(OPENINGS.rocks, 110, { kind: 'boar', hp: 6000 }),
+    ], PERKS.rocks),
+    waves: strongerWaves(OPENINGS.rocks, 125, { kind: 'boar', hp: 6000 }),
   },
   {
     id: 'beds', name: '花壇の庭', hint: '中央の花壇には何も置けない', gold: INITIAL_GOLD,
@@ -140,7 +154,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(3).fill('**********'),
       ...Array<string>(6).fill('..........'),
       '....C.....',
-    ]),
+    ], PERKS.beds),
     waves: strongerWaves(OPENINGS.beds, 115, { kind: 'boar', hp: 6000 }, 'shaman'),
   },
   {
@@ -149,8 +163,8 @@ export const STAGES: readonly Stage[] = [
       '.E..#...C.',
       ...Array<string>(11).fill('....#.....'),
       ...Array<string>(4).fill('..........'),
-    ]),
-    waves: strongerWaves(OPENINGS.uturn, 125, { kind: 'boar', hp: 8000 }, 'shaman'),
+    ], PERKS.uturn),
+    waves: strongerWaves(OPENINGS.uturn, 150, { kind: 'boar', hp: 9000 }, 'shaman'),
   },
   {
     id: 'center', name: '真ん中の温室', hint: '短い道を回り込ませる', gold: INITIAL_GOLD,
@@ -161,7 +175,7 @@ export const STAGES: readonly Stage[] = [
       '...*C*....',
       '...***....',
       ...Array<string>(6).fill('..........'),
-    ]),
+    ], PERKS.center),
     // 道が短いので、HPの上げ幅は前の庭より小さくする。
     waves: strongerWaves(OPENINGS.center, 110, { kind: 'mole', hp: 5000 }, 'shaman'),
   },
@@ -184,7 +198,7 @@ export const STAGES: readonly Stage[] = [
       '..########',
       '..........',
       '........C.',
-    ]),
+    ], PERKS.lane),
     waves: strongerWaves(OPENINGS.lane, 110, { kind: 'boar', hp: 8000 }, 'shaman'),
   },
   {
@@ -193,9 +207,9 @@ export const STAGES: readonly Stage[] = [
       '.E........',
       ...Array<string>(14).fill('..........'),
       '........C.',
-    ]),
+    ], PERKS.sprout),
     // 資金の差は最後まで残るので、初めは弱くし、増えた資金に合わせて強くする。
-    waves: strongerWaves(OPENINGS.sprout, [100, 110], { kind: 'mole', hp: 6000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.sprout, [130, 125], { kind: 'mole', hp: 7000 }, 'shaman'),
   },
   {
     id: 'pond', name: '水鳥の池', hint: '池の左右、どちらを通らせるか選ぶ', gold: INITIAL_GOLD,
@@ -205,7 +219,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(9).fill('..~~~~~...'),
       ...Array<string>(3).fill('..........'),
       '....C.....',
-    ]),
+    ], PERKS.pond),
     waves: strongerWaves(OPENINGS.pond, [115, 110], { kind: 'boar', hp: 7500 }, 'duck'),
   },
   {
@@ -216,7 +230,7 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(5).fill('**********'),
       // 温室の隣も花壇にする。塔を置けると、花畑の手前で止める庭にならない。
       '********C*',
-    ]),
+    ], PERKS.meadow),
     waves: strongerWaves(OPENINGS.meadow, 125, { kind: 'mole', hp: 7500 }, 'duck'),
   },
 ];

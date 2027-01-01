@@ -224,10 +224,11 @@ export function mountStageMap(
       const { stage, open, best } = row;
       const stars = open && best !== null ? starsOf(best) : null;
       const badge = (open ? markOf(stage) : '') || (row === next ? '次の庭' : '');
-      const label = `ステージ${i + 1} ${stage.name}。${stars ? `星${stars}、` : ''}${open ? progressLabel(row) : '前の庭をクリアすると選べます'}${badge ? `。${badge}` : ''}`;
+      const label = `ステージ${i + 1} ${stage.name}。${stars ? `星${stars}、` : ''}${open ? progressLabel(row) : '前の庭をクリアすると選べます'}${stage.field.perk ? `。特徴：${stage.field.perk.label}` : ''}${badge ? `。${badge}` : ''}`;
       return node('li', '', spot(label, open, stage, row === next, hillClip(i, rows.length),
         node('b', '', `${i + 1} ${stage.name}`),
         node('small', 'map-record', ...(stars ? [node('span', 'stars', starMarks(stars))] : []), progressLabel(row)),
+        ...(stage.field.perk ? [node('small', 'map-perk', stage.field.perk.label)] : []),
         ...(badge ? [node('small', 'map-badge', badge)] : [])));
     }));
   };

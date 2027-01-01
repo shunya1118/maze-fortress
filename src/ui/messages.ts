@@ -1,9 +1,9 @@
-import { ICE, MANA_UNITS, SPELLS, THORN, TICKS_PER_SECOND, effectRange, meteorPercent, towerPower, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
+import { ICE, MANA_UNITS, THORN, TICKS_PER_SECOND, effectRange, meteorPercent, spellManaOf, towerPower, type BattleStats, type EnemyKind, type SpellKind, type Wave } from '../core/battle';
 import {
-  FACILITY_COST, MAX_LEVEL, isSpecialWall, isTower, nextUpgradeCost, type FacilityKind, type TowerKind, type TowerLevel,
+  MAX_LEVEL, facilityCost, isSpecialWall, isTower, nextUpgradeCost, type FacilityKind, type TowerKind, type TowerLevel,
 } from '../core/facility';
 import { canAfford, cheapestUpgrade, type Action, type GameState, type RejectReason } from '../core/game';
-import { cellIndex, type Cell } from '../core/grid';
+import { cellIndex, type Cell, type Field } from '../core/grid';
 import { stepCount } from '../core/path';
 import { REWARDS, repairedHp, upgradeLimit, type RewardId } from '../core/rewards';
 import { STAGES } from '../core/stages';
@@ -67,7 +67,7 @@ export function rejectMessage(reason: RejectReason, action?: Action, state?: Gam
         return next ? `資金が足りません（Lv${next.level}への強化は${next.cost}G）` : '資金が足りません';
       }
       return action?.type === 'build' || action?.type === 'build-line'
-        ? `資金が足りません（${FACILITY_NAME[action.facility]}は${FACILITY_COST[action.facility]}G）`
+        ? `資金が足りません（${FACILITY_NAME[action.facility]}は${facilityCost(action.facility, state?.field.perk)}G）`
         : '資金が足りません';
     case 'no-stock':
       return '手持ちがありません（報酬でもらえます）';
@@ -81,10 +81,10 @@ export function rejectMessage(reason: RejectReason, action?: Action, state?: Gam
 }
 
 /** そのマスの塔の、次の段階と価格。塔がないか、最大なら null。 */
-export function nextUpgrade({ facilities, levels }: GameState, cell: Cell): { level: number; cost: number } | null {
+export function nextUpgrade({ facilities, levels, field }: GameState, cell: Cell): { level: number; cost: number } | null {
   const kind = facilities.get(cellIndex(cell));
   const level = levels.get(cellIndex(cell)) ?? 1;
-  const cost = kind && isTower(kind) ? nextUpgradeCost(kind, level) : null;
+  const cost = kind && isTower(kind) ? nextUpgradeCost(kind, level, field.perk) : null;
   return cost === null ? null : { level: level + 1, cost };
 }
 
@@ -103,7 +103,7 @@ export function formatDelta(delta: number): string {
 
 /** 次の1つに使うもの。手持ちがあれば残りの数、なければ価格。 */
 export function priceLabel(state: GameState, facility: FacilityKind): string {
-  const cost = FACILITY_COST[facility];
+  const cost = facilityCost(facility, state.field.perk);
   return state.stock[facility] > 0 || cost === null ? `残${state.stock[facility]}` : `${cost}G`;
 }
 
@@ -158,9 +158,12 @@ function rewardLabel(id: RewardId): string {
   return reward.type === 'upgrade' ? STAT_SHORT[reward.stat] : `${FACILITY_NAME[reward.facility]}×${reward.amount}`;
 }
 
+/** 報酬の説明に使う、今の状態。 */
+export type RewardView = Pick<GameSession, 'stats' | 'castleHp' | 'state'>;
+
 /** 報酬の名前と、受け取ると何が変わるか。 */
 export function describeReward(
-  id: RewardId, { stats, castleHp }: Pick<GameSession, 'stats' | 'castleHp'>,
+  id: RewardId, { stats, castleHp, state }: RewardView,
 ): { name: string; effect: string } {
   const reward = REWARDS[id];
   if (reward.type === 'upgrade') {
@@ -171,7 +174,7 @@ export function describeReward(
     };
     return {
       name: `${STAT_NAME[reward.stat]}アップ`,
-      effect: `${show(now)} → ${show(now + reward.amount)}（最大${show(upgradeLimit(reward))}）`,
+      effect: `${show(now)} → ${show(now + reward.amount)}（最大${show(upgradeLimit(reward, state.field.perk))}）`,
     };
   }
   if (reward.type === 'repair') {
@@ -185,7 +188,7 @@ export function describeReward(
 
 /** 値札に出す、報酬の名前と数値。内容は describeReward と同じ。 */
 export function rewardTag(
-  id: RewardId, session: Pick<GameSession, 'stats' | 'castleHp'>,
+  id: RewardId, session: RewardView,
 ): { readonly name: string; readonly value: string; readonly note: string } {
   const reward = REWARDS[id];
   const { effect } = describeReward(id, session);
@@ -203,7 +206,8 @@ export function rewardTag(
 
 export const SPELL_NAME: Readonly<Record<SpellKind, string>> = { meteor: 'スイカ落とし', blizzard: '霜おろし', tornado: 'つむじ風' };
 
-export const spellCost = (kind: SpellKind): number => SPELLS[kind].cost / MANA_UNITS;
+/** その庭で、魔法に使うMP。 */
+export const spellCost = (kind: SpellKind, field: Field): number => spellManaOf(kind, field) / MANA_UNITS;
 
 const AIM_MESSAGE: Readonly<Record<SpellKind, string>> = {
   meteor: 'スイカを落とすマスをタップ（ボタンでやめる）',
@@ -245,12 +249,12 @@ export function watchedMessage({ battle, watched }: GameSession): string | null 
   return `${statuses.length ? `【${statuses.join('・')}】` : ''}${feature}`;
 }
 
-function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' | 'not-fighting'): string {
+function castRejection(kind: SpellKind, reason: 'outside' | 'insufficient-mana' | 'not-fighting', field: Field): string {
   switch (reason) {
     case 'outside':
       return '盤面の外には使えません';
     case 'insufficient-mana':
-      return `MPが足りません（${SPELL_NAME[kind]}は${spellCost(kind)}MP）`;
+      return `MPが足りません（${SPELL_NAME[kind]}は${spellCost(kind, field)}MP）`;
     case 'not-fighting':
       return '戦闘中だけ使えます';
   }
@@ -316,8 +320,10 @@ export function wavesMessage(waves: number, record: WavesRecord | null): string 
   return waves >= record.best ? `${result}（これまでの最高）` : `${result}（最高はWave ${record.best}）`;
 }
 
+/** 始まるときの案内。特徴のある庭では、2行目に特徴を書く。 */
 export function stageMessage(session: GameSession): string {
-  return `${session.isLong ? '' : `${stageLabel(session)} `}${session.stage.name}：${session.stage.hint}`;
+  const { name, hint, field: { perk } } = session.stage;
+  return `${session.isLong ? '' : `${stageLabel(session)} `}${name}：${hint}${perk ? `\n庭の特徴：${perk.label}` : ''}`;
 }
 
 /** 途中から続けたときの、開いた直後の案内。まだ何もしていなければ、ステージの説明を出す。 */
@@ -357,7 +363,7 @@ export function describeEvent(session: GameSession, event: SessionEvent): Messag
     return { text: rejectMessage(event.result.reason, event.action, event.before), rejected: true };
   }
   if (event.type === 'cast' && !event.result.ok) {
-    return { text: castRejection(event.kind, event.result.reason), rejected: true };
+    return { text: castRejection(event.kind, event.result.reason, session.state.field), rejected: true };
   }
   return { text: describeSuccess(session, event), rejected: false };
 }

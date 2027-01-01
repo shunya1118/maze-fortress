@@ -191,6 +191,12 @@ export const TORNADO = {
 export const SPELLS = { meteor: METEOR, blizzard: BLIZZARD, tornado: TORNADO } as const;
 export type SpellKind = keyof typeof SPELLS;
 
+/** その庭で、魔法に使うMPの単位。 */
+export function spellManaOf(kind: SpellKind, { perk }: Field): number {
+  const mana = perk?.spellMana?.[kind];
+  return mana === undefined ? SPELLS[kind].cost : mana * MANA_UNITS;
+}
+
 /** 唱えた魔法と、狙ったマス。 */
 export interface Cast {
   readonly kind: SpellKind;
@@ -352,7 +358,7 @@ export function createBattle(
     towers: placed.flatMap(({ kind, cell, level }) => (isTower(kind) ? [{ kind, level, cell, cooldown: 0 }] : [])),
     thorns: cellsOf('thorn'),
     ices: cellsOf('ice'),
-    manaRegen: MANA_REGEN + Math.min(cellsOf('magic').length, MAGIC.limit) * MAGIC.regen,
+    manaRegen: MANA_REGEN * (field.perk?.manaRegen ?? 1) + Math.min(cellsOf('magic').length, MAGIC.limit) * MAGIC.regen,
     enemies: [],
     tick: 0,
     spawned: 0,
@@ -378,7 +384,7 @@ export type CastResult =
  * 停止中に唱えても、再開するまで戦闘は進まない。
  */
 export function castSpell(state: BattleState, kind: SpellKind, cell: Cell): CastResult {
-  const { cost } = SPELLS[kind];
+  const cost = spellManaOf(kind, state.field);
   if (state.outcome !== 'fighting') return { ok: false, reason: 'not-fighting' };
   if (!isInside(state.field, cell)) return { ok: false, reason: 'outside' };
   if (state.mana < cost) return { ok: false, reason: 'insufficient-mana' };
