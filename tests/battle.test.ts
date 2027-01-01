@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCHER, BLIZZARD, CANNON, CASTLE_MAX_HP, ENEMIES, FROST, ICE, THORN, TORNADO, INITIAL_MANA, MANA_UNITS, MAX_MANA, METEOR, TICKS_PER_SECOND, UNITS_PER_CELL,
-  castSpell, createBattle, isBurrowed, isCharging, isChilled, positionOnPath, remainingEnemies, spawnOf, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type EnemyKind, type SpellKind, type Wave,
+  castSpell, createBattle, enemySpeed, enemyStatuses, isBurrowed, isCharging, isChilled, positionOnPath, remainingEnemies, spawnOf, stepBattle, isWithin, ticksToBurrow, type BattleState, type Cast, type Enemy, type EnemyKind, type SpellKind, type Wave,
 } from '../src/core/battle';
 import { FixedStepClock } from '../src/core/clock';
 import { createGame, type GameState } from '../src/core/game';
@@ -459,6 +459,90 @@ describe('ボス（鎧イノシシ）', () => {
     };
     expect(pushes(boss, 4)).toEqual([2, 1, 0, 0]);
     expect(pushes(goblin, 5)).toEqual([5, 3, 1, 0, 0]);
+  });
+});
+
+describe('庭だけの敵の能力', () => {
+  const PATH = row(0, 0, 9);
+  /** 道の上に敵を並べた戦闘。最初の敵の番号は0。 */
+  const scene = (kinds: readonly EnemyKind[], progress: number, facilities: Facilities = new Map(), path: readonly Cell[] = PATH, field = OPEN_FIELD): BattleState => ({
+    ...createBattle(facilities, path, {
+      stats: BASE_STATS, field, castleHp: 20, mana: MAX_MANA, wave: { spawns: kinds.map((kind, n) => ({ kind, hp: 1000, tick: n })) },
+    }),
+    tick: THORN.interval + 1, spawned: kinds.length,
+    enemies: kinds.map((_, id) => ({ id, hp: 1000, progress: progress * UNITS_PER_CELL })),
+  });
+  const near = (kind: 'archer' | 'cannon' | 'frost' | 'thorn') => new Map([[cellIndex(at(4, 1)), kind]]);
+
+  it('カタツムリ：1発ごとに6減る。弱い攻撃でも1は受け、HPは増えない', () => {
+    const lost = (facility: 'archer' | 'cannon' | 'frost') => [...stepBattle(scene(['goblin'], 4, near(facility))).enemies, ...stepBattle(scene(['snail'], 4, near(facility))).enemies].map(({ hp }) => 1000 - hp);
+    expect([lost('archer'), lost('cannon'), lost('frost')]).toEqual([[10, 4], [18, 12], [3, 1]]);
+    const pricked = stepBattle({ ...scene(['snail'], 4, near('thorn')), tick: THORN.interval });
+    expect(pricked.enemies[0]!.hp).toBe(999);
+    const cast = castSpell(scene(['snail'], 4), 'meteor', at(4, 0));
+    expect(cast.ok && stepBattle(cast.state).enemies[0]!.hp).toBe(1000 - (30 + 150 - 6));
+  });
+
+  it('ペンギン：曲がってから3マス歩くと滑り、次に曲がると戻る。つむじ風で戻ると決め直す', () => {
+    const path = [...row(0, 0, 5), ...Array.from({ length: 5 }, (_, n) => at(5, n + 1))];
+    const { speed, slide } = ENEMIES.penguin;
+    const speedAt = (progress: number) => {
+      const state = scene(['penguin'], progress, new Map(), path);
+      return enemySpeed(state, state.enemies[0]!);
+    };
+    expect([0, 2.99, 3, 4.99, 5, 7.99, 8, 9.9].map(speedAt)).toEqual([speed, speed, slide!.speed, slide!.speed, speed, speed, slide!.speed, slide!.speed]);
+    const sliding = scene(['penguin'], 4, new Map(), path);
+    expect(enemyStatuses(sliding, sliding.enemies[0]!)).toEqual(['sliding']);
+    const cast = castSpell(sliding, 'tornado', at(4, 0));
+    const back = cast.ok ? stepBattle(cast.state) : sliding;
+    expect([back.enemies[0]!.progress, enemySpeed(back, back.enemies[0]!)]).toEqual([0, speed]);
+    // 滑っていても、遅くする効果は半分になる。
+    expect(enemySpeed({ ...sliding, ices: [at(4, 1)] }, sliding.enemies[0]!)).toBe(slide!.speed / ICE.slowdown);
+  });
+
+  it('ミツバチ：花壇のマスの上だけ2倍の速さになり、出ると戻る。ほかの敵は変わらない', () => {
+    const field = { ...OPEN_FIELD, beds: new Set([at(3, 0), at(4, 0)].map(cellIndex)) };
+    const speedAt = (kind: EnemyKind, progress: number) => {
+      const state = scene([kind], progress, new Map(), PATH, field);
+      return enemySpeed(state, state.enemies[0]!);
+    };
+    expect([2, 2.5, 4, 4.49, 4.5].map((progress) => speedAt('bee', progress))).toEqual([24, 48, 48, 48, 24]);
+    expect(speedAt('goblin', 3)).toBe(ENEMIES.goblin.speed);
+  });
+
+  it.each(['archer', 'cannon', 'frost', 'thorn'] as const)('イタチ：%s の最初の1発だけをかわし、次からは当たる', (kind) => {
+    const before = { ...scene(['weasel'], 4, near(kind)), tick: THORN.interval };
+    expect(enemyStatuses(before, before.enemies[0]!)).toEqual(['alert']);
+    const first = stepBattle(before);
+    const [enemy] = first.enemies;
+    expect([enemy!.hp, enemy!.dodged, enemy!.chilledUntil]).toEqual([1000, true, undefined]);
+    expect(enemyStatuses(first, enemy!)).toEqual([]);
+    const again = stepBattle({ ...first, tick: THORN.interval * 2, towers: first.towers.map((tower) => ({ ...tower, cooldown: 0 })) });
+    expect(again.enemies[0]!.hp).toBeLessThan(1000);
+    expect(again.enemies[0]!.chilledUntil !== undefined).toBe(kind === 'frost');
+  });
+
+  it('イタチ：スイカ落としもかわす。傷つけない魔法は当たり、かわす構えは残る。巻き込まれたほかの敵は傷つく', () => {
+    const cast = (kind: SpellKind) => {
+      const result = castSpell(scene(['weasel', 'goblin'], 4), kind, at(4, 0));
+      return result.ok ? stepBattle(result.state).enemies : [];
+    };
+    const [weasel, rabbit] = cast('meteor');
+    expect([weasel!.hp, weasel!.dodged, rabbit!.hp]).toEqual([1000, true, 1000 - 180]);
+    expect([cast('blizzard')[0]!.frozenUntil !== undefined, cast('blizzard')[0]!.dodged]).toEqual([true, undefined]);
+    expect([cast('tornado')[0]!.pushes, cast('tornado')[0]!.dodged]).toEqual([1, undefined]);
+  });
+
+  it('カタツムリには、同じ資金のかぼちゃ砲が、どんぐり小屋の1.5倍以上のダメージを与える', () => {
+    const dealt = (kind: EnemyKind, facility: 'archer' | 'cannon', count: number) => {
+      const facilities: Facilities = new Map(Array.from({ length: count }, (_, n) => [cellIndex(at(1 + n, 1)), facility] as const));
+      const state = scene(Array<EnemyKind>(4).fill(kind), 0, facilities);
+      let lost = 0;
+      run(state, ({ enemies }) => { lost = Math.max(lost, enemies.reduce((sum, { hp }) => sum + 1000 - hp, 0)); });
+      return lost;
+    };
+    const ratio = (kind: EnemyKind) => dealt(kind, 'cannon', 3) / dealt(kind, 'archer', 6);
+    expect(ratio('snail') / ratio('orc')).toBeGreaterThan(1.5);
   });
 });
 

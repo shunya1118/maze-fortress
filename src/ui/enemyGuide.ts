@@ -3,10 +3,12 @@ import {
 } from '../core/battle';
 
 export const ENEMY_NAME: Readonly<Record<EnemyKind, string>> = {
-  boar: '鍋イノシシ', mole: 'モグラ', goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル', duck: 'カモ', duckling: '子ガモ',
+  boar: '鍋イノシシ', mole: 'モグラ',
+  snail: 'カタツムリ', penguin: 'ペンギン', bee: 'ミツバチ', weasel: 'イタチ',
+  goblin: 'ウサギ', wolf: 'キツネ', slime: 'ハリネズミ', orc: 'クマ', shaman: 'カエル', duck: 'カモ', duckling: '子ガモ',
 };
 
-/** 並べる順。ボスを先頭にする。 */
+/** 並べる順。ボスを先頭に、その庭だけの敵をその次にする。 */
 export const ENEMY_ORDER = Object.keys(ENEMY_NAME) as readonly EnemyKind[];
 
 const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
@@ -22,6 +24,10 @@ const NOTES: Readonly<Record<EnemyKind, { feature: string; tip: string }>> = {
   },
   duck: { feature: '倒すと、その場で足の速い子ガモ3羽に分かれる', tip: '温室の手前にも塔を残し、分かれた子ガモを受け止める' },
   duckling: { feature: 'カモを倒すと出てくる。HPは低いが、足が速い', tip: 'かぼちゃ砲やバラの垣で、まとめて攻撃する' },
+  snail: { feature: '殻が硬く、1発ごとにダメージを6減らす。足は遅い', tip: 'かぼちゃ砲や強化した塔の、重い一発で攻撃する' },
+  penguin: { feature: 'まっすぐ3マス歩くと滑って速くなる。曲がると元の速さに戻る', tip: '道をこまめに曲げて、滑らせない' },
+  bee: { feature: '花壇の上では、2倍の速さで飛ぶ', tip: '花壇に入る前に倒し切る。花壇の手前に塔を集める' },
+  weasel: { feature: '頭に葉っぱがある間、最初の1発を必ずかわす', tip: '手数の多いどんぐり小屋やバラの垣で、早めに葉っぱを落とす' },
 };
 
 export interface EnemyInfo {
@@ -34,8 +40,8 @@ export interface EnemyInfo {
   readonly pace: '遅い' | '普通' | '速い';
   /** 1秒に進むマス。 */
   readonly speed: number;
-  /** 突進するボスだけが持つ、突進中の速さ。 */
-  readonly chargeSpeed?: number;
+  /** 途中で速くなる敵だけが持つ、そのときの速さ。 */
+  readonly fast?: { readonly when: string; readonly speed: number };
   readonly damage: number;
   readonly feature: string;
   readonly tip: string;
@@ -55,23 +61,24 @@ export function describeEnemies({ spawns }: Wave): readonly EnemyInfo[] {
 }
 
 function describeEnemy(kind: EnemyKind, count: number, hp: number): EnemyInfo {
-  const { speed, damage, boss, brood } = ENEMIES[kind];
+  const { speed, damage, boss, brood, slide, bedSpeed } = ENEMIES[kind];
+  const fast = ([['突進中', boss?.chargeSpeed], ['滑走中', slide?.speed], ['花壇', bedSpeed]] as const).find(([, value]) => value !== undefined);
   const base = ENEMIES.goblin.speed;
   return {
     kind, name: ENEMY_NAME[kind], boss: boss !== undefined, count, hp,
     pace: speed < base ? '遅い' : speed > base ? '速い' : '普通',
     speed: cellsPerSecond(speed),
-    ...(boss?.chargeSpeed && { chargeSpeed: cellsPerSecond(boss.chargeSpeed) }),
+    ...(fast && { fast: { when: fast[0], speed: cellsPerSecond(fast[1]!) } }),
     damage, ...NOTES[kind],
     ...(brood && { brood: describeEnemy(brood.kind, brood.count, broodHp({ kind, hp })) }),
   };
 }
 
 /** 速さの文。例：速い（毎秒1.6マス）。 */
-export const describePace = ({ pace, speed, chargeSpeed }: EnemyInfo): string =>
-  `${pace}（毎秒${speed}マス${chargeSpeed === undefined ? '' : `、突進中は${chargeSpeed}`}）`;
+export const describePace = ({ pace, speed, fast }: EnemyInfo): string =>
+  `${pace}（毎秒${speed}マス${fast ? `、${fast.when}は${fast.speed}` : ''}）`;
 
-const STATUS_NAME: Readonly<Record<EnemyStatus, string>> = { frozen: '凍結中', chilled: '減速中', charging: '突進中', burrowed: '潜行中' };
+const STATUS_NAME: Readonly<Record<EnemyStatus, string>> = { frozen: '凍結中', chilled: '減速中', charging: '突進中', burrowed: '潜行中', sliding: '滑走中', speeding: '花で加速中', alert: '身構え中' };
 
 /** 防衛中に選んだ敵の、今の様子。 */
 export interface WatchedEnemy {

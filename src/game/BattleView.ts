@@ -1,6 +1,6 @@
 import type * as Phaser from 'phaser';
 import {
-  CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isBurrowed, isCharging, isChilled,
+  CANNON, ENEMIES, FROST, SPELLS, UNITS_PER_CELL, enemySpeed, isBoss, isBurrowed, isCharging, isChilled, isSliding,
   isFrozen, positionOnPath, spawnOf, ticksToBurrow,
   type BattleState, type Cast, type Defeat, type Enemy, type EnemyKind, type Heal, type Shot, type SpellKind,
 } from '../core/battle';
@@ -14,11 +14,11 @@ import { SPELL_PIECES, drawSpellPiece, type SpellPiece } from './spellArt';
 import { SPELL_MS, fallMs, spellFrame, windTrail } from './spellEffect';
 
 const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
-/** 敵の絵の名前。changed は、突進中や潜っている間のボスの姿。 */
+/** 敵の絵の名前。changed は、突進中や潜っている間のボス、滑るペンギン、葉っぱを落としたイタチの姿。 */
 const enemyKey = (kind: EnemyKind, look: EnemyLook, changed: boolean) => `${kind}-${changed ? 'changed-' : ''}${look}`;
 /** 用意する絵の組み合わせ。姿が変わるのはボスだけ。 */
 const ENEMY_ART = ENEMY_KINDS.flatMap((kind) =>
-  (ENEMIES[kind].boss ? [false, true] : [false]).flatMap((changed) =>
+  (ENEMIES[kind].boss || ENEMIES[kind].slide || ENEMIES[kind].dodges ? [false, true] : [false]).flatMap((changed) =>
     ENEMY_LOOKS.map((look) => ({ kind, look, changed, key: enemyKey(kind, look, changed) }))));
 /** 絵の中心から足元まで。単位は、大きさが1のときのマス。 */
 const FOOT = 0.44;
@@ -451,10 +451,11 @@ export class BattleView {
     const boss = isBoss(battle.wave, enemy);
     const charging = isCharging(battle.wave, enemy);
     const burrowed = isBurrowed(battle, enemy);
+    const sliding = isSliding(battle, enemy);
     const frozen = isFrozen(battle, enemy);
-    // 土の山は跳ねない。
-    const hop = burrowed ? 0 : this.#hops.get(enemy.id)!;
-    const key = enemyKey(kind, frozen ? 'frozen' : isChilled(battle, enemy) ? 'chilled' : 'normal', charging || burrowed);
+    // 土の山と、滑っている敵は跳ねない。
+    const hop = burrowed || sliding ? 0 : this.#hops.get(enemy.id)!;
+    const key = enemyKey(kind, frozen ? 'frozen' : isChilled(battle, enemy) ? 'chilled' : 'normal', charging || burrowed || sliding || enemy.dodged === true);
     let sprite = this.#sprites.get(enemy.id);
     if (!sprite) {
       sprite = this.#scene.add.image(0, 0, key);

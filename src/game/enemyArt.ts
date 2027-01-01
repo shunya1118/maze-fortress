@@ -6,7 +6,7 @@ export const ENEMY_LOOKS = ['normal', 'chilled', 'frozen'] as const;
 export type EnemyLook = (typeof ENEMY_LOOKS)[number];
 
 /** 盤面に出す大きさ。1なら、絵の1マス分が盤面の1マスになる。 */
-export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, shaman: 0.95, duck: 0.95, duckling: 0.62, boar: 1.4, mole: 1.4 };
+export const ENEMY_SCALE: Readonly<Record<EnemyKind, number>> = { goblin: 0.85, wolf: 0.85, slime: 0.8, orc: 1.08, shaman: 0.95, duck: 0.95, duckling: 0.62, snail: 0.95, penguin: 0.9, bee: 0.85, weasel: 0.88, boar: 1.4, mole: 1.4 };
 /** 盤面に出す絵の範囲。中心をマスの中心に合わせるので、どの敵も同じにする。 */
 const BOARD_BOX: Box = { x: 0, y: 0, size: 164 };
 /** 盤面の絵の一辺。単位はマス。 */
@@ -21,15 +21,20 @@ const ICON_BOX: Readonly<Record<EnemyKind, Box>> = {
   shaman: { x: 1, y: -2, size: 116 },
   duck: { x: 0, y: -6, size: 128 },
   duckling: { x: 3, y: 2, size: 104 },
+  snail: { x: 2, y: -4, size: 120 },
+  penguin: { x: 2, y: -6, size: 116 },
+  bee: { x: 0, y: -6, size: 116 },
+  weasel: { x: 2, y: -10, size: 126 },
   boar: { x: 4, y: -2, size: 146 },
   mole: { x: 2, y: -4, size: 124 },
 };
 
 const ART: Readonly<Record<EnemyKind, (pen: Pen, changed: boolean) => void>> = {
-  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, shaman: drawFrog, duck: drawDuck, duckling: drawDuckling, boar: drawBoar, mole: drawMole,
+  goblin: drawRabbit, wolf: drawFox, slime: drawHedgehog, orc: drawBear, shaman: drawFrog, duck: drawDuck, duckling: drawDuckling,
+  snail: drawSnail, penguin: drawPenguin, bee: drawBee, weasel: drawWeasel, boar: drawBoar, mole: drawMole,
 };
 
-/** 遅い敵は水色にし、止まった敵は足元も凍らせる。changed は、突進中や潜っている間のボスの姿。 */
+/** 遅い敵は水色にし、止まった敵は足元も凍らせる。changed は、突進中や潜っている間のボス、滑るペンギン、葉っぱを落としたイタチの姿。 */
 function enemyArt(kind: EnemyKind, look: EnemyLook, changed: boolean): Art {
   return (pen) => {
     ART[kind](pen, changed);
@@ -201,6 +206,89 @@ function drawDuckling(pen: Pen): void {
   pen.path('M34 -14 C44 -14 52 -9 54 -5 C48 1 40 2 34 0Z', '#ef7f2a');
   eye(pen, 21, -14, 6.4);
   pen.ellipse(8, -2, 6, 4, '#f49a6a', 0.8);
+}
+
+/** 渦巻きの大きな殻を背負ったカタツムリ。 */
+function drawSnail(pen: Pen): void {
+  pen.path('M-50 40 C-44 26 -20 28 4 28 C18 28 20 8 32 2 C46 -4 56 8 52 22 C48 38 34 42 16 42 L-44 43Z', '#e8c48f');
+  pen.path('M-44 42 C-20 34 20 38 46 30 C40 40 30 43 16 43Z', '#c99a62');
+  pen.line('M34 4 L28 -22 M44 4 L50 -20', '#e8c48f', 6);
+  pen.ellipse(-10, 2, 37, 35, '#7a4a8c');
+  pen.ellipse(-10, 2, 30, 28, '#a56bb5');
+  pen.line('M-34 10 C-36 -18 -4 -28 10 -8 C20 10 -2 26 -14 14 C-22 4 -10 -8 -2 0', '#5d3470', 6.5);
+  pen.path('M-34 -12 C-28 -24 -18 -27 -10 -27 C-18 -22 -24 -16 -28 -8Z', '#e0b8ea', 0.8);
+  eye(pen, 27, -25, 6.5);
+  eye(pen, 50, -23, 6.5);
+  pen.line('M40 22 Q46 26 50 20', '#6b4526', 3);
+  pen.ellipse(34, 17, 5, 3.4, '#ee9d8f', 0.8);
+}
+
+/** 赤い帽子のペンギン。滑っている間は、腹ばいになる。 */
+function drawPenguin(pen: Pen, sliding: boolean): void {
+  if (sliding) {
+    pen.path('M-50 18 L-64 8 L-60 26Z M-48 28 L-62 38 L-44 36Z', '#ef8f35');
+    pen.path('M-54 24 C-46 -4 0 -14 32 -8 C52 0 54 30 34 38 C0 46 -44 42 -54 24Z', '#2b2f45');
+    pen.path('M-38 34 C-12 24 20 26 44 24 C42 36 30 40 12 41 C-10 43 -32 40 -38 34Z', '#fffdf4');
+    pen.path('M-12 8 C-24 -8 -40 -14 -50 -12 C-42 4 -26 16 -8 18Z', '#454b6b');
+    pen.ellipse(38, 4, 14, 13, '#fffdf4');
+    eye(pen, 39, 1, 4.8);
+    pen.path('M48 6 L68 11 L49 17Z', '#ef8f35');
+    pen.path('M14 -8 C16 -30 40 -30 46 -8Z', '#d8483c');
+    pen.rect(11, -12, 38, 8, 4, '#fff3df');
+    pen.ellipse(14, -25, 7, 7, '#fff3df');
+    pen.line('M-34 -24 H-60 M-20 -36 H-46', '#8fc4e0', 4.5);
+    return;
+  }
+  pen.ellipse(-12, 40, 14, 6, '#ef8f35');
+  pen.ellipse(17, 40, 14, 6, '#ef8f35');
+  pen.path('M-32 10 C-46 18 -48 30 -44 36 C-34 32 -28 24 -26 16Z', '#454b6b');
+  pen.path('M-32 20 C-34 -24 -18 -44 6 -44 C32 -44 42 -20 38 18 C36 42 -28 44 -32 20Z', '#2b2f45');
+  pen.path('M-12 22 C-14 2 -2 -6 14 -6 C32 -6 36 8 34 22 C32 40 -10 42 -12 22Z', '#fffdf4');
+  pen.ellipse(18, -18, 18, 15, '#fffdf4');
+  pen.ellipse(6, -12, 5, 3.4, '#ee9d8f', 0.85);
+  eye(pen, 17, -19, 5);
+  pen.path('M28 -18 L48 -11 L28 -6Z', '#ef8f35');
+  pen.path('M-4 4 C-16 8 -24 20 -22 30 C-10 28 0 18 4 8Z', '#454b6b');
+  pen.path('M-18 -34 C-16 -62 26 -62 30 -34Z', '#d8483c');
+  pen.rect(-22, -38, 56, 9, 4.5, '#fff3df');
+  pen.ellipse(-4, -58, 8, 8, '#fff3df');
+}
+
+/** 太い黒しまのミツバチ。体は宙に浮かせ、白い羽を大きくする。 */
+function drawBee(pen: Pen): void {
+  pen.path('M-40 10 L-58 16 L-40 20Z', DARK);
+  pen.path('M-8 -12 C-44 -24 -44 -62 -22 -60 C-4 -58 4 -32 2 -12Z', '#d5ecf5');
+  pen.path('M0 -12 C-8 -44 6 -66 22 -60 C36 -52 24 -24 10 -10Z', '#f4fcff');
+  pen.ellipse(-6, 12, 38, 26, '#f6b81f');
+  pen.path('M-30 -7 C-24 -12 -20 -13 -16 -13 C-22 4 -22 22 -16 37 C-22 36 -26 34 -30 31 C-36 18 -36 4 -30 -7Z', DARK);
+  pen.path('M-7 -14 H5 C0 4 0 22 5 38 H-7 C-12 22 -12 4 -7 -14Z', DARK);
+  pen.line('M22 -18 C22 -32 28 -38 36 -38 M34 -16 C38 -28 44 -32 50 -30', DARK, 4);
+  pen.ellipse(37, -38, 4.5, 4.5, DARK);
+  pen.ellipse(51, -30, 4.5, 4.5, DARK);
+  pen.ellipse(28, 6, 24, 23, '#ffd24a');
+  eye(pen, 34, 2, 6);
+  pen.ellipse(24, 14, 5.5, 3.6, '#ee8f6a', 0.85);
+  pen.line('M37 16 Q42 19 46 14', '#5b2f1c', 3);
+}
+
+/** 胴の長いイタチ。攻撃をかわすまでは、頭に緑の葉っぱをのせている。 */
+function drawWeasel(pen: Pen, dropped: boolean): void {
+  pen.path('M-24 24 C-48 30 -66 14 -62 -6 C-52 -4 -48 10 -28 8Z', '#6d3b25');
+  pen.path('M-62 -6 C-64 4 -62 10 -58 14 C-52 8 -54 -2 -62 -6Z', '#33201a');
+  pen.line('M-20 28 L-26 39 M14 28 L20 39', '#55301f', 9);
+  pen.path('M-38 20 C-36 2 -12 6 4 0 C14 -6 14 -20 22 -26 L42 -12 C40 8 36 30 16 33 C-8 37 -38 38 -38 20Z', '#8a4f33');
+  pen.path('M30 -6 C34 10 26 28 10 30 C20 20 18 6 20 -4Z', '#fff0d6');
+  pen.line('M-12 30 L-14 40 M24 28 L28 39', '#6d3b25', 9);
+  pen.ellipse(15, -34, 7.5, 7.5, '#6d3b25');
+  pen.ellipse(36, -37, 7.5, 7.5, '#8a4f33');
+  pen.path('M8 -20 C8 -38 38 -42 48 -24 C56 -20 62 -14 60 -10 C50 -2 26 0 14 -6 C10 -10 8 -14 8 -20Z', '#8a4f33');
+  pen.path('M30 -10 C38 -18 52 -18 60 -11 C50 -2 34 -2 30 -10Z', '#fff0d6');
+  pen.ellipse(60, -12, 4.4, 3.8, DARK);
+  eye(pen, 37, -22, 4.8);
+  brow(pen, 36, -31);
+  if (dropped) return;
+  pen.path('M24 -38 C0 -46 2 -66 -4 -72 C22 -76 42 -62 24 -38Z', '#3f9a3c');
+  pen.line('M24 -38 C18 -52 10 -62 2 -68', '#d8f0a8', 3);
 }
 
 /** 鍋をかぶり、赤いマントを着けたイノシシ。突進中は鍋が脱げ、赤くなって鼻息を出す。 */

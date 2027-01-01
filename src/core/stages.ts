@@ -43,8 +43,8 @@ const OPENINGS = {
   // 安く延ばせる道を、小さな群れが埋める。
   rocks: [
     [['slime', 12, 60]],
-    [['orc', 2, 600], ['slime', 16, 60]],
-    [['orc', 3, 625], ['slime', 20, 60], ['goblin', 9, 170]],
+    [['orc', 2, 600], ['slime', 10, 60], ['weasel', 6, 85]],
+    [['orc', 3, 625], ['slime', 20, 60], ['weasel', 9, 140]],
   ],
   // 2つの隊に分かれて、花壇の前の塔を休ませない。
   beds: [
@@ -55,8 +55,8 @@ const OPENINGS = {
   // 速いので、行きと帰りの両方で撃ちたい。
   uturn: [
     [['wolf', 12, 55]],
-    [['goblin', 9, 140], ['wolf', 9, 110]],
-    [['goblin', 8, 155], ['shaman', 1, 80], ['goblin', 8, 155], ['shaman', 1, 80], ['wolf', 16, 125]],
+    [['snail', 3, 280], ['goblin', 6, 140], ['wolf', 9, 110]],
+    [['snail', 4, 480], ['goblin', 6, 155], ['shaman', 1, 80], ['goblin', 6, 155], ['shaman', 1, 80], ['wolf', 16, 125]],
   ],
   // 短い道を、硬い敵がそのまま歩く。
   center: [
@@ -66,9 +66,9 @@ const OPENINGS = {
   ],
   // 細い道に、ハリネズミが詰まって続く。
   lane: [
-    [['goblin', 6, 70], ['slime', 6, 40]],
-    [['slime', 18, 90]],
-    [['slime', 12, 90], ['shaman', 1, 135], ['slime', 12, 90], ['shaman', 1, 135], ['goblin', 8, 265]],
+    [['penguin', 6, 70], ['slime', 6, 40]],
+    [['slime', 12, 90], ['penguin', 6, 130]],
+    [['slime', 12, 90], ['shaman', 1, 135], ['slime', 12, 90], ['shaman', 1, 135], ['penguin', 8, 190]],
   ],
   // 資金が少ない初めは、間を空けて1体ずつ来る。
   sprout: [
@@ -84,9 +84,9 @@ const OPENINGS = {
   ],
   // 花畑に入る前に止めにくい、追い抜く敵と硬い敵。
   meadow: [
-    [['slime', 6, 25], ['wolf', 6, 50]],
-    [['orc', 4, 380], ['duck', 6, 70], ['slime', 8, 40]],
-    [['orc', 4, 600], ['slime', 14, 60], ['duck', 6, 110], ['wolf', 8, 145]],
+    [['slime', 6, 25], ['bee', 6, 50]],
+    [['orc', 4, 380], ['duck', 6, 70], ['bee', 8, 55]],
+    [['orc', 4, 600], ['slime', 14, 60], ['duck', 6, 110], ['bee', 8, 145]],
   ],
 } as const satisfies Partial<Record<StageId, Opening>>;
 
@@ -144,7 +144,8 @@ export const STAGES: readonly Stage[] = [
       '..........',
       '........C.',
     ], PERKS.rocks),
-    waves: strongerWaves(OPENINGS.rocks, 125, { kind: 'boar', hp: 6000 }),
+    waves: strongerWaves(OPENINGS.rocks, 125, { kind: 'boar', hp: 6000 }, null, [
+      { wolf: { kind: 'weasel', percent: 90 } }, { goblin: { kind: 'weasel', percent: 80 } }]),
   },
   {
     id: 'beds', name: '花壇の庭', hint: '中央の花壇には何も置けない', gold: INITIAL_GOLD,
@@ -164,7 +165,8 @@ export const STAGES: readonly Stage[] = [
       ...Array<string>(11).fill('....#.....'),
       ...Array<string>(4).fill('..........'),
     ], PERKS.uturn),
-    waves: strongerWaves(OPENINGS.uturn, 150, { kind: 'boar', hp: 9000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.uturn, 150, { kind: 'boar', hp: 9000 }, 'shaman', [
+      { orc: { kind: 'snail', percent: 95 } }, {}]),
   },
   {
     id: 'center', name: '真ん中の温室', hint: '短い道を回り込ませる', gold: INITIAL_GOLD,
@@ -199,7 +201,8 @@ export const STAGES: readonly Stage[] = [
       '..........',
       '........C.',
     ], PERKS.lane),
-    waves: strongerWaves(OPENINGS.lane, 110, { kind: 'boar', hp: 8000 }, 'shaman'),
+    waves: strongerWaves(OPENINGS.lane, 110, { kind: 'boar', hp: 8000 }, 'shaman', [
+      { wolf: { kind: 'penguin', percent: 90 } }, { goblin: { kind: 'penguin', percent: 90 } }]),
   },
   {
     id: 'sprout', name: '芽吹きの庭', hint: '少ない資金で、最初の守りを決める', gold: 120,
@@ -231,7 +234,8 @@ export const STAGES: readonly Stage[] = [
       // 温室の隣も花壇にする。塔を置けると、花畑の手前で止める庭にならない。
       '********C*',
     ], PERKS.meadow),
-    waves: strongerWaves(OPENINGS.meadow, 125, { kind: 'mole', hp: 7500 }, 'duck'),
+    waves: strongerWaves(OPENINGS.meadow, 125, { kind: 'mole', hp: 7500 }, 'duck', [
+      { wolf: { kind: 'bee', percent: 90 } }, { goblin: { kind: 'bee', percent: 65 } }]),
   },
 ];
 

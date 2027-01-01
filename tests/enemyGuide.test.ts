@@ -62,6 +62,18 @@ describe('敵の情報', () => {
     expect(spawnOf(wave, wave.spawns.length)).toEqual({ kind: 'duckling', hp: young.hp });
   });
 
+  it('庭だけの敵の説明の数と速さは、計算に使う値と同じ', () => {
+    const infoOf = (id: string, kind: string) => describeEnemies(STAGES.find((stage) => stage.id === id)!.waves[3]!).find((info) => info.kind === kind)!;
+    const [snail, penguin, bee, weasel] = [infoOf('uturn', 'snail'), infoOf('lane', 'penguin'), infoOf('meadow', 'bee'), infoOf('rocks', 'weasel')];
+    expect([snail, penguin, bee, weasel].map(describePace)).toEqual([
+      '遅い（毎秒0.6マス）', '遅い（毎秒0.9マス、滑走中は2.2）', '速い（毎秒1.2マス、花壇は2.4）', '速い（毎秒1.4マス）',
+    ]);
+    expect(snail.feature).toContain(`ダメージを${ENEMIES.snail.armor}減らす`);
+    expect(penguin.feature).toContain(`${ENEMIES.penguin.slide!.steps}マス`);
+    expect(['uturn', 'lane', 'meadow', 'rocks'].map((id) => describeEnemies(STAGES.find((stage) => stage.id === id)!.waves[3]!)[0]!.kind)).toEqual(['snail', 'penguin', 'bee', 'weasel']);
+    expect(bee.feature).toContain(`${ENEMIES.bee.bedSpeed! / ENEMIES.bee.speed}倍`);
+  });
+
   it('城へのダメージは仕様の値と同じ', () => {
     expect([find(1, 'goblin'), find(2, 'wolf'), find(3, 'slime'), find(3, 'orc'), find(5, 'boar')].map(({ damage }) => damage))
       .toEqual([2, 2, 1, 4, 10]);
