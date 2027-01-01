@@ -37,7 +37,7 @@ function alone(kind: EnemyKind, enemy: Partial<Enemy> = {}, state: Partial<Battl
 }
 
 describe('防衛中に敵の様子を見る', () => {
-  it('9種類すべてで、残りHPと能力が出て、特徴は「次の敵」と同じ文になる', () => {
+  it('15種類すべてで、残りHPと能力が出て、特徴は「次の敵」と同じ文になる', () => {
     const rows = KINDS.map((kind) => {
       const { info, wave } = alone(kind, { hp: 250 });
       expect(info.feature).toBe(describeEnemies(wave)[0]!.feature);
@@ -46,7 +46,9 @@ describe('防衛中に敵の様子を見る', () => {
     expect(rows).toEqual([
       ['ウサギ', 250, 400, 1, 2, []], ['キツネ', 250, 400, 1.6, 2, []], ['ハリネズミ', 250, 400, 0.8, 1, []],
       ['クマ', 250, 400, 0.7, 4, []], ['カエル', 250, 400, 1, 2, []],
-      ['カモ', 250, 400, 0.8, 3, []], ['子ガモ', 250, 400, 1.4, 1, []], ['鍋イノシシ', 250, 400, 0.5, 10, []], ['モグラ', 250, 400, 0.6, 10, []],
+      ['カモ', 250, 400, 0.8, 3, []], ['子ガモ', 250, 400, 1.4, 1, []],
+      ['カタツムリ', 250, 400, 0.6, 3, []], ['ペンギン', 250, 400, 0.9, 2, []], ['ミツバチ', 250, 400, 1.2, 2, []], ['イタチ', 250, 400, 1.4, 2, ['身構え中']], ['子ハクチョウ', 250, 400, 1.2, 1, []],
+      ['鍋イノシシ', 250, 400, 0.5, 10, []], ['モグラ', 250, 400, 0.6, 10, []], ['ハクチョウ', 250, 400, 0.5, 10, []],
     ]);
   });
 
@@ -60,6 +62,9 @@ describe('防衛中に敵の様子を見る', () => {
     expect(of('boar', { hp: 200 })).toEqual([['突進中'], 1]);
     expect(of('boar', { hp: 200, chilledUntil: 5 })).toEqual([['減速中', '突進中'], 0.5]);
     expect(of('boar', { hp: 200, chilledUntil: 5, frozenUntil: 5 })).toEqual([['凍結中', '減速中', '突進中'], 0]);
+    expect(of('penguin', { progress: 6000 })).toEqual([['滑走中'], 2.2]);
+    expect(of('weasel', { dodged: true, chilledUntil: 5 })).toEqual([['減速中'], 0.7]);
+    expect(of('bee', { progress: 0 }, { field: { ...OPEN_FIELD, beds: new Set([4]) } })).toEqual([['花で加速中'], 2.4]);
     expect(of('mole', {}, { tick: 200 })).toEqual([['潜行中'], 0.6]);
     expect(of('mole', { frozenUntil: 210 }, { tick: 200 })).toEqual([['凍結中'], 0]);
   });

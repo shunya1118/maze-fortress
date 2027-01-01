@@ -39,6 +39,12 @@ const GAIT: Readonly<Record<EnemyKind, { lift: number; tilt: number; pace: numbe
   shaman: { lift: 0.22, tilt: 0.05, pace: 0.5 },
   duck: { lift: 0.03, tilt: 0.15, pace: 1.5 },
   duckling: { lift: 0.09, tilt: 0.12, pace: 2 },
+  snail: { lift: 0, tilt: 0.04, pace: 1 },
+  penguin: { lift: 0.04, tilt: 0.18, pace: 1.5 },
+  bee: { lift: 0.14, tilt: 0.05, pace: 1 },
+  weasel: { lift: 0.1, tilt: 0.1, pace: 1.5 },
+  cygnet: { lift: 0.07, tilt: 0.12, pace: 2 },
+  swan: { lift: 0.03, tilt: 0.05, pace: 0.5 },
   boar: { lift: 0.05, tilt: 0.04, pace: 1 },
   mole: { lift: 0.04, tilt: 0.08, pace: 0.5 },
 };

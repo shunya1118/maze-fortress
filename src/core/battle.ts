@@ -1,4 +1,4 @@
-import { cellAt, isInside, type Cell, type Field } from './grid';
+import { cellAt, cellIndex, isInside, type Cell, type Field } from './grid';
 import { stepCount } from './path';
 import { NO_LEVELS, isTower, type Facilities, type FacilityKind, type Levels, type TowerKind, type TowerLevel } from './facility';
 
@@ -12,11 +12,22 @@ export const UNITS_PER_CELL = 1200;
 
 export const CASTLE_MAX_HP = 20;
 
-export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'shaman' | 'duck' | 'duckling' | 'boar' | 'mole';
+export type EnemyKind = 'goblin' | 'wolf' | 'slime' | 'orc' | 'shaman' | 'duck' | 'duckling' | 'snail' | 'penguin' | 'bee' | 'weasel' | 'cygnet' | 'boar' | 'mole' | 'swan';
 
 /** 敵を1体倒すと得られる資金。 */
 export const KILL_GOLD = 5;
 export const BOSS_GOLD = 50;
+
+/** 敵から出てくる子。 */
+export interface Brood {
+  readonly kind: EnemyKind;
+  /** 1回に出る数。1体の親から出る合計は BROOD_LIMIT まで。 */
+  readonly count: number;
+  /** 親の最初のHPに対する、子1体のHPの割合（%）。 */
+  readonly hpPercent: number;
+  /** 縦に並んで出る、子と子の間隔。単位は UNITS_PER_CELL と同じ。 */
+  readonly gap: number;
+}
 
 export interface EnemyTraits {
   /** 1刻みで進む距離。20なら毎秒1マス。氷で半分にしても整数になる値にする。 */
@@ -34,21 +45,23 @@ export interface EnemyTraits {
     readonly interval: number;
   };
   /** 倒されると、その場で子に分かれる。城に着いたときは分かれない。 */
-  readonly brood?: {
-    readonly kind: EnemyKind;
-    /** BROOD_LIMIT まで。 */
-    readonly count: number;
-    /** 親の最初のHPに対する、子1体のHPの割合（%）。 */
-    readonly hpPercent: number;
-    /** 縦に並んで出る、子と子の間隔。単位は UNITS_PER_CELL と同じ。 */
-    readonly gap: number;
-  };
+  readonly brood?: Brood;
+  /** 受けるダメージを、1発ごとにこの値だけ減らす。どんな攻撃でも1は受ける。 */
+  readonly armor?: number;
+  /** 曲がらずに steps マス歩くと滑り始め、次に曲がるまで speed で進む。 */
+  readonly slide?: { readonly steps: number; readonly speed: number };
+  /** 花壇の上だけ、この速さで進む。 */
+  readonly bedSpeed?: number;
+  /** ダメージのある攻撃を、最初の1回だけかわす。 */
+  readonly dodges?: true;
   /** ボスだけが持つ。魔法の足止めは効きにくい。 */
   readonly boss?: {
     /** HPが半分以下になると、この速さで突進する。 */
     readonly chargeSpeed?: number;
     /** 出てきてから、歩く刻みと潜る刻みを順に繰り返す。潜っている間は、何も当たらない。 */
     readonly burrow?: { readonly walk: number; readonly dig: number };
+    /** HPの割合（%）が at の値以下になるたびに、後ろに子を呼ぶ。 */
+    readonly call?: Brood & { readonly at: readonly number[] };
   };
 }
 
@@ -62,9 +75,16 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyTraits>> = {
   // 子の分と合わせて、ほかの敵1体と同じ5Gになる。
   duck: { speed: 16, damage: 3, gold: 2, brood: { kind: 'duckling', count: 3, hpPercent: 25, gap: 360 } },
   duckling: { speed: 28, damage: 1, gold: 1 },
+  snail: { speed: 12, damage: 3, gold: KILL_GOLD, armor: 6 },
+  penguin: { speed: 18, damage: 2, gold: KILL_GOLD, slide: { steps: 3, speed: 44 } },
+  bee: { speed: 24, damage: 2, gold: KILL_GOLD, bedSpeed: 48 },
+  weasel: { speed: 28, damage: 2, gold: KILL_GOLD, dodges: true },
+  // ボスのWaveでしか出ないので、資金にはならない。
+  cygnet: { speed: 24, damage: 1, gold: 0 },
   boar: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { chargeSpeed: 20 } },
   // 3秒歩き、2秒潜る。
   mole: { speed: 12, damage: 10, gold: BOSS_GOLD, boss: { burrow: { walk: 180, dig: 120 } } },
+  swan: { speed: 10, damage: 10, gold: BOSS_GOLD, boss: { call: { kind: 'cygnet', count: 3, hpPercent: 3, gap: 480, at: [75, 50, 25] } } },
 };
 
 export const ARCHER = {
@@ -130,19 +150,22 @@ export interface Wave {
   readonly spawns: readonly Spawn[];
 }
 
-/** 1体から分かれる子の数の上限。子の番号を、親の番号から決めるのに使う。 */
+/** 倒れると分かれる子か、生きている間に呼ぶ子。両方を持つ敵はいない。 */
+export const broodOf = (kind: EnemyKind): Brood | undefined => ENEMIES[kind].brood ?? ENEMIES[kind].boss?.call;
+
+/** 1体から出る子の数の上限。子の番号を、親の番号から決めるのに使う。 */
 const BROOD_LIMIT = 10;
 
 /** 敵の番号から、種類と最初のHPを求める。列で出る敵は spawns の順、分かれた子はその後ろの番号を、親ごとに決まった場所で使う。 */
 export function spawnOf({ spawns }: Wave, id: number): Pick<Spawn, 'kind' | 'hp'> {
   if (id < spawns.length) return spawns[id]!;
   const parent = spawns[Math.floor((id - spawns.length) / BROOD_LIMIT)]!;
-  return { kind: ENEMIES[parent.kind].brood!.kind, hp: broodHp(parent) };
+  return { kind: broodOf(parent.kind)!.kind, hp: broodHp(parent) };
 }
 
 /** 子1体のHP。画面に出す数字なので、5の倍数にそろえる。 */
 export function broodHp({ kind, hp }: Pick<Spawn, 'kind' | 'hp'>): number {
-  return Math.max(5, Math.round((hp * ENEMIES[kind].brood!.hpPercent) / 500) * 5);
+  return Math.max(5, Math.round((hp * broodOf(kind)!.hpPercent) / 500) * 5);
 }
 
 /** 1MPを60単位に分ける。1刻みに1単位の回復で、毎秒1MPになる。 */
@@ -215,6 +238,11 @@ export interface Enemy {
   readonly frozenUntil?: number;
   /** トルネードで押し戻された回数。押し戻された敵だけが持つ。 */
   readonly pushes?: number;
+  /** 攻撃を1回かわした後か。かわす敵だけが持つ。 */
+  readonly dodged?: true;
+  /** 子を呼んだ回数と、最後に呼んだ刻み。呼んだボスだけが持つ。 */
+  readonly calls?: number;
+  readonly calledAt?: number;
 }
 
 export interface Tower {
@@ -438,7 +466,7 @@ export function stepBattle(state: BattleState): BattleState {
   // 攻撃の後なので、この刻みで倒れた敵は回復せず、回復もしない。
   const { enemies: rested, heals } = heal(state, standing);
   // 分かれた子は、次の刻みから進み、攻撃を受ける。
-  const enemies = [...rested, ...killed.flatMap((parent) => hatch(wave, parent))];
+  const enemies = [...rested.flatMap((enemy) => call(state, enemy)), ...killed.flatMap((parent) => hatch(wave, parent))];
 
   return {
     field: state.field,
@@ -478,7 +506,36 @@ function hatch(wave: Wave, parent: Enemy): readonly Enemy[] {
   return Array.from({ length: count }, (_, n) => ({ ...parent, id: first + n, hp, progress: front - n * gap }));
 }
 
-/** 盤面にいる敵と、これから列で出る敵の数。まだ分かれていない子は含めない。 */
+/** HPが決まった割合まで減ったボスと、呼ばれた子。一度に2つの割合を下回れば、2回分が出る。 */
+function call(state: BattleState, parent: Enemy): readonly Enemy[] {
+  const { wave, tick } = state;
+  const brood = traitsOf(wave, parent).boss?.call;
+  if (!brood) return [parent];
+  const { at, count, gap } = brood;
+  const { hp: maxHp } = spawnOf(wave, parent.id);
+  const calls = at.filter((percent) => parent.hp * 100 <= maxHp * percent).length;
+  const before = parent.calls ?? 0;
+  if (calls <= before) return [parent];
+  const born = (calls - before) * count;
+  const first = wave.spawns.length + parent.id * BROOD_LIMIT + before * count;
+  const { hp } = spawnOf(wave, first);
+  // 入口の近くでも、重ならないように並べる。
+  const front = Math.max(parent.progress, (born - 1) * gap);
+  return [
+    { ...parent, calls, calledAt: tick },
+    ...Array.from({ length: born }, (_, n) => ({ id: first + n, hp, progress: front - n * gap })),
+  ];
+}
+
+/** 子を呼んだことを、絵と案内で伝える刻み数。 */
+const CALL_TICKS = 90;
+
+/** 子を呼んだばかりか。 */
+export function isCalling({ tick }: BattleState, { calledAt }: Enemy): boolean {
+  return calledAt !== undefined && tick <= calledAt + CALL_TICKS;
+}
+
+/** 盤面にいる敵と、これから列で出る敵の数。まだ出ていない子は含めない。 */
 export function remainingEnemies({ wave, spawned, enemies }: BattleState): number {
   return wave.spawns.length - spawned + enemies.length;
 }
@@ -492,8 +549,9 @@ function missing(before: readonly Enemy[], after: readonly Enemy[]): readonly En
 /** 次の刻みで進む距離。動く前の状態で、止まっているか、遅くなっているかを決める。 */
 export function enemySpeed(state: BattleState, enemy: Enemy): number {
   if (isFrozen(state, enemy)) return 0;
-  const { speed: walk, boss } = traitsOf(state.wave, enemy);
-  const speed = isCharging(state.wave, enemy) ? boss!.chargeSpeed! : walk;
+  const { speed: walk, boss, slide, bedSpeed } = traitsOf(state.wave, enemy);
+  const speed = isCharging(state.wave, enemy) ? boss!.chargeSpeed!
+    : isSliding(state, enemy) ? slide!.speed : isOverBed(state, enemy) ? bedSpeed! : walk;
   return isChilled(state, enemy) ? speed / ICE.slowdown : speed;
 }
 
@@ -518,6 +576,27 @@ export function ticksToBurrow({ wave, tick }: BattleState, enemy: Enemy): number
   return thaw + Math.max(0, walk - phase);
 }
 
+/** 滑っているか。最後に曲がってから歩いたマスで決まるので、押し戻されると、戻った先の道で決め直す。 */
+export function isSliding({ wave, path }: BattleState, enemy: Enemy): boolean {
+  const { slide } = traitsOf(wave, enemy);
+  if (!slide) return false;
+  const step = Math.min(Math.floor(enemy.progress / UNITS_PER_CELL), path.length - 2);
+  if (step < slide.steps) return false;
+  const turned = (at: number) => path[at + 1]!.x - path[at]!.x !== path[at]!.x - path[at - 1]!.x;
+  return Array.from({ length: slide.steps }, (_, n) => step - n).every((at) => !turned(at));
+}
+
+/** 花壇で速くなる敵が、花壇の上にいるか。 */
+export function isOverBed({ wave, path, field }: BattleState, enemy: Enemy): boolean {
+  if (traitsOf(wave, enemy).bedSpeed === undefined) return false;
+  return field.beds.has(cellIndex(path[Math.min(Math.round(enemy.progress / UNITS_PER_CELL), path.length - 1)]!));
+}
+
+/** 次の1発をかわすか。 */
+export function isReadyToDodge(wave: Wave, enemy: Enemy): boolean {
+  return traitsOf(wave, enemy).dodges === true && !enemy.dodged;
+}
+
 export function isBoss(wave: Wave, enemy: Enemy): boolean {
   return traitsOf(wave, enemy).boss !== undefined;
 }
@@ -536,11 +615,12 @@ export function isChilled({ ices, path, tick }: BattleState, { progress, chilled
 }
 
 /** 敵の今の様子。複数が重なることもある。 */
-export type EnemyStatus = 'frozen' | 'chilled' | 'charging' | 'burrowed';
+export type EnemyStatus = 'frozen' | 'chilled' | 'charging' | 'burrowed' | 'sliding' | 'speeding' | 'alert';
 
 export function enemyStatuses(state: BattleState, enemy: Enemy): readonly EnemyStatus[] {
   const active: Readonly<Record<EnemyStatus, boolean>> = {
     frozen: isFrozen(state, enemy), chilled: isChilled(state, enemy), charging: isCharging(state.wave, enemy), burrowed: isBurrowed(state, enemy),
+    sliding: isSliding(state, enemy), speeding: isOverBed(state, enemy), alert: isReadyToDodge(state.wave, enemy),
   };
   return (Object.keys(active) as EnemyStatus[]).filter((status) => active[status]);
 }
@@ -583,7 +663,7 @@ function applySpell(state: BattleState, enemies: readonly Enemy[], { kind, cell 
       return enemies.flatMap((enemy) => {
         if (!isHit(state, enemy, cell, METEOR.radius)) return [enemy];
         const percent = meteorPercent(stats.meteorDamage, isBoss(wave, enemy));
-        return damage(enemy, stats.meteorDamage + Math.round((spawnOf(wave, enemy.id).hp * percent) / 100));
+        return damage(wave, enemy, stats.meteorDamage + Math.round((spawnOf(wave, enemy.id).hp * percent) / 100));
       });
     case 'blizzard':
       return affect(state, enemies, cell, BLIZZARD.radius, (enemy) => (
@@ -600,7 +680,7 @@ function applySpell(state: BattleState, enemies: readonly Enemy[], { kind, cell 
 
 /** 範囲内の敵すべてにダメージを与える。 */
 function strike(state: BattleState, enemies: readonly Enemy[], target: Cell, radius: number, amount: number): readonly Enemy[] {
-  return enemies.flatMap((enemy) => (isHit(state, enemy, target, radius) ? damage(enemy, amount) : [enemy]));
+  return enemies.flatMap((enemy) => (isHit(state, enemy, target, radius) ? damage(state.wave, enemy, amount) : [enemy]));
 }
 
 /** 範囲内の敵すべてに、傷つけない効果を与える。 */
@@ -615,8 +695,9 @@ function isHit(state: BattleState, enemy: Enemy, target: Cell, radius: number): 
   return isWithin(positionOnPath(state.path, enemy.progress), target, radius) && !isBurrowed(state, enemy);
 }
 
-function damage(enemy: Enemy, amount: number): readonly Enemy[] {
-  const hp = enemy.hp - amount;
+function damage(wave: Wave, enemy: Enemy, amount: number): readonly Enemy[] {
+  if (isReadyToDodge(wave, enemy)) return [{ ...enemy, dodged: true }];
+  const hp = enemy.hp - Math.max(1, amount - (traitsOf(wave, enemy).armor ?? 0));
   return hp > 0 ? [{ ...enemy, hp }] : [];
 }
 
@@ -655,13 +736,16 @@ function fire(state: BattleState, marching: readonly Enemy[]) {
     if (kind === 'frost') {
       // 撃ち直すと残りが元に戻る。前の残りには足さず、段階の高い塔の残りの方が長ければ、そちらを保つ。
       const chilledUntil = state.tick + 1 + power.duration;
+      // かわした敵は、遅くもならない。
+      const dodging = new Set(enemies.filter((enemy) => isReadyToDodge(state.wave, enemy)).map(({ id }) => id));
       settle(strike(state, enemies, to, FROST.radius, power.damage));
       enemies = affect(
-        state, enemies, to, FROST.radius, (enemy) => ({ ...enemy, chilledUntil: Math.max(chilledUntil, enemy.chilledUntil ?? 0) }),
+        state, enemies, to, FROST.radius, (enemy) => (
+          dodging.has(enemy.id) ? enemy : { ...enemy, chilledUntil: Math.max(chilledUntil, enemy.chilledUntil ?? 0) }),
       );
       return { ...tower, cooldown: FROST.interval };
     }
-    settle(enemies.flatMap((enemy) => (enemy.id === target.id ? damage(enemy, power.damage) : [enemy])));
+    settle(enemies.flatMap((enemy) => (enemy.id === target.id ? damage(state.wave, enemy, power.damage) : [enemy])));
     return { ...tower, cooldown: ARCHER.interval };
   });
   return { towers, enemies, shots, slain };

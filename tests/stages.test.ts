@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMIES, createBattle, stepBattle } from '../src/core/battle';
+import { ENEMIES, createBattle, stepBattle, type EnemyKind } from '../src/core/battle';
 import { FACILITY_COST, facilityCost, type FacilityKind, type TowerLevel } from '../src/core/facility';
 import { applyAction, canAfford, cheapestUpgrade, createGame, startBuilding, type Action, type GameState } from '../src/core/game';
 import { MAX_COLS, MAX_ROWS, OPEN_FIELD, cellAt, cellIndex, isInside, lineCells, type Cell, type Field } from '../src/core/grid';
@@ -248,7 +248,7 @@ const WINNING: Readonly<Record<Exclude<StageId, 'open' | 'long'>, readonly (read
     [[2, '.....CA...'], [3, 'F.........'], [5, '.C........']],
     [[0, 'A.........'], [5, 'AAAAAAAAA.']],
     [[8, '.AAAAAAAAA'], [11, '###AAAAAA.']],
-    [[9, 'AAAAAAAAA.'], [12, '.AAAAAAAAA'], [15, '##AAAA##..']],
+    [[3, '..#.......'], [5, 'A...#.....'], [6, '........A.'], [9, '.A.AF.CCC.'], [11, '........A.'], [12, '.FCAAAF...'], [15, '...A..A...']],
     [[2, '....A.....'], [3, '......A.A.'], [6, '...AA..A..'], [7, '.A........'], [8, '.AAAAAAAAA'], [10, '........A.'], [11, 'AAAAAAAAA.'], [12, 'A.........'], [14, '....A...A.'], [15, 'A.A...A...']],
   ],
   sprout: [
@@ -267,7 +267,7 @@ const WINNING: Readonly<Record<Exclude<StageId, 'open' | 'long'>, readonly (read
   ],
   meadow: [
     [[0, '..#.......'], [1, '...#......'], [2, '..#....#..'], [3, '..#...A.A.'], [4, '....#A.A..'], [5, '.#.#.....#'], [6, '#.#...###.']],
-    [[0, '#.........'], [1, '.#A#......'], [2, '....#.....'], [3, '..#..A....'], [4, '...A..AAA.'], [5, '.#..A..A..'], [6, '..#..#...#'], [7, '......###.'], [8, '...#......']],
+    [[1, '##ACC.....'], [2, '.....F....'], [3, '..#.......'], [4, '...A.A....'], [5, '.#..#.#...'], [6, '.......#..'], [7, '......#.#.'], [8, '...#.....#']],
     [[0, '#.........'], [1, '.#A.......'], [2, '...AA.....'], [3, '.A...AA...'], [4, '..AA...A..'], [5, '#...AA..#.'], [6, '..#...#...'], [7, '....#..A..'], [8, '.###.A..##'], [9, '......#...']],
     [[0, '...A......'], [1, '......A#..'], [2, '..#AAA....'], [3, 'AA...A.A##'], [4, '...A.A....'], [5, '..AA..AA..'], [6, '.#AAA..A#.'], [7, '.....A..#.'], [8, '.###..#...'], [9, '#...#..###']],
     [[0, '...#......'], [1, '....A.AAA.'], [2, 'AAA...A...'], [3, '...AAAA.A#'], [4, '.A...AA...'], [5, '..AA..AAA.'], [6, '#.AAA..AA.'], [7, '.....A..A.'], [8, '..##.A#...'], [9, '.#.....###']],
@@ -356,12 +356,20 @@ function clear(session: GameSession): void {
 }
 
 describe('後のステージの敵', () => {
+  /** その庭だけの敵に替える種類と、替える前のHPに対する割合（%）。Wave 4と5の順。 */
+  const LOCALS: Partial<Record<StageId, readonly Partial<Record<EnemyKind, readonly [EnemyKind, number]>>[]>> = {
+    rocks: [{ wolf: ['weasel', 90] }, { goblin: ['weasel', 80] }],
+    uturn: [{ orc: ['snail', 95] }, {}],
+    lane: [{ wolf: ['penguin', 90] }, { goblin: ['penguin', 90] }],
+    meadow: [{ wolf: ['bee', 90] }, { goblin: ['bee', 65] }],
+  };
+
   const summary = (id: StageId) => stageOf(id).waves.map(({ spawns }) => spawns.map(({ kind, hp, tick }) => ({ kind, hp, tick })));
   const isBoss = ({ kind }: { kind: keyof typeof ENEMIES }) => ENEMIES[kind].boss !== undefined;
 
   it.each([['rocks', 125, 125, 'boar', 6000, null], ['beds', 115, 115, 'boar', 6000, 'shaman'], ['uturn', 150, 150, 'boar', 9000, 'shaman'],
     ['center', 110, 110, 'mole', 5000, 'shaman'], ['lane', 110, 110, 'boar', 8000, 'shaman'], ['sprout', 130, 125, 'mole', 7000, 'shaman'],
-    ['pond', 115, 110, 'boar', 7500, 'duck'], ['meadow', 125, 125, 'mole', 7500, 'duck']] as const)(
+    ['pond', 115, 110, 'swan', 8500, 'duck'], ['meadow', 125, 125, 'mole', 7500, 'duck']] as const)(
     '%s：Wave 4と5は、広い庭の数と順番のまま。HPは約%i%%と%i%%、ボスは %s（HP %i）、加わる敵は %s', (id, fourth, fifth, boss, bossHp, guest) => {
       const waves = summary(id);
       expect([3, 4].map((w) => waves[w]!.filter(({ kind }) => kind === 'shaman').length)).toEqual([guest === 'shaman' ? 2 : 0, 0]);
@@ -373,16 +381,25 @@ describe('後のステージの敵', () => {
         wave.forEach((spawn, n) => {
           const original = base[n]!;
           if (isBoss(spawn)) return expect([spawn.kind, spawn.hp]).toEqual([boss, bossHp]);
-          expect(spawn.kind === 'duck' ? 'goblin' : spawn.kind).toBe(original.kind);
+          const [kind, percent] = spawn.kind === 'duck' ? ['duck', 60] : LOCALS[id]?.[w - 3]![original.kind] ?? [original.kind, 100];
+          expect([spawn.kind, spawn.kind === 'duck' ? original.kind : '']).toEqual([kind, kind === 'duck' ? 'goblin' : '']);
           expect(spawn.hp % 5).toBe(0);
-          expect(Math.abs(spawn.hp - (original.hp * (spawn.kind === 'duck' ? 0.6 : 1) * rate) / 100)).toBeLessThanOrEqual(2.5);
+          expect(Math.abs(spawn.hp - (original.hp * percent * rate) / 10_000)).toBeLessThanOrEqual(2.5);
         });
-        if (guest === 'duck') expect(wave.findIndex(({ kind }) => kind === 'duck')).toBe(wave.map(({ kind }) => kind).lastIndexOf('goblin') + 1);
+        if (guest === 'duck') expect(wave.findIndex(({ kind }) => kind === 'duck')).toBe(wave.map(({ kind }) => kind).lastIndexOf(LOCALS[id]?.[w - 3]!.goblin?.[0] ?? 'goblin') + 1);
         // カモの後だけ45刻み空け、ほかの間隔は広い庭と同じ。
         const gaps = (list: readonly { tick: number }[]) => list.slice(1).map(({ tick }, n) => tick - list[n]!.tick);
         if (guest !== 'shaman') expect(gaps(waves[w]!)).toEqual(gaps(base).map((gap, n) => (waves[w]![n]!.kind === 'duck' ? 45 : gap)));
       }
     });
+});
+
+describe('庭だけの敵', () => {
+  it('イタチは岩の庭、カタツムリは折り返しの庭、ペンギンは細道の庭、ミツバチはお花畑、ハクチョウは水鳥の池だけに出る', () => {
+    const places = (kind: EnemyKind) => [...STAGES, LONG_STAGE].flatMap(({ id, waves }) => (
+      waves.some(({ spawns }) => spawns.some((spawn) => spawn.kind === kind)) ? [id] : []));
+    expect((['weasel', 'snail', 'penguin', 'bee', 'swan'] as const).map(places)).toEqual([['rocks'], ['uturn'], ['lane'], ['meadow'], ['pond']]);
+  });
 });
 
 describe('庭ごとの最初の3Wave', () => {
