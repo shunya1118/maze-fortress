@@ -143,15 +143,19 @@ function restoreWin({ castleHp, mana, kills, leaks, bounty, cast }: WonBattle, w
   const versions = [kinds];
   if (stage.id === 'long') versions.push(kinds.map((kind) => (kind === 'duck' ? 'goblin' : kind)));
   else if (waveIndex >= 3) versions.push(kinds.filter((kind) => kind !== 'shaman'));
-  else if (stage.id !== 'small' && stage.id !== 'open') versions.push(...oldOpenings(waveIndex));
+  else if (stage.id !== 'small' && stage.id !== 'open') versions.push(...oldOpenings(stage, waveIndex));
   check(versions.some((version) => isPossible(version, kills, leaks, bounty)));
   return { castleHp, mana, kills, leaks, bounty, ...(cast !== undefined && { cast }) };
 }
 
-/** 前の版のWave 1〜3。Wave 3は、庭によってカエルを2体加えるか、ウサギ4体をカモに替えていた。どれも5Gなので、並びは問わない。 */
-function oldOpenings(waveIndex: number): readonly EnemyKind[][] {
+/** 前の版のWave 1〜3。Wave 3には、今のWave 4と同じように、庭によってカエルを2体加えるか、ウサギ4体をカモに替えていた。 */
+function oldOpenings(stage: Stage, waveIndex: number): readonly EnemyKind[][] {
   const kinds = WAVES[waveIndex]!.spawns.map(({ kind }) => kind);
-  return waveIndex < 2 ? [kinds] : [kinds, [...kinds, 'shaman', 'shaman'], [...kinds.slice(4), 'duck', 'duck', 'duck', 'duck']];
+  const guests = stage.waves[3]!.spawns.map(({ kind }) => kind).filter((kind) => kind === 'shaman' || kind === 'duck');
+  if (waveIndex < 2 || guests.length === 0) return [kinds];
+  // カモの庭は、初めからカモが出ていた。どの敵も5Gなので、どれと替えたかは問わない。
+  if (guests.includes('duck')) return [[...kinds.slice(guests.length), ...guests]];
+  return [kinds, [...kinds, ...guests]];
 }
 
 /** kinds の敵が出るWaveで、倒した数、温室に着いた数、撃破金の組み合わせがありうるか。 */

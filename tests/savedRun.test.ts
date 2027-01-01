@@ -310,6 +310,11 @@ describe('報酬選びの記録の検証', () => {
     expect(resume('meadow', 2, 44, 0, 160)).not.toBeNull();
     expect(resume('rocks', 2, 32, 0, 160)).not.toBeNull();
     expect(resume('beds', 2, 34, 0, 170)).not.toBeNull();
+    // レビューP2: ほかの庭の前の並びは使わない。カエルがいなかった版の花壇の庭は続けられる。
+    expect(resume('beds', 2, 32, 0, 160)).not.toBeNull();
+    for (const [id, kills, bounty] of [['rocks', 34, 170], ['rocks', 44, 160], ['beds', 44, 160], ['pond', 34, 170]] as const) {
+      expect(resume(id, 2, kills, 0, bounty), `${id} ${kills}`).toBeNull();
+    }
     // 今の並びの記録も続けられる。カモ4体が子ガモ12羽に分かれる。
     expect(resume('pond', 0, 24, 0, 60)).not.toBeNull();
     // 数が合わない記録と、変えていない庭の知らない並びは使わない。
