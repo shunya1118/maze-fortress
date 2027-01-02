@@ -45,13 +45,16 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 export interface Panel {
   readonly show: (message: Message) => void;
   readonly map: StageMap;
+  /** 庭の説明を、始まりと同じ長さだけ出す。 */
+  readonly announceStage: () => void;
 }
 
-/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。waves は長く続けるモードの記録、titles は称号、long はマップでの選び方。onGuide は、マップで遊び方の案内を選び、その庭を始めた後に呼ぶ。 */
+/** 上部の数値表示と下部の操作パネルを、ゲームの状態に結び付ける。opening は開いた直後の案内。progress はマップに出す庭の様子。waves は長く続けるモードの記録、titles は称号、long はマップでの選び方。onGuide は、マップで遊び方の案内を選び、その庭を始めた後に呼ぶ。onMap は、マップを開いたときに呼ぶ。 */
 export function mountPanel(
   session: GameSession, cover: BoardCover, records: SavedRecords, waves: SavedWaves, titles: SavedTitles, progress: () => readonly StageProgress[], long: LongMode,
   opening: Message,
   onGuide: () => void,
+  onMap: () => void,
 ): Panel {
   const app = element('app', HTMLElement);
   const text = (id: string) => element(id, HTMLElement);
@@ -287,11 +290,15 @@ export function mountPanel(
     close: button('enemy-close'), title: text('enemy-title'),
   }, cover);
   const announce = (message: Message) => line.showFor(message, STAGE_MESSAGE_MS);
+  const announceStage = () => announce({ text: stageMessage(session), rejected: false });
   const renderTitles = mountTitles(titles);
   const map = mountStageMap(session, progress, long, {
     opener: button('stages'), map: text('map'), close: button('map-close'), guide: button('map-guide'), resume: button('map-resume'), list: text('map-list'), body: text('map-body'), longBox: text('map-long'),
     confirm: text('map-confirm'),
-    onOpen: renderTitles,
+    onOpen: () => {
+      renderTitles();
+      onMap();
+    },
     onClose: (launched) => {
       guard.phaseChanged(performance.now());
       // 開いた直後の案内は、マップに隠れている間に消えているので、もう一度出す。
@@ -299,11 +306,11 @@ export function mountPanel(
       if (launched) announce(opening.rejected ? opening : { text: resumeMessage(session), rejected: false });
     },
     onGuide,
-    onStay: () => { if (!session.inProgress) announce({ text: stageMessage(session), rejected: false }); },
+    onStay: () => { if (!session.inProgress) announceStage(); },
   }, cover);
   button('to-map').addEventListener('click', () => map.open());
 
   render();
   announce(opening);
-  return { show: (message) => line.show(message), map };
+  return { show: (message) => line.show(message), map, announceStage };
 }

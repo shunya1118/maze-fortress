@@ -2,6 +2,7 @@ import { version } from '../../package.json';
 import type { MotionChoice, MotionSetting } from './motionSetting';
 import { PhaseGuard } from './phaseGuard';
 import type { SoundChannel, SoundLevel, SoundSetting } from './soundSetting';
+import { storyTitle, type StoryId } from './stories';
 
 const ERASE_NOTE = '開いた庭、途中の状態、庭ごとの最高HP、称号を消します。演出と音の設定は残ります';
 const ERASE_UNAVAILABLE = 'URLで番号か庭を指定して開いている間は、消せません';
@@ -23,13 +24,16 @@ export function escapeStep(
 
 /** 庭のマップの上に重ねる、設定の画面。マップを開ける間だけ使える。 */
 export function mountSettings(
-  { motion, sound, onSound, onGuide, erase, restart }: {
+  { motion, sound, onSound, onGuide, stories, onStory, erase, restart }: {
     readonly motion: MotionSetting;
     readonly sound: SoundSetting;
     /** 音量を選んだとき。効果音なら、その大きさで試しに鳴らす。 */
     readonly onSound: (channel: SoundChannel) => void;
     /** 遊び方の案内を始めるとき。途中の状態が消えるかは、マップで確かめる。 */
     readonly onGuide: () => void;
+    /** 見直せるお話。 */
+    readonly stories: () => readonly StoryId[];
+    readonly onStory: (id: StoryId) => void;
     /** 進み具合と記録を消し、すべて消せたかを返す。消せない開き方なら null。 */
     readonly erase: (() => Promise<boolean>) | null;
     /** 消した後に、最初から開き直す。 */
@@ -59,6 +63,19 @@ export function mountSettings(
     for (const { button, channel, level } of volumes) button.setAttribute('aria-pressed', String(level === sound.level(channel)));
   };
 
+  const renderStories = () => {
+    const seen = stories();
+    // 見たものがないうちは、欄ごと出さない。
+    find('settings-stories').hidden = seen.length === 0;
+    sheet.querySelector('.stories')!.replaceChildren(...seen.map((id) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = storyTitle(id);
+      button.addEventListener('click', () => onStory(id));
+      return button;
+    }));
+  };
+
   const ask = (asking: boolean) => {
     confirm.hidden = !asking;
     for (const part of front) part.toggleAttribute('inert', asking);
@@ -77,6 +94,7 @@ export function mountSettings(
     find('motion-note').textContent = '';
     find('sound-note').textContent = '';
     find('erase-note').textContent = erase ? ERASE_NOTE : ERASE_UNAVAILABLE;
+    renderStories();
     find('settings-body').scrollTop = 0;
     close.focus({ preventScroll: true });
   };

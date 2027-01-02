@@ -2057,3 +2057,154 @@ button:disabled {
     content: none;
   }
 }
+
+/* 庭の始まりと結びに出す、お話の場面。マップと設定の上にも重ねる。 */
+.story {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
+  overflow: hidden;
+  color: var(--ink);
+}
+
+.story > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.story-head {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.story-head h2 {
+  padding: 6px 14px 8px;
+  margin: 0;
+  color: var(--wood-ink);
+  font-size: 18px;
+  background: var(--wood-grain) var(--wood);
+  border-radius: 3px;
+  box-shadow: 0 4px 0 var(--wood-side), 0 6px 5px rgb(48 44 36 / 35%);
+}
+
+.story-head button {
+  flex: none;
+  width: 76px;
+  height: 44px;
+}
+
+.story-lines {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: flex-end;
+  min-height: 0;
+  padding: 6px 2px 10px;
+}
+
+.story-line {
+  flex: none;
+  max-width: 88%;
+  padding: 7px 14px 10px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  background: #fffaf0;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  text-wrap: pretty;
+  word-break: auto-phrase;
+  animation: story-pop 220ms ease-out;
+}
+
+.story-line b {
+  display: block;
+  color: #8a4b1d;
+  font-size: 12px;
+}
+
+.story-line.told {
+  max-width: none;
+  text-align: center;
+  background: #fff3cf;
+  border-radius: 4px;
+}
+
+.story-cast {
+  position: relative;
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+}
+
+/* 絵のまわりの余白の分だけ、上と横を詰める。 */
+.story-cast canvas {
+  flex: 0 1 124px;
+  min-width: 0;
+  aspect-ratio: 1;
+  margin: -12px -6px 0;
+  animation: story-enter 420ms ease-out backwards;
+}
+
+.story-cast canvas:nth-child(2) {
+  animation-delay: 90ms;
+}
+
+.story-cast canvas:nth-child(n + 3) {
+  animation-delay: 180ms;
+}
+
+/* 入ってくる動きの名前も残す。外すと、話し終えたときに、また入ってくる。 */
+.story-cast canvas.speaking {
+  animation-name: story-enter, story-hop;
+}
+
+#story-next {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: 160px;
+  height: 50px;
+}
+
+#app[data-motion='reduce'] .story * {
+  animation: none;
+}
+
+@keyframes story-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes story-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-60px);
+  }
+}
+
+@keyframes story-hop {
+  40% {
+    transform: translateY(-16px);
+  }
+}
+
+/* 設定から見直すときの、お話の一覧。 */
+.stories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

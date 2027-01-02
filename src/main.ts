@@ -18,6 +18,7 @@ import { SavedRecords } from './ui/savedRecords';
 import { SavedRuns } from './ui/savedRuns';
 import { tabTurn } from './ui/saveTurn';
 import { SavedStage } from './ui/savedStage';
+import { SavedStories } from './ui/savedStories';
 import { SavedTitles } from './ui/savedTitles';
 import { SavedTutorial } from './ui/savedTutorial';
 import { SavedWaves } from './ui/savedWaves';
@@ -26,6 +27,8 @@ import { SoundSetting } from './ui/soundSetting';
 import type { LongMode } from './ui/stageMap';
 import { stageProgress } from './ui/stageProgress';
 import { readStartOptions } from './ui/startOptions';
+import { endingReady, type StoryId } from './ui/stories';
+import { mountStory } from './ui/storySheet';
 import { GUIDE_SKIPPED, Tutorial, mountTutorial, startsTutorial } from './ui/tutorial';
 
 function openSlots(): RunSlots {
@@ -100,15 +103,32 @@ async function start(): Promise<void> {
       session.switchTo(run);
     },
   };
-  const { show, map } = mountPanel(
-    session, cover, records, waves, titles, progress, long, { text: opening, rejected: unreadable }, () => tutorial.start(),
-  );
-  mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
-  if (loaded?.ok) runs?.follow(session, () => saved.lap, () => show({ text: RUN_UNSAVED, rejected: true }));
-  const motion = new MotionSetting(() => window.localStorage, window.matchMedia('(prefers-reduced-motion: reduce)'));
   const sound = new SoundSetting(() => window.localStorage);
   const player = new SoundPlayer(sound);
   connectPlayer(player, sound);
+  const stories = new SavedStories(() => window.localStorage);
+  const story = mountStory(cover, () => player.play('build'));
+  const playStory = (id: StoryId, done: () => void) => story.play(id, () => {
+    stories.add(id);
+    done();
+  });
+  const { show, map, announceStage } = mountPanel(
+    session, cover, records, waves, titles, progress, long, { text: opening, rejected: unreadable }, () => tutorial.start(),
+    () => {
+      if (!options.keepsRun || !stories.isNew('ending')) return;
+      const allCleared = progress().every(({ cleared }) => cleared);
+      if (endingReady(session, allCleared, resumed !== null || kept() !== null)) playStory('ending', () => {});
+    },
+  );
+  mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
+  /** お話に隠れている間に、途中保存ができなかったか。 */
+  let warned = false;
+  const warnUnsaved = () => {
+    warned = true;
+    show({ text: RUN_UNSAVED, rejected: true });
+  };
+  if (loaded?.ok) runs?.follow(session, () => saved.lap, warnUnsaved);
+  const motion = new MotionSetting(() => window.localStorage, window.matchMedia('(prefers-reduced-motion: reduce)'));
   const sounds = new GameSounds(session, player, motion);
   mountSettings({
     motion,
@@ -119,17 +139,33 @@ async function start(): Promise<void> {
       if (channel === 'effects') player.play('build');
     },
     onGuide: () => map.startGuide(),
+    stories: () => stories.seen,
+    onStory: (id) => story.play(id, () => {}),
     // 確認用のURLで開いたときは、保存したものを変えない。
     erase: runs && (() => eraseProgress(runs, () => window.localStorage)),
     restart: () => location.reload(),
   });
   createBoard(container, session, cover, tutorial, motion, sounds);
   if (!options.keepsRun) return;
+  // 庭を選んで始めたときだけ。やり直しと、続きからの再開では出さない。
+  const openStory = () => {
+    const { id } = session.stage;
+    warned = false;
+    // 庭の説明は、お話に隠れている間に消えるので、閉じた後に出し直す。途中保存ができない警告は、説明より優先する。
+    if (id !== 'long' && stories.isNew(id)) playStory(id, () => (warned ? warnUnsaved() : announceStage()));
+  };
+  session.subscribe((event) => {
+    if (event.type === 'scene' && event.change === 'select') openStory();
+  });
   // 案内が入る前から遊んでいる人には、急に始めない。途中の状態を読めないときは、初めてかどうかが分からないので始めない。
   const played = runs?.found === true || progress().some(({ cleared }) => cleared);
-  if (!unreadable && startsTutorial(guided.load(), played, session)) tutorial.start();
-  // 続きがあってもなくても、庭のマップから始める。URLで指定したときは、すぐに始める。
-  else map.openAtStart(resumed !== null, unreadable ? RUN_UNREADABLE : undefined);
+  if (!unreadable && startsTutorial(guided.load(), played, session)) {
+    tutorial.start();
+    if (!resumed) openStory();
+  } else {
+    // 続きがあってもなくても、庭のマップから始める。URLで指定したときは、すぐに始める。
+    map.openAtStart(resumed !== null, unreadable ? RUN_UNREADABLE : undefined);
+  }
 }
 
 void start();

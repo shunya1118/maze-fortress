@@ -268,7 +268,7 @@ function joinedHedge(field: Field, facilities: Facilities, { x, y }: Cell, kind:
 const wave = (w: number, h: number, y: number, depth: number) =>
   `M0 ${h} V${y} C${w * 0.2} ${y - depth} ${w * 0.35} ${y + depth} ${w * 0.55} ${y} S${w * 0.85} ${y - depth} ${w} ${y + depth * 0.3} V${h}Z`;
 
-function drawScrap(pen: Pen, shape: Scrap, color: string): void {
+export function drawScrap(pen: Pen, shape: Scrap, color: string): void {
   switch (shape) {
     case 'petal':
       return pen.path('M0 -9 C9 -6 8 6 0 10 C-8 6 -9 -6 0 -9Z', color);
