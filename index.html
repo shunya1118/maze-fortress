@@ -193,6 +193,11 @@
                 <p id="erase-note" role="status"></p>
               </section>
             </div>
+            <section id="settings-stories" class="setting">
+              <h3>お話</h3>
+              <div class="stories"></div>
+              <p>押すと、もう一度見られます</p>
+            </section>
             <section class="setting">
               <h3>このゲームについて</h3>
               <p>Maze Fortress　版 <span id="version"></span></p>
@@ -210,6 +215,16 @@
             </div>
           </div>
         </section>
+      </section>
+      <section id="story" class="story" role="dialog" aria-modal="true" aria-labelledby="story-title" aria-describedby="story-lines" hidden>
+        <canvas aria-hidden="true"></canvas>
+        <div class="story-head">
+          <h2 id="story-title"></h2>
+          <button type="button" id="story-skip">飛ばす</button>
+        </div>
+        <div id="story-lines" class="story-lines" aria-live="polite"></div>
+        <div id="story-cast" class="story-cast" aria-hidden="true"></div>
+        <button type="button" id="story-next" class="primary"></button>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
