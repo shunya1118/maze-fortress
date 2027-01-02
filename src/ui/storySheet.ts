@@ -95,8 +95,12 @@ export function mountStory(cover: BoardCover, onStep: () => void): StorySheet {
     if (event.repeat && event.key !== 'Tab') event.preventDefault();
   });
   // フォーカスがどこにあっても閉じられるようにする。下のマップや設定は、一緒に閉じない。
+  // 閉じた後も、押し続けている間は下へ通さない。
+  let held = false;
   window.addEventListener('keydown', (event) => {
-    if (!playing || event.key !== 'Escape') return;
+    if (event.key !== 'Escape') return;
+    if (!event.repeat) held = playing !== null;
+    if (!held && !playing) return;
     event.stopPropagation();
     if (!event.repeat) close();
   }, { capture: true });
