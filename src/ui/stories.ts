@@ -1,4 +1,5 @@
 import type { EnemyKind } from '../core/battle';
+import type { GameSession } from '../core/session';
 import { STAGES, type StageId } from '../core/stages';
 import { ENEMY_NAME } from './enemyGuide';
 
@@ -124,7 +125,18 @@ export function storyTitle(id: StoryId): string {
   return STAGES.find((stage) => stage.id === id)?.name ?? '作戦会議のおわり';
 }
 
-/** 最後まで進めたときのボタン。 */
+/**
+ * 庭のマップを開いたとき、結びを出してよいか。waiting は、起動したときに続きがあったか、別に残した続きがあるか。
+ * 決着の直後のほかは、何も置いていない続きも含めて、戻れるものがあれば邪魔をしない。
+ */
+export function endingReady(
+  session: Pick<GameSession, 'phase' | 'isLong' | 'inProgress'>, allCleared: boolean, waiting: boolean,
+): boolean {
+  if (!allCleared || session.isLong) return false;
+  return session.phase === 'result' || (!session.inProgress && !waiting);
+}
+
+/** 次へ進むボタン。最後のせりふでは、閉じた後に行く所を出す。 */
 export function storyButton(id: StoryId, step: number): string {
   if (step < STORIES[id].lines.length) return '次へ';
   return id === 'ending' ? 'おしまい' : '庭へ';

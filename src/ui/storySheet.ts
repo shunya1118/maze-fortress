@@ -79,6 +79,8 @@ export function mountStory(cover: BoardCover, onStep: () => void): StorySheet {
       return;
     }
     showLine(playing.id);
+    // 背景を押すとフォーカスが外れるので、戻す。
+    next.focus({ preventScroll: true });
     onStep();
   };
 
@@ -91,10 +93,13 @@ export function mountStory(cover: BoardCover, onStep: () => void): StorySheet {
   sheet.addEventListener('keydown', (event) => {
     // 押し続けたキーで、読まないうちに進めない。
     if (event.repeat && event.key !== 'Tab') event.preventDefault();
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    close();
   });
+  // フォーカスがどこにあっても閉じられるようにする。下のマップや設定は、一緒に閉じない。
+  window.addEventListener('keydown', (event) => {
+    if (!playing || event.key !== 'Escape') return;
+    event.stopPropagation();
+    if (!event.repeat) close();
+  }, { capture: true });
 
   return {
     play: (id, done) => {

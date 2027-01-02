@@ -27,7 +27,7 @@ import { SoundSetting } from './ui/soundSetting';
 import type { LongMode } from './ui/stageMap';
 import { stageProgress } from './ui/stageProgress';
 import { readStartOptions } from './ui/startOptions';
-import type { StoryId } from './ui/stories';
+import { endingReady, type StoryId } from './ui/stories';
 import { mountStory } from './ui/storySheet';
 import { GUIDE_SKIPPED, Tutorial, mountTutorial, startsTutorial } from './ui/tutorial';
 
@@ -115,15 +115,16 @@ async function start(): Promise<void> {
   const { show, map, announceStage } = mountPanel(
     session, cover, records, waves, titles, progress, long, { text: opening, rejected: unreadable }, () => tutorial.start(),
     () => {
-      // すべての庭をクリアした後に、一度だけ。途中の状態があるときは、邪魔をしない。
-      const finished = options.keepsRun && !session.inProgress && progress().every(({ cleared }) => cleared);
-      if (finished && stories.isNew('ending')) playStory('ending', () => {});
+      if (!options.keepsRun || !stories.isNew('ending')) return;
+      const allCleared = progress().every(({ cleared }) => cleared);
+      if (endingReady(session, allCleared, resumed !== null || kept() !== null)) playStory('ending', () => {});
     },
   );
   mountTutorial(tutorial, cover, () => show({ text: GUIDE_SKIPPED, rejected: false }));
-  let unsaved = false;
+  /** お話に隠れている間に、途中保存ができなかったか。 */
+  let warned = false;
   const warnUnsaved = () => {
-    unsaved = true;
+    warned = true;
     show({ text: RUN_UNSAVED, rejected: true });
   };
   if (loaded?.ok) runs?.follow(session, () => saved.lap, warnUnsaved);
@@ -149,8 +150,9 @@ async function start(): Promise<void> {
   // 庭を選んで始めたときだけ。やり直しと、続きからの再開では出さない。
   const openStory = () => {
     const { id } = session.stage;
+    warned = false;
     // 庭の説明は、お話に隠れている間に消えるので、閉じた後に出し直す。途中保存ができない警告は、説明より優先する。
-    if (id !== 'long' && stories.isNew(id)) playStory(id, () => (unsaved ? warnUnsaved() : announceStage()));
+    if (id !== 'long' && stories.isNew(id)) playStory(id, () => (warned ? warnUnsaved() : announceStage()));
   };
   session.subscribe((event) => {
     if (event.type === 'scene' && event.change === 'select') openStory();

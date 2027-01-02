@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { STAGES } from '../src/core/stages';
 import { eraseProgress } from '../src/ui/eraseProgress';
 import { STORIES_KEY, SavedStories } from '../src/ui/savedStories';
-import { STORIES, STORY_ORDER, storyButton, storyTitle, type StoryId } from '../src/ui/stories';
+import { STORIES, STORY_ORDER, endingReady, storyButton, storyTitle, type StoryId } from '../src/ui/stories';
 
-function localStore(value: string | null = null) {
-  const data = new Map(value === null ? [] : [[STORIES_KEY, value]]);
+function localStore(...seen: readonly string[]) {
+  const data = new Map(seen.map((id) => [STORIES_KEY + id, 'seen']));
   return {
     data,
     store: () => ({
@@ -63,12 +63,14 @@ describe('見たお話の記録', () => {
     expect(reopened.seen).toEqual(['small', 'open']);
   });
 
-  it('別のタブで見た分を消さず、知らない値は無視する', () => {
-    const { data, store } = localStore('small,unknown');
-    const stories = new SavedStories(store);
-    data.set(STORIES_KEY, 'small,rocks');
-    stories.add('open');
-    expect(data.get(STORIES_KEY)).toBe('small,open,rocks');
+  it('別のタブと同時に閉じても、互いの記録を消さない', () => {
+    const { data, store } = localStore('small');
+    // 読んだ内容が古いままでも、書き込むのは自分が見たお話だけ。
+    const old = new Map(data);
+    const stale = () => ({ ...store(), getItem: (key: string) => old.get(key) ?? null });
+    new SavedStories(stale).add('open');
+    new SavedStories(stale).add('rocks');
+    expect(new SavedStories(store).seen).toEqual(['small', 'open', 'rocks']);
   });
 
   it('記録を読めない端末では、開くたびに出さない', () => {
@@ -85,8 +87,32 @@ describe('見たお話の記録', () => {
   });
 
   it('進み具合を消すと、また最初から出る', async () => {
-    const { store } = localStore('small,open');
+    const { store } = localStore('small', 'open');
     expect(await eraseProgress({ clear: async () => {} }, store)).toBe(true);
     expect(new SavedStories(store).isNew('small')).toBe(true);
+  });
+});
+
+describe('結びを出す条件', () => {
+  const build = { phase: 'build', isLong: false, inProgress: false } as const;
+  const result = { ...build, phase: 'result' } as const;
+
+  it('すべての庭をクリアした直後に出す。長い守りに続きが残っていても出す', () => {
+    expect(endingReady(result, true, false)).toBe(true);
+    expect(endingReady(result, true, true)).toBe(true);
+    expect(endingReady(result, false, false)).toBe(false);
+  });
+
+  it('クリアした後に閉じても、次に開いたときに出す', () => {
+    expect(endingReady(build, true, false)).toBe(true);
+  });
+
+  it('何も置いていない続きや、別に残した続きがあれば、邪魔をしない', () => {
+    expect(endingReady(build, true, true)).toBe(false);
+    expect(endingReady({ ...build, inProgress: true }, true, false)).toBe(false);
+  });
+
+  it('長い守りの決着では出さない', () => {
+    expect(endingReady({ ...result, isLong: true }, true, false)).toBe(false);
   });
 });
